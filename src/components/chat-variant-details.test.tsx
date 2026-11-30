@@ -154,31 +154,50 @@ describe("variant details", () => {
     expect(screen.getByRole("button", { name: "Remove Atlas" })).toBeVisible();
   });
 
-  it("shows a circle's shared workspace and lets its size change", async () => {
+  it("shows a circle's shared workspace and lets it bind a project folder", async () => {
     const user = userEvent.setup();
-    const MIB = 1024 * 1024;
+    const GIB = 1024 * 1024 * 1024;
     const getWorkspace = vi.fn(async () => ({
       ok: true as const,
-      value: { usedBytes: 10 * MIB, quotaBytes: 512 * MIB, maxQuotaBytes: 10 * 1024 * MIB },
+      value: {
+        usedBytes: 0,
+        quotaBytes: 9 * GIB,
+        maxQuotaBytes: 10 * GIB,
+        unlimited: true,
+        freeDiskBytes: 10 * GIB,
+        projectDirectory: null,
+      },
     }));
-    const setWorkspaceQuota = vi.fn(async ({ quotaBytes }: { quotaBytes: number }) => ({
+    const setWorkspaceProjectDirectory = vi.fn(async ({ projectDirectory }: { projectDirectory: string | null }) => ({
       ok: true as const,
-      value: { usedBytes: 10 * MIB, quotaBytes, maxQuotaBytes: 10 * 1024 * MIB },
+      value: {
+        usedBytes: 0,
+        quotaBytes: 9 * GIB,
+        maxQuotaBytes: 10 * GIB,
+        unlimited: true,
+        freeDiskBytes: 10 * GIB,
+        projectDirectory,
+      },
     }));
-    Object.defineProperty(window, "wisp", { configurable: true, value: { getWorkspace, setWorkspaceQuota } });
+    Object.defineProperty(window, "wisp", {
+      configurable: true,
+      value: { getWorkspace, setWorkspaceProjectDirectory },
+    });
     render(<CircleDetails chat={circle} wisps={{ atlas: wisp.wisp }} onChange={vi.fn()} />);
     // Loaded only once the tab is opened.
     expect(getWorkspace).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("tab", { name: "Workspace" }));
 
-    expect(await screen.findByText("10.0 MiB of 512 MiB used")).toBeVisible();
+    expect(await screen.findByText("10.0 GiB free on disk")).toBeVisible();
     expect(screen.getByText(/every Wisp in this circle reads and writes/)).toBeVisible();
     expect(getWorkspace).toHaveBeenCalledWith({ conversationId: "crew" });
-    await user.click(screen.getByRole("combobox", { name: "Size" }));
-    await user.click(await screen.findByRole("option", { name: "2.0 GiB" }));
-    expect(setWorkspaceQuota).toHaveBeenCalledWith({ conversationId: "crew", quotaBytes: 2 * 1024 * MIB });
-    expect(await screen.findByText("10.0 MiB of 2.0 GiB used")).toBeVisible();
+    await user.type(screen.getByLabelText("Project folder"), "/srv/team-repo");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(setWorkspaceProjectDirectory).toHaveBeenCalledWith({
+      conversationId: "crew",
+      projectDirectory: "/srv/team-repo",
+    });
   });
 
   it("makes the chosen lead the circle's first member", async () => {

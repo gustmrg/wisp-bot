@@ -162,6 +162,14 @@ export async function createWispServer(options: WispServerOptions): Promise<Wisp
       // A file picker stays open while the person chooses. Other devices upload their files instead.
       selectFiles: () =>
         askHost({ kind: "selectFiles" }, 30 * 60_000, "This device sends attached files to the server instead."),
+      selectDirectory: async () => {
+        const picked = await askHost(
+          { kind: "selectDirectory" },
+          30 * 60_000,
+          "Folder picking is only available on this computer. Enter the server folder path instead.",
+        );
+        return picked[0] ?? null;
+      },
       onAgentEvent: (event) => hub.publish("agentEvent", event),
       onConversationChanged: (delta) => hub.publish("conversationChanged", delta),
       onWispsChanged: (view) => hub.publish("wispsChanged", view),

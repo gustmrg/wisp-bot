@@ -6,12 +6,10 @@ import { useWispApi } from "@/lib/environment-api";
 import { ConfirmAction, SettingsCard } from "@/components/settings/settings-primitives";
 import { useSettingsEnvironment } from "@/components/settings/settings-environment-selector";
 import { UsageBar } from "@/components/storage-overview";
-import { WorkspaceSizeSelect } from "@/components/workspace-size-select";
 import { Button } from "@/components/ui/button";
-import { FieldDescription, FieldLabel } from "@/components/ui/field";
 import { useScreenActions } from "@/features/connections/active-connection";
 import type { StorageCleanupPreview, StorageEntry, StorageWorkspace } from "../../shared/storage";
-import { WORKSPACE_INBOX_DIRECTORY, formatBytes, workspaceUsage, type WorkspaceView } from "../../shared/workspace";
+import { WORKSPACE_INBOX_DIRECTORY, formatBytes, workspaceUsage } from "../../shared/workspace";
 
 interface Listing {
   entries: StorageEntry[];
@@ -24,7 +22,6 @@ export function StorageInspector({
   initialSelection,
   onClose,
   onChanged,
-  onResized,
 }: {
   workspace: StorageWorkspace;
   /** Folder to open first, relative to the workspace root. */
@@ -34,7 +31,6 @@ export function StorageInspector({
   onClose: () => void;
   /** Called after files were removed, so the summary measures again. */
   onChanged: () => void;
-  onResized: (view: WorkspaceView) => void;
 }) {
   const api = useWispApi();
   const settingsEnv = useSettingsEnvironment();
@@ -188,60 +184,32 @@ export function StorageInspector({
         ) : null}
       </div>
       <h3 className="m-0 text-sm font-medium">
-        {workspace.name} · {formatBytes(workspace.usedBytes)}{" "}
-        {workspace.unlimited ? "· no size limit" : `of ${formatBytes(workspace.quotaBytes)}`}
+        {workspace.name} · {formatBytes(workspace.usedBytes)}
+        {workspace.freeDiskBytes === undefined ? "" : ` · ${formatBytes(workspace.freeDiskBytes)} free on disk`}
       </h3>
       {nearlyFull ? (
         <p role="alert" className="m-0 text-xs text-destructive">
-          {workspace.unlimited
-            ? "The disk this workspace is on is almost full, so new attachments are refused. Select files below to remove them."
-            : "This workspace is almost full. New attachments are refused once it is. Select files below to remove them."}
+          The disk this workspace is on is almost full, so new attachments and commands are refused. Select files below
+          to remove them.
         </p>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <SettingsCard className="space-y-3 p-3.5">
-          <h4 className="m-0 text-xs font-medium text-dim">What takes the space</h4>
-          {workspace.usedBytes > 0 ? (
-            <UsageBar
-              label="Space by folder"
-              capacity={workspace.unlimited ? undefined : workspace.quotaBytes}
-              shares={workspace.folders.map((item) => ({
-                key: item.path,
-                label: item.type === "directory" ? `${item.path}/` : item.path,
-                bytes: item.size,
-              }))}
-              restLabel={() => "Everything else"}
-            />
-          ) : (
-            <p className="m-0 text-xs text-dim">This workspace is empty.</p>
-          )}
-        </SettingsCard>
-        <SettingsCard className="flex flex-col gap-1.5 p-3.5">
-          <FieldLabel htmlFor={`size-${conversationId}`} className="font-medium">
-            Workspace size
-          </FieldLabel>
-          <WorkspaceSizeSelect
-            id={`size-${conversationId}`}
-            conversationId={conversationId}
-            usedBytes={workspace.usedBytes}
-            quotaBytes={workspace.quotaBytes}
-            maxQuotaBytes={workspace.maxQuotaBytes}
-            unlimited={workspace.unlimited}
-            freeDiskBytes={workspace.freeDiskBytes}
-            className="w-full"
-            onResized={onResized}
+      <SettingsCard className="space-y-3 p-3.5">
+        <h4 className="m-0 text-xs font-medium text-dim">What takes the space</h4>
+        {workspace.usedBytes > 0 ? (
+          <UsageBar
+            label="Space by folder"
+            shares={workspace.folders.map((item) => ({
+              key: item.path,
+              label: item.type === "directory" ? `${item.path}/` : item.path,
+              bytes: item.size,
+            }))}
+            restLabel={() => "Everything else"}
           />
-          <FieldDescription>
-            {workspace.unlimited
-              ? `No size limit${workspace.freeDiskBytes === undefined ? "" : `; ${formatBytes(workspace.freeDiskBytes)} free on its disk`}.`
-              : "The most this workspace can hold."}{" "}
-            {workspace.kind === "circle"
-              ? "Every Wisp in the circle shares it. The same setting as in the circle's details."
-              : "The same setting as in the Wisp's Workspace settings."}
-          </FieldDescription>
-        </SettingsCard>
-      </div>
+        ) : (
+          <p className="m-0 text-xs text-dim">This workspace is empty.</p>
+        )}
+      </SettingsCard>
 
       {largestFiles.length ? (
         <section aria-labelledby={`largest-${conversationId}`} className="space-y-2">

@@ -110,6 +110,8 @@ const WISP_IPC_CHANNELS = {
   updateState: "wisp:update:state",
   getWorkspace: "wisp:workspace:get",
   setWorkspaceQuota: "wisp:workspace:set-quota",
+  setWorkspaceProjectDirectory: "wisp:workspace:set-project-directory",
+  pickWorkspaceProjectDirectory: "wisp:workspace:pick-project-directory",
   getWispExecution: "wisp:execution:get",
   saveWispExecution: "wisp:execution:save",
   getWispSetup: "wisp:execution:setup",
@@ -310,6 +312,10 @@ const wispApi: WispApi = {
   },
   getWorkspace: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.getWorkspace, request),
   setWorkspaceQuota: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.setWorkspaceQuota, request),
+  setWorkspaceProjectDirectory: (request) =>
+    ipcRenderer.invoke(WISP_IPC_CHANNELS.setWorkspaceProjectDirectory, request),
+  pickWorkspaceProjectDirectory: (request) =>
+    ipcRenderer.invoke(WISP_IPC_CHANNELS.pickWorkspaceProjectDirectory, request),
   getWispExecution: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.getWispExecution, request),
   saveWispExecution: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveWispExecution, request),
   getWispSetup: () => ipcRenderer.invoke(WISP_IPC_CHANNELS.getWispSetup),

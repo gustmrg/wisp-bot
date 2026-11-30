@@ -77,6 +77,7 @@ import type {
   AttachWorkspaceFilesOptions,
   AttachWorkspaceFilesResult,
   SearchWorkspaceFilesRequest,
+  SetWorkspaceProjectDirectoryRequest,
   SetWorkspaceQuotaRequest,
   WorkspaceFileSearch,
   WorkspaceView,
@@ -216,6 +217,8 @@ export const WISP_IPC_CHANNELS = {
   updateState: "wisp:update:state",
   getWorkspace: "wisp:workspace:get",
   setWorkspaceQuota: "wisp:workspace:set-quota",
+  setWorkspaceProjectDirectory: "wisp:workspace:set-project-directory",
+  pickWorkspaceProjectDirectory: "wisp:workspace:pick-project-directory",
   getWispExecution: "wisp:execution:get",
   saveWispExecution: "wisp:execution:save",
   getWispSetup: "wisp:execution:setup",
@@ -1029,8 +1032,12 @@ export interface WispApi {
   openReleasesPage(): Promise<EmptyResult>;
   subscribeToUpdateState(listener: (state: UpdateState) => void): () => void;
   getWorkspace(request: ConversationRequest): Promise<BackendResult<WorkspaceView>>;
-  /** Resizes a Wisp's workspace. Shrinking below what it holds deletes nothing; it only stops new files. */
+  /** Compatibility no-op; workspaces no longer enforce size quotas (ADR 052). */
   setWorkspaceQuota(request: SetWorkspaceQuotaRequest): Promise<BackendResult<WorkspaceView>>;
+  /** Binds a Wisp or circle to an existing directory on the server, or `null` to use its managed workspace. */
+  setWorkspaceProjectDirectory(request: SetWorkspaceProjectDirectoryRequest): Promise<BackendResult<WorkspaceView>>;
+  /** Shows a native folder picker on this computer and binds the chosen folder to the Wisp or circle. */
+  pickWorkspaceProjectDirectory(request: ConversationRequest): Promise<BackendResult<WorkspaceView>>;
   /** Where the Wisp's commands run, and whether the server can run them. */
   getWispExecution(request: ConversationRequest): Promise<BackendResult<WispExecutionView>>;
   saveWispExecution(request: SaveWispExecutionRequest): Promise<BackendResult<WispExecutionView>>;

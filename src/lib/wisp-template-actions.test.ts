@@ -63,7 +63,7 @@ describe("captureWispTemplate", () => {
       color: "#54b9a6",
       model: { providerId: "anthropic", modelId: "claude-sonnet-5-5" },
       skills: [{ contents: '---\nname: cite-sources\ndescription: "Cites every claim."\n---\n\n1. Cite.\n' }],
-      setup: { quotaBytes: 128 * MIB, executionMode: "host" },
+      setup: { executionMode: "host" },
       access: {
         files: { create_file: "allow" },
         plugins: [{ pluginId: "linear", access: "write" }],

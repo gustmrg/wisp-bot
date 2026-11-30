@@ -17,7 +17,6 @@ import {
   type SaveWispExecutionRequest,
   type WispExecutionView,
 } from "../shared/execution.js";
-import { formatBytes } from "../shared/workspace.js";
 import { writeFileAtomically } from "./atomic-file.js";
 import { WispBackendError } from "./backend-error.js";
 import {
@@ -37,7 +36,7 @@ import {
 } from "./integration-tool-source.js";
 import type { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
 import { defineWispTool } from "./tool-schema.js";
-import { assertDiskReserve, freeDiskBytes, measureTree, readWorkspaceQuota } from "./workspace-service.js";
+import { assertDiskReserve, freeDiskBytes } from "./workspace-service.js";
 
 export const RUN_COMMAND_TOOL = "run_command";
 export const PROCESS_TOOL = "process";
@@ -580,25 +579,14 @@ async function assertCircleAllows(target: ExecutionTarget): Promise<void> {
 }
 
 /**
- * Commands are refused while the workspace holds more than its size, or,
- * without one, while its disk is down to the reserve.
+ * Commands are refused only when the disk holding the workspace is down to the
+ * reserve (O(1) statfs check; ADR 052).
  */
 async function assertRoomToRun(
   target: ExecutionTarget,
   measureFreeDisk: (directory: string) => Promise<number> = freeDiskBytes,
 ): Promise<void> {
-  const quota = await readWorkspaceQuota(target.settingsDirectory);
-  if (quota === null) {
-    await assertDiskReserve(target.workspaceDirectory, 0, "before running more commands", measureFreeDisk);
-    return;
-  }
-  const tree = await measureTree(target.workspaceDirectory);
-  if (tree.bytes >= quota) {
-    throw new WispBackendError(
-      "invalid_request",
-      `This workspace is full (${formatBytes(tree.bytes)} of ${formatBytes(quota)} used). Free some space or give the workspace a larger size before running more commands.`,
-    );
-  }
+  await assertDiskReserve(target.workspaceDirectory, 0, "before running more commands", measureFreeDisk);
 }
 
 /** Where a Wisp's commands run, and whether it has a browser. */

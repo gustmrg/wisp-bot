@@ -430,11 +430,15 @@ export class ConversationRepository {
     );
   }
 
+  private workspaceDirectoryOf(record: ConversationRecord): string {
+    return record.projectDirectory ?? path.join(this.workspaceRoot, record.storageId);
+  }
+
   private circleExecutionTarget(record: ConversationRecord, memberIds: ReadonlyArray<string>): CircleExecutionTarget {
     return {
       conversationId: record.chat.id,
       storageId: record.storageId,
-      workspaceDirectory: path.join(this.workspaceRoot, record.storageId),
+      workspaceDirectory: this.workspaceDirectoryOf(record),
       settingsDirectory: this.workspaceSettingsDirectory(record),
       members: memberIds.flatMap((wispId) => {
         const wispRecord = this.state.wisps[wispId];
@@ -476,7 +480,8 @@ export class ConversationRepository {
       userName: this.profile.preferredName || undefined,
       userTimeZone: () => this.timeZone,
       ...(wisp.memoryOff ? { memoryOff: true } : { memory: this.memoryAccess(wisp.id) }),
-      workspaceDirectory: path.join(this.workspaceRoot, record.storageId),
+      workspaceDirectory: this.workspaceDirectoryOf(record),
+      ...(record.projectDirectory ? { projectDirectory: record.projectDirectory } : {}),
       sessionDirectory: path.join(this.sessionRoot, session.sessionId),
       configDirectory: path.join(this.configRoot, wispRecord.storageId),
       workspaceSettingsDirectory: this.workspaceSettingsDirectory(record),
@@ -497,8 +502,10 @@ export class ConversationRepository {
   }
 
   /**
-   * Each conversation's workspace folder, whatever its kind: the folder
+   * Each conversation's managed workspace folder, whatever its kind: the folder
    * belongs to the conversation, so a circle's members share one entry.
+   * Conversations bound to an external `projectDirectory` are omitted so
+   * Storage does not scan or offer cleanup on user repositories.
    */
   listWorkspaceFolders(): ReadonlyArray<{
     conversationId: string;
@@ -506,30 +513,56 @@ export class ConversationRepository {
     kind: "wisp" | "circle";
     directory: string;
   }> {
-    return Object.values(this.state.conversations).map(({ chat, storageId }) => ({
-      conversationId: chat.id,
-      name: chat.kind === "circle" ? chat.name : (this.state.wisps[chat.wispId]?.wisp.name ?? "Wisp"),
-      kind: chat.kind,
-      directory: path.join(this.workspaceRoot, storageId),
-    }));
+    return Object.values(this.state.conversations)
+      .filter((record) => !record.projectDirectory)
+      .map(({ chat, storageId }) => ({
+        conversationId: chat.id,
+        name: chat.kind === "circle" ? chat.name : (this.state.wisps[chat.wispId]?.wisp.name ?? "Wisp"),
+        kind: chat.kind,
+        directory: path.join(this.workspaceRoot, storageId),
+      }));
   }
 
-  /** The workspace folder of any conversation; throws for an unknown one. */
+  /** The workspace folder of any conversation (managed or bound project directory); throws for an unknown one. */
   getWorkspaceDirectory(conversationId: string): string {
-    return path.join(this.workspaceRoot, this.require(conversationId).storageId);
+    return this.workspaceDirectoryOf(this.require(conversationId));
   }
 
   /**
-   * Any conversation's workspace folder and the folder keeping its size: a
-   * Wisp's own settings, or the circle's, since a circle's members share one
-   * workspace. Throws for an unknown conversation.
+   * Any conversation's workspace folder, optional bound project directory, and
+   * the folder keeping its settings: a Wisp's own settings, or the circle's,
+   * since a circle's members share one workspace. Throws for an unknown conversation.
    */
-  getWorkspaceDirectories(conversationId: string): { workspaceDirectory: string; settingsDirectory: string } {
+  getWorkspaceDirectories(conversationId: string): {
+    workspaceDirectory: string;
+    settingsDirectory: string;
+    projectDirectory: string | null;
+  } {
     const record = this.require(conversationId);
     return {
-      workspaceDirectory: path.join(this.workspaceRoot, record.storageId),
+      workspaceDirectory: this.workspaceDirectoryOf(record),
       settingsDirectory: this.workspaceSettingsDirectory(record),
+      projectDirectory: record.projectDirectory ?? null,
     };
+  }
+
+  /** Binds a conversation to an external project directory, or clears it (`null`) to use its managed workspace. */
+  async setProjectDirectory(conversationId: string, projectDirectory: string | null): Promise<void> {
+    await this.enqueue(async () => {
+      const existing = this.require(conversationId);
+      const nextDirectory = projectDirectory ?? null;
+      if ((existing.projectDirectory ?? null) === nextDirectory) return;
+      const updated: ConversationRecord = {
+        ...existing,
+        ...(nextDirectory ? { projectDirectory: nextDirectory } : { projectDirectory: null }),
+        updatedAt: this.now().toISOString(),
+      };
+      const next: PersistedConversationState = {
+        ...this.state,
+        conversations: { ...this.state.conversations, [conversationId]: updated },
+      };
+      await this.commit(next, (store) => store.putConversation(updated));
+    });
   }
 
   /** Where a circle keeps what its decision model used; it runs before any member's session. */
@@ -572,7 +605,7 @@ export class ConversationRepository {
       sessionId: session.sessionId,
       piSessionId: session.piSessionId,
       piSessionFile: session.piSessionFile,
-      workspaceDirectory: path.join(this.workspaceRoot, record.storageId),
+      workspaceDirectory: this.workspaceDirectoryOf(record),
       sessionDirectory: path.join(this.sessionRoot, session.sessionId),
     };
   }
@@ -1385,9 +1418,12 @@ export class ConversationRepository {
       const chat = normalizeChatSummary(record.chat);
       if (chat.id !== id) throw new Error("Invalid state");
       const createdAt = this.timestampOf(record.createdAt);
+      const projectDirectory =
+        typeof record.projectDirectory === "string" && record.projectDirectory ? record.projectDirectory : undefined;
       state.conversations[id] = {
         chat: { ...chat, createdAt },
         storageId: normalizeConversationId(record.storageId),
+        ...(projectDirectory ? { projectDirectory } : {}),
         sessions: this.parseSessions(record.sessions),
         createdAt,
         updatedAt: this.timestampOf(record.updatedAt),

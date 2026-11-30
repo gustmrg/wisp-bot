@@ -292,8 +292,36 @@ describe("ConversationStore versions", () => {
     upgraded.transaction(() =>
       upgraded.putConversation({ ...record, chat: { ...record.chat, responder: "auto" } } as ConversationRecord),
     );
-    expect(meta(file)).toMatchObject({ store_version: "16" });
+    expect(meta(file)).toMatchObject({ store_version: "17" });
     upgraded.close();
+  });
+
+  it("persists and clears a conversation's project directory and upgrades from v16", async () => {
+    const file = await databasePath();
+    const created = ConversationStore.open(file);
+    created.transaction(() => created.setInitialized(true));
+    created.close();
+    const db = new DatabaseSync(file);
+    db.exec("DROP TABLE conversation_project_directories");
+    db.exec("UPDATE meta SET value = '16' WHERE key = 'store_version'");
+    db.close();
+
+    const upgraded = ConversationStore.open(file);
+    expect(upgraded.read().initialized).toBe(true);
+    const record = circleRecord("crew", []);
+    upgraded.transaction(() =>
+      upgraded.putConversation({ ...record, projectDirectory: "/srv/repos/demo" } as ConversationRecord),
+    );
+    upgraded.close();
+
+    const reopened = ConversationStore.open(file);
+    const stored = reopened.read().conversations as Record<string, { projectDirectory?: string }>;
+    expect(stored.crew?.projectDirectory).toBe("/srv/repos/demo");
+    expect(meta(file)).toMatchObject({ store_version: "17", min_reader_version: "12" });
+    reopened.transaction(() => reopened.putConversation({ ...record, projectDirectory: null } as ConversationRecord));
+    const cleared = reopened.read().conversations as Record<string, { projectDirectory?: string }>;
+    expect(cleared.crew?.projectDirectory).toBeUndefined();
+    reopened.close();
   });
 
   it("reads a newer store that older readers may still use, and refuses one they may not", async () => {
@@ -308,19 +336,19 @@ describe("ConversationStore versions", () => {
       db.close();
     };
 
-    raise(readable, "17", "12");
+    raise(readable, "18", "12");
     const newer = ConversationStore.open(readable);
     expect(newer.read().initialized).toBe(true);
     // Writing here must not lower the markers the newer build set.
     newer.transaction(() => newer.setInitialized(true));
     newer.close();
-    expect(meta(readable)).toMatchObject({ store_version: "17", min_reader_version: "12" });
+    expect(meta(readable)).toMatchObject({ store_version: "18", min_reader_version: "12" });
 
-    raise(readable, "18", "17");
+    raise(readable, "19", "18");
     expect(() => ConversationStore.open(readable)).toThrow(IntactDatabaseError);
     expect(() => ConversationStore.open(readable)).toThrow("saved by a newer version of Wisp Bot");
     // Refusing leaves the newer build's layout exactly as it was.
-    expect(meta(readable)).toMatchObject({ store_version: "18", min_reader_version: "17" });
+    expect(meta(readable)).toMatchObject({ store_version: "19", min_reader_version: "18" });
   });
 
   it("refuses a store older than the oldest release it opens, and leaves it as it was", async () => {

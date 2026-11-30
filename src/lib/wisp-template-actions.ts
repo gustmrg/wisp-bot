@@ -5,7 +5,6 @@ import type { McpGrant } from "../../shared/mcp";
 import { formatSkillFile } from "../../shared/skills";
 import type { WorkspaceFileCategory, ToolPolicyBehavior } from "../../shared/tool-policy";
 import type { WispTemplate, WispTemplateAccess } from "../../shared/wisp-template";
-import { WORKSPACE_QUOTA_PRESETS } from "../../shared/workspace";
 
 /**
  * What a Wisp would be saved as: everything a template carries, read through
@@ -18,10 +17,9 @@ export async function captureWispTemplate(conversationId: string, wisp: Wisp): P
     call()
       .then((result) => (result.ok ? result.value : null))
       .catch(() => null);
-  const [model, skills, workspace, execution, policy, plugins, mcp, mcpSettings] = await Promise.all([
+  const [model, skills, execution, policy, plugins, mcp, mcpSettings] = await Promise.all([
     read(() => window.wisp.getConversationModel(request)),
     read(() => window.wisp.listSkills(request)),
-    read(() => window.wisp.getWorkspace(request)),
     read(() => window.wisp.getWispExecution(request)),
     read(() => window.wisp.getWispToolPolicy(request)),
     read(() => window.wisp.getWispPluginAccess(request)),
@@ -43,8 +41,6 @@ export async function captureWispTemplate(conversationId: string, wisp: Wisp): P
   if (mcpGrants.length) access.mcpServers = mcpGrants;
 
   const setup: NonNullable<WispTemplate["setup"]> = {};
-  // Only an offered size: a template refuses any other, and a size saved outside them is a leftover.
-  if (workspace && WORKSPACE_QUOTA_PRESETS.includes(workspace.quotaBytes)) setup.quotaBytes = workspace.quotaBytes;
   if (execution) setup.executionMode = execution.mode;
 
   return {

@@ -61,27 +61,28 @@ allowed by default; a Wisp can still be set to **Ask** or **Block** for
 creating or editing workspace files in its **Access** tab. Unknown actions are
 blocked. File mutations are limited to 1 MB of input and tool output to 64 KB.
 
-Each Wisp's workspace is a private folder under the backend data directory,
-capped at 512 MiB unless the Wisp is given another size. **Wisp settings →
-General → Workspace** offers 64, 128, 256 and 512 MiB, 1, 2, 10, 50 and
-100 GiB, and **Unlimited**; growing needs that much room on the server's disk,
-and shrinking below what the workspace holds deletes nothing but stops new
-files. An unlimited workspace is still measured, and is held back only by its
-disk: attachments, uploads, file changes and commands are refused once they
-would leave less than 1 GiB free there, so the conversations, sessions and
-settings on the same disk can still be saved. Choosing it asks for
-confirmation first. The size is kept in the Wisp's config directory, outside
-the workspace, so the Wisp cannot change it; an unlimited workspace keeps its
-last size there too, which older servers apply. A file change that would
-exceed the cap is refused before the approval prompt. The same
-panel shows usage and opens the workspace folder; the path is computed by the
-main process. Attached
+Each Wisp or circle defaults to a managed workspace folder under the backend
+data directory, or can optionally be bound to an existing **Project folder** on
+the server in **Wisp settings → General → Workspace** or **Circle details →
+Workspace** ([ADR 052](decisions/052-host-execution-and-simpler-permissions.md)).
+The backend validates that a bound project folder exists, is a directory, is not
+the filesystem root, and neither sits inside nor contains Wisp's own data
+directory. Deleting a Wisp or circle archives only its managed folder and never
+modifies or deletes an external project folder. Workspaces no longer enforce a
+per-Wisp byte quota: attachments, uploads, file changes, and commands run an
+O(1) `statfs` check and stop only when adding data would leave less than 1 GiB
+free on the disk, so conversations, sessions, and settings on the same disk can
+still be saved. For project-backed Wisps and circles, Wisp explicitly loads root
+`AGENTS.md` and `CLAUDE.md` files (bounded to 64 KiB each and verified to stay
+inside the project folder) as repository instructions that cannot grant tools or
+override operating boundaries. Attached
 files are picked in a native dialog owned by the main process and copied into the
 workspace `inbox/` folder (at most 20 per request, never overwriting); the
-renderer never supplies a file path. On a server on another computer, and in
-the browser app, the device uploads the picked files instead: the server takes
-only the base name, sanitizes it, writes to a hidden partial file, and links it
-into `inbox/` without overwriting once exactly the declared size arrived.
+renderer never supplies a file path for attachments. On a server on another
+computer, and in the browser app, the device uploads the picked files instead:
+the server takes only the base name, sanitizes it, writes to a hidden partial
+file, and links it into `inbox/` without overwriting once exactly the declared
+size arrived.
 
 An approval request waits 30 minutes and is then denied; the card shows the
 remaining time. While a card waits, the request's 10-minute deadline without progress is paused.

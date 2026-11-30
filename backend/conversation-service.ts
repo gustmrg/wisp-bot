@@ -476,9 +476,16 @@ export class ConversationService {
       (circleId) =>
         this.repository.getCircleAgentContext(circleId).members.find((member) => member.wispId === wispId) ?? [],
     );
+    // An external project directory may hold Claude Code sessions outside Wisp, so delete only this Wisp's sessions there.
+    const ownSession = { workspaceDirectory: context.workspaceDirectory, sessionDirectory: context.sessionDirectory };
     const afterDeleted = await this.onSessionsEnding?.({
-      workspaces: [{ workspaceDirectory: context.workspaceDirectory, sessionDirectories: [context.sessionDirectory] }],
-      sessions: inCircles.map(({ workspaceDirectory, sessionDirectory }) => ({ workspaceDirectory, sessionDirectory })),
+      workspaces: context.projectDirectory
+        ? []
+        : [{ workspaceDirectory: context.workspaceDirectory, sessionDirectories: [context.sessionDirectory] }],
+      sessions: [
+        ...(context.projectDirectory ? [ownSession] : []),
+        ...inCircles.map(({ workspaceDirectory, sessionDirectory }) => ({ workspaceDirectory, sessionDirectory })),
+      ],
     }).catch(() => undefined);
     await this.registry.delete(wispId);
     try {
@@ -724,17 +731,26 @@ export class ConversationService {
       this.repository.readChat(conversationId)?.kind === "circle"
         ? this.repository.getCircleAgentContext(conversationId)
         : null;
-    const workspaceDirectory = circle?.members[0]?.workspaceDirectory;
+    const firstMember = circle?.members[0];
+    const workspaceDirectory = firstMember?.workspaceDirectory;
+    const isExternalProject = Boolean(firstMember?.projectDirectory);
     const afterDeleted =
       circle && workspaceDirectory
         ? await this.onSessionsEnding?.({
-            workspaces: [
-              {
-                workspaceDirectory,
-                sessionDirectories: circle.members.map(({ sessionDirectory }) => sessionDirectory),
-              },
-            ],
-            sessions: [],
+            workspaces: isExternalProject
+              ? []
+              : [
+                  {
+                    workspaceDirectory,
+                    sessionDirectories: circle.members.map(({ sessionDirectory }) => sessionDirectory),
+                  },
+                ],
+            sessions: isExternalProject
+              ? circle.members.map(({ workspaceDirectory: dir, sessionDirectory }) => ({
+                  workspaceDirectory: dir,
+                  sessionDirectory,
+                }))
+              : [],
           }).catch(() => undefined)
         : undefined;
     // Its members' agents stop before its folders are archived.
@@ -751,6 +767,17 @@ export class ConversationService {
     this.onConversationsRemoved();
     if (circle) this.publishWisps();
     return this.getState();
+  }
+
+  /** Reloads a conversation's agent(s) after its workspace or project directory changed. */
+  async refreshWorkspace(conversationId: string): Promise<void> {
+    const chat = this.repository.readChat(conversationId);
+    if (!chat) return;
+    const context =
+      chat.kind === "circle"
+        ? this.repository.getCircleAgentContext(conversationId)
+        : this.repository.getAgentContext(conversationId);
+    await this.registry.updateContext(context).catch(() => undefined);
   }
 
   getConversationModel(conversationId: string): ConversationModelView {

@@ -101,6 +101,8 @@ const REQUIRED_WISP_METHODS = [
   "subscribeToUpdateState",
   "getWorkspace",
   "setWorkspaceQuota",
+  "setWorkspaceProjectDirectory",
+  "pickWorkspaceProjectDirectory",
   "getWispExecution",
   "saveWispExecution",
   "getWispSetup",

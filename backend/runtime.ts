@@ -68,7 +68,7 @@ import { ToolAuditStore } from "./tool-audit-store.js";
 import { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
 import { fakeTranscriptionFetch, TranscriptionService } from "./transcription-service.js";
 import { StorageService } from "./storage-service.js";
-import { readWorkspaceQuota, SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
+import { SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
 import { WispTemplateStore } from "./wisp-template-store.js";
 import { ContainerRuntimeDetector, type ContainerCli } from "./container-cli.js";
 import { ContainerManager } from "./container-manager.js";
@@ -97,6 +97,8 @@ export interface BackendRuntimeOptions {
   openPath: (directory: string) => Promise<void>;
   /** Shows a native multi-file picker; resolves with absolute paths, empty when dismissed. */
   selectFiles: () => Promise<ReadonlyArray<string>>;
+  /** Shows a native folder picker; resolves with the absolute path, or null when dismissed. */
+  selectDirectory?: () => Promise<string | null>;
   /** Receives every agent event after the conversation service has persisted it. */
   onAgentEvent: (event: SequencedConversationAgentEvent) => void;
   /** Receives what changed after agent-driven changes are persisted. */
@@ -395,6 +397,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
           ...base.capabilities,
           ...(workspaceView
             ? {
+                projectDirectory: workspaceView.projectDirectory ?? null,
                 workspaceUsedBytes: workspaceView.usedBytes,
                 workspaceQuotaBytes: workspaceView.quotaBytes,
                 workspaceUnlimited: workspaceView.unlimited,
@@ -781,8 +784,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     isBusy: (id) => registry.isBusy(id),
     // Messages queued during the cleanup are delivered once it ends.
     onCleanupFinished: (id) => queue.pump(id),
-    resolveQuota: (id, fallback) =>
-      readWorkspaceQuota(conversationRepository.getWorkspaceDirectories(id).settingsDirectory, fallback),
     measurementsFile: path.join(dataDirectory, "storage-measurements.json"),
     measureRuntimeEvents: () => runtimeEvents.measure(),
   });
@@ -791,8 +792,15 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     acquireWrite: (id) => storage.acquireWrite(id),
     resolveDirectories: (id) => conversationRepository.getAgentContext(id),
     resolveWorkspace: (id) => conversationRepository.getWorkspaceDirectories(id),
+    setProjectDirectory: (id, directory) => conversationRepository.setProjectDirectory(id, directory),
+    onProjectDirectoryChanged: async (id) => {
+      storage.markChanged(id);
+      await service.refreshWorkspace(id);
+    },
+    dataDirectory,
     openPath: options.openPath,
     selectFiles: options.selectFiles,
+    ...(options.selectDirectory ? { selectDirectory: options.selectDirectory } : {}),
     workspaceRoot: path.join(dataDirectory, "workspaces"),
   });
   workspaceServiceRef = workspaceService;

@@ -91,6 +91,7 @@ export type HostRequest =
   | { id: string; kind: "openPath"; path: string }
   | { id: string; kind: "openExternal"; url: string }
   | { id: string; kind: "selectFiles" }
+  | { id: string; kind: "selectDirectory" }
   | { id: string; kind: "oauthListen" }
   | { id: string; kind: "oauthRedirect"; listenerId: string; url: string; state: string }
   | { id: string; kind: "oauthClose"; listenerId: string };

@@ -105,8 +105,10 @@ export interface ConversationAgentContext {
   modelOverride?: ModelSelection | null;
   /** The Wisp's saved fallback choice; null until it chooses, when it follows its model. */
   fallback?: WispFallback | null;
-  /** The conversation's workspace. */
+  /** The conversation's workspace (either its managed folder or a bound project directory). */
   workspaceDirectory: string;
+  /** Absolute server path when bound to a real project directory, or null/undefined for the managed workspace. */
+  projectDirectory?: string | null;
   /** The Wisp's session in this conversation. */
   sessionDirectory: string;
   /** The Wisp's own settings, skills, and saved memory, the same in every conversation. */

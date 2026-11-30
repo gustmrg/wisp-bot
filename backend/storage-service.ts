@@ -256,9 +256,9 @@ export class StorageService {
   }
 
   private async quotaFor({ conversationId }: { conversationId: string }): Promise<number | null> {
-    if (!this.options.resolveQuota) return this.quotaBytes;
+    if (!this.options.resolveQuota) return null;
     // A size that cannot be read must not hide the rest of the summary.
-    return this.options.resolveQuota(conversationId, this.quotaBytes).catch(() => this.quotaBytes);
+    return this.options.resolveQuota(conversationId, this.quotaBytes).catch(() => null);
   }
 
   /** Free space on the disk holding a workspace; undefined when it cannot be measured, so no size is wrongly offered. */

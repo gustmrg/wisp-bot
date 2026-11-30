@@ -131,16 +131,13 @@ describe("createWispFromTemplate", () => {
     expect(api.saveWispExecution).toHaveBeenCalledWith(expect.objectContaining({ mode: "host" }));
   });
 
-  it.each([
-    ["unlimited", null, "instead of an unlimited one"],
-    ["too large for the disk", 2 * 1024 ** 3, "no room"],
-  ])("keeps the default workspace when the template's is %s", async (_case, quotaBytes, notice) => {
+  it("ignores legacy quotaBytes in templates without calling setWorkspaceQuota", async () => {
     const { api, create } = install({ maxQuotaBytes: 1024 ** 3 });
 
-    const result = await createWispFromTemplate({ ...template, setup: { quotaBytes } }, [], create);
+    const result = await createWispFromTemplate({ ...template, setup: { quotaBytes: 2 * 1024 ** 3 } }, [], create);
 
     expect(api.setWorkspaceQuota).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ notices: [expect.stringContaining(notice)] });
+    expect(result).toEqual({ status: "created", name: "Atlas", notices: [] });
   });
 
   it("reports a skill it could not add, with the Wisp already made", async () => {

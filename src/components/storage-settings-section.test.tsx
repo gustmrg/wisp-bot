@@ -109,10 +109,10 @@ it("lists workspaces largest first with usage, and filters by search", async () 
   render(<StorageSettingsSection />);
 
   expect(await screen.findByRole("button", { name: "Inspect Atlas" })).toBeInTheDocument();
-  expect(screen.getByText(/460 MiB of 512 MiB \(90%\)/)).toBeInTheDocument();
-  expect(screen.getByRole("progressbar", { name: "Atlas usage" })).toHaveAttribute("aria-valuenow", "90");
+  expect(screen.getByText(/12 files · 460 MiB/)).toBeInTheDocument();
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   expect(screen.getByText("462 MiB")).toBeInTheDocument();
-  expect(screen.getByText(/of 1.5 GiB allotted/)).toBeInTheDocument();
+  expect(screen.getByText(/3 managed workspaces/)).toBeInTheDocument();
   await user.type(screen.getByRole("textbox", { name: "Search workspaces" }), "nov");
   expect(screen.queryByRole("button", { name: "Inspect Atlas" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Inspect Nova" })).toBeInTheDocument();
@@ -127,7 +127,7 @@ it("shows each workspace with its Wisp's or circle's picture", async () => {
   render(<StorageSettingsSection conversations={conversations} />);
 
   const row = (name: string) =>
-    screen.getByRole("progressbar", { name: `${name} usage` }).closest(".settings-row") as HTMLElement;
+    screen.getByRole("button", { name: `Inspect ${name}` }).closest(".settings-row") as HTMLElement;
   await screen.findByRole("button", { name: "Inspect Atlas" });
   expect(row("Atlas").querySelectorAll('[data-slot="wisp"]')).toHaveLength(1);
   expect(row("Crew").querySelectorAll('[data-slot="wisp"]')).toHaveLength(2);
@@ -217,11 +217,20 @@ it("deletes archives with a warning about what they contain", async () => {
   expect(wisp.deleteArchivedStorage).toHaveBeenCalledWith({ ids: ["old-1"] });
 });
 
-it("charts usage with the same numbers as the list and counts full workspaces", async () => {
-  install();
+it("charts usage with the same numbers as the list and flags disk-full workspaces", async () => {
+  const [atlas, ...others] = summary.workspaces;
+  install({
+    getStorageSummary: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        ...summary,
+        workspaces: [{ ...atlas!, unlimited: true, freeDiskBytes: 512 * MIB }, ...others],
+      },
+    })),
+  });
   render(<StorageSettingsSection />);
   expect(await screen.findByRole("img", { name: "Space by workspace: Atlas 460 MiB, Nova 2.0 MiB" })).toBeVisible();
-  expect(screen.getByText("0 workspaces")).toBeInTheDocument();
+  expect(screen.getByText("1 workspace")).toBeInTheDocument();
 });
 
 it("says when there is nothing stored yet", async () => {
@@ -264,116 +273,4 @@ it("lists the largest folders across workspaces and opens one", async () => {
   expect(
     await screen.findByRole("img", { name: /Space by folder: inbox\/ 400 MiB, notes.txt 60.0 MiB/ }),
   ).toBeVisible();
-});
-
-it("resizes a workspace from the list, confirming a size below its usage", async () => {
-  const user = userEvent.setup();
-  const GIB = 1024 * MIB;
-  const setWorkspaceQuota = vi.fn(async ({ quotaBytes }: { quotaBytes: number }) => ({
-    ok: true as const,
-    value: { usedBytes: 460 * MIB, quotaBytes, maxQuotaBytes: 2 * GIB },
-  }));
-  install({ setWorkspaceQuota });
-  render(<StorageSettingsSection />);
-
-  const size = await screen.findByRole("combobox", { name: "Workspace size for Atlas" });
-  await user.click(size);
-  expect(await screen.findByRole("option", { name: "10.0 GiB" })).toHaveAttribute("aria-disabled", "true");
-  await user.click(await screen.findByRole("option", { name: "2.0 GiB" }));
-  expect(setWorkspaceQuota).toHaveBeenCalledWith({ conversationId: "a", quotaBytes: 2 * GIB });
-  expect(await screen.findByText(/460 MiB of 2.0 GiB \(22%\)/)).toBeInTheDocument();
-  expect(screen.getByText(/of 3.0 GiB allotted/)).toBeInTheDocument();
-});
-
-it("asks before giving a workspace less room than it uses", async () => {
-  const user = userEvent.setup();
-  const GIB = 1024 * MIB;
-  const setWorkspaceQuota = vi.fn(async () => ({
-    ok: true as const,
-    value: { usedBytes: GIB, quotaBytes: 512 * MIB, maxQuotaBytes: 2 * GIB },
-  }));
-  const [atlas, ...others] = summary.workspaces;
-  install({
-    setWorkspaceQuota,
-    getStorageSummary: vi.fn(async () => ({
-      ok: true as const,
-      value: { ...summary, workspaces: [{ ...atlas!, usedBytes: GIB, quotaBytes: 2 * GIB }, ...others] },
-    })),
-  });
-  render(<StorageSettingsSection />);
-
-  await user.click(await screen.findByRole("combobox", { name: "Workspace size for Atlas" }));
-  await user.click(await screen.findByRole("option", { name: "512 MiB" }));
-  expect(setWorkspaceQuota).not.toHaveBeenCalled();
-  expect(screen.getByRole("alert")).toHaveTextContent("Smaller than what it holds (1.0 GiB)");
-  await user.click(screen.getByRole("button", { name: "Set to 512 MiB anyway" }));
-  expect(setWorkspaceQuota).toHaveBeenCalledWith({ conversationId: "a", quotaBytes: 512 * MIB });
-  // The list and the summary agree that it is now full.
-  expect(await screen.findByText("1 workspace")).toBeInTheDocument();
-  expect(screen.getByText(/1.0 GiB of 512 MiB \(200%\)/)).toBeInTheDocument();
-});
-
-it("shows a workspace without a size apart, and removes a limit from the list after asking", async () => {
-  const user = userEvent.setup();
-  const GIB = 1024 * MIB;
-  const setWorkspaceQuota = vi.fn(async () => ({
-    ok: true as const,
-    value: {
-      usedBytes: 460 * MIB,
-      quotaBytes: 30 * GIB,
-      maxQuotaBytes: 2 * GIB,
-      unlimited: true,
-      freeDiskBytes: 31 * GIB,
-    },
-  }));
-  const [atlas, nova, crew] = summary.workspaces as [
-    (typeof summary.workspaces)[number],
-    (typeof summary.workspaces)[number],
-    (typeof summary.workspaces)[number],
-  ];
-  install({
-    setWorkspaceQuota,
-    getStorageSummary: vi.fn(async () => ({
-      ok: true as const,
-      value: {
-        ...summary,
-        workspaces: [
-          { ...atlas, unlimited: false, freeDiskBytes: 31 * GIB },
-          { ...nova, quotaBytes: 40 * GIB, unlimited: true, freeDiskBytes: 31 * GIB },
-          { ...crew, unlimited: false },
-        ],
-      },
-    })),
-  });
-  render(<StorageSettingsSection />);
-
-  expect(await screen.findByText(/1 file · 2.0 MiB · no size limit/)).toBeInTheDocument();
-  expect(screen.queryByRole("progressbar", { name: "Nova usage" })).not.toBeInTheDocument();
-  // Nova's room is left out of what is allotted: 512 MiB for Atlas and Crew each.
-  expect(screen.getByText(/1 without a size limit · 45% of the others' combined sizes/)).toBeInTheDocument();
-  expect(screen.queryByText(/allotted/)).not.toBeInTheDocument();
-
-  await user.click(screen.getByRole("combobox", { name: "Workspace size for Atlas" }));
-  await user.click(await screen.findByRole("option", { name: "Unlimited" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("(31.0 GiB free now)");
-  await user.click(screen.getByRole("button", { name: "Remove the limit" }));
-  expect(setWorkspaceQuota).toHaveBeenCalledWith({ conversationId: "a", quotaBytes: null });
-  expect(await screen.findByText(/12 files · 460 MiB · no size limit/)).toBeInTheDocument();
-  expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();
-});
-
-it("resizes a circle's workspace like a Wisp's, and shows why a size was refused", async () => {
-  const user = userEvent.setup();
-  install({
-    setWorkspaceQuota: vi.fn(async () => ({
-      ok: false as const,
-      error: { code: "invalid_request" as const, message: "The disk has no room for that size.", retryable: false },
-    })),
-  });
-  render(<StorageSettingsSection />);
-  expect(await screen.findByRole("combobox", { name: "Workspace size for Crew" })).toBeInTheDocument();
-
-  await user.click(screen.getByRole("combobox", { name: "Workspace size for Nova" }));
-  await user.click(await screen.findByRole("option", { name: "2.0 GiB" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("The disk has no room for that size.");
 });

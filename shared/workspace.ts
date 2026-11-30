@@ -28,25 +28,36 @@ export const MAX_ATTACHMENTS_PER_REQUEST = 20;
 /** Workspace folder, relative to its root, that receives attached files. */
 export const WORKSPACE_INBOX_DIRECTORY = "inbox";
 
+/** Maximum character length for a server project directory path. */
+export const MAX_PROJECT_DIRECTORY_LENGTH = 1024;
+
 export interface WorkspaceView {
   usedBytes: number;
   /**
-   * The workspace's size. With `unlimited`, what it can hold before its disk
-   * reaches the reserve, so apps older than that field still show a usable bar.
+   * Kept for compatibility with older clients; workspaces have no size quota
+   * and report what the disk leaves above the reserve.
    */
   quotaBytes: number;
-  /** The largest size the workspace can be given now: the disk must have room to grow into it. */
+  /** Kept for compatibility with older clients. */
   maxQuotaBytes: number;
-  /** The workspace has no size; only its disk's free space holds it back. */
+  /** Always true: workspaces have no size quota (ADR 052). */
   unlimited: boolean;
   /** Free space on the disk holding the workspace; absent when it could not be measured. */
   freeDiskBytes?: number;
+  /** Absolute directory on the server when bound to a real project folder, or null for the managed workspace. */
+  projectDirectory?: string | null;
 }
 
 export interface SetWorkspaceQuotaRequest {
   conversationId: string;
   /** One of `WORKSPACE_QUOTA_PRESETS`, or `null` for no size. */
   quotaBytes: number | null;
+}
+
+export interface SetWorkspaceProjectDirectoryRequest {
+  conversationId: string;
+  /** Absolute path (or `~/...`) to an existing directory on the server, or `null` to use the managed workspace. */
+  projectDirectory: string | null;
 }
 
 /**

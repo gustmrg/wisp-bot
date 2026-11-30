@@ -38,8 +38,10 @@ export interface ParticipantSession {
 export interface ConversationRecord {
   /** The conversation without its transcript, which is read from the database a page at a time (ADR 006). */
   chat: ChatSummary;
-  /** Names the conversation's workspace directory, shared by the Wisps in it. */
+  /** Names the conversation's managed workspace directory, shared by the Wisps in it. */
   storageId: string;
+  /** Optional external directory on the server bound as this conversation's workspace (ADR 052). */
+  projectDirectory?: string | null;
   /** The agent session of each Wisp in this conversation that has one. */
   sessions: Readonly<Record<WispId, ParticipantSession>>;
   createdAt: string;

@@ -466,7 +466,7 @@ describe("SdkPiSessionFactory", () => {
     expect(sdk.toolExecute).toHaveBeenCalledTimes(1);
   });
 
-  it("holds a Wisp in a circle to the circle's workspace size, not its own", async () => {
+  it("ignores legacy workspace-settings.json quotas when writing files in a circle", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-pi-circle-quota-"));
     const runtime = {
       hasConfiguredAuth: vi.fn(() => true),
@@ -490,11 +490,9 @@ describe("SdkPiSessionFactory", () => {
     await mkdir(context.workspaceDirectory, { recursive: true });
     await mkdir(context.configDirectory);
     await mkdir(context.workspaceSettingsDirectory!);
-    // The Wisp's own workspace is large; the circle's holds 100 bytes.
-    await writeFile(path.join(context.configDirectory, WORKSPACE_SETTINGS_FILE), JSON.stringify({ quotaBytes: 1e9 }));
     await writeFile(
       path.join(context.workspaceSettingsDirectory!, WORKSPACE_SETTINGS_FILE),
-      JSON.stringify({ quotaBytes: 100 }),
+      JSON.stringify({ quotaBytes: 10 }),
     );
     const authorize = vi.fn(async () => undefined);
     await new SdkPiSessionFactory(runtime, { authorize }).create(context, { providerId: "provider", modelId: "model" });
@@ -503,13 +501,10 @@ describe("SdkPiSessionFactory", () => {
     };
     const write = options.customTools.find(({ name }) => name === "write")!;
 
-    await expect(
-      write.execute("fits", { path: "a.txt", content: "safe" }, undefined, undefined, {}),
-    ).resolves.toBeDefined();
     await writeFile(path.join(context.workspaceDirectory, "filler.bin"), Buffer.alloc(90));
     await expect(
-      write.execute("too-big", { path: "b.txt", content: "no room" }, undefined, undefined, {}),
-    ).rejects.toMatchObject({ code: "invalid_request", message: expect.stringContaining("This workspace is full") });
+      write.execute("fits", { path: "b.txt", content: "allowed past legacy quota" }, undefined, undefined, {}),
+    ).resolves.toBeDefined();
     expect(authorize).toHaveBeenCalledTimes(1);
   });
 

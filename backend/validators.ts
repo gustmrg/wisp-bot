@@ -79,8 +79,10 @@ import type {
 } from "../shared/scheduled-messages.js";
 import { MAX_FILE_MENTION_QUERY_LENGTH } from "../shared/file-mentions.js";
 import {
+  MAX_PROJECT_DIRECTORY_LENGTH,
   WORKSPACE_QUOTA_PRESETS,
   type SearchWorkspaceFilesRequest,
+  type SetWorkspaceProjectDirectoryRequest,
   type SetWorkspaceQuotaRequest,
 } from "../shared/workspace.js";
 import {
@@ -204,6 +206,18 @@ export function parseSetWorkspaceQuotaRequest(value: unknown): SetWorkspaceQuota
     throw invalidRequest();
   }
   return { conversationId: parseId(request.conversationId), quotaBytes };
+}
+
+export function parseSetWorkspaceProjectDirectoryRequest(value: unknown): SetWorkspaceProjectDirectoryRequest {
+  const request = asRecord(value);
+  const raw = request.projectDirectory;
+  if (raw !== null) {
+    if (typeof raw !== "string" || raw.length > MAX_PROJECT_DIRECTORY_LENGTH || /[\u0000-\u001f\u007f]/.test(raw)) {
+      throw invalidRequest();
+    }
+  }
+  const trimmed = raw === null ? null : raw.trim() || null;
+  return { conversationId: parseId(request.conversationId), projectDirectory: trimmed };
 }
 
 export function parseSaveWispExecutionRequest(value: unknown): SaveWispExecutionRequest {

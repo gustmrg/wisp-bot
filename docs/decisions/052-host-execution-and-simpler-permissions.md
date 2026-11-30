@@ -1,6 +1,6 @@
 # ADR 052: Host execution, project directories, and simpler Wisp permissions
 
-- Status: Accepted (Phases 1–2 shipped; Phases 3–5 planned)
+- Status: Accepted (Phases 1–3 shipped; Phases 4–5 planned)
 - Date: 2026-11-30
 - Decision owners: Wisp maintainer, backend, and security boundary
 - Scope: Simplifying Wisp permissions, replacing per-Wisp container execution and workspace quotas with native host execution and real project directories, running the browser on the host, and supporting git worktrees for dev circles
@@ -117,17 +117,27 @@ passed into agent shell environments.
 - Supersedes [ADR 017](017-container-execution.md) and
   [ADR 041](041-commands-in-circles.md).
 
-### Phase 3: Real project directories and removing workspace quotas (planned)
+### Phase 3: Real project directories and removing workspace quotas (shipped)
 
 - Remove the 512 MiB workspace size quota and recursive `measureTree` checks
-  before file writes and commands; keep the O(1) `statfs` free-disk reserve
-  check (`assertDiskReserve`) so the server's disk never fills completely.
+  before file writes, attachments, uploads, and commands; keep the O(1) `statfs`
+  free-disk reserve check (`assertDiskReserve`, 1 GiB reserve) so the server's
+  disk never fills completely. Keep `setWorkspaceQuota` as a validated
+  compatibility no-op returning the current unlimited view.
 - Allow each Wisp and circle to optionally bind to a real directory on the
-  server or host (`projectDirectory`), falling back to its managed internal
-  workspace when unset. Deleting a Wisp or circle never deletes an external
-  `projectDirectory`.
-- Enable project context files (`AGENTS.md`, `CLAUDE.md`) for project-backed
-  Wisps.
+  server or host (`projectDirectory`, stored in the additive SQLite table
+  `conversation_project_directories` at `STORE_VERSION = 17`), falling back to
+  its managed internal workspace when unset. The backend validates that
+  `projectDirectory` is an existing absolute folder (supporting `~/…`), is not
+  the filesystem root, and neither sits inside nor contains Wisp's own data
+  directory. Deleting a Wisp or circle never deletes an external
+  `projectDirectory`, only deletes that Wisp's individual Claude Code sessions
+  there, and omits external project directories from **Settings → Storage**.
+- Explicitly load root `AGENTS.md` and `CLAUDE.md` files (capped at 64 KiB each,
+  deduplicated, symlink-contained) in `WispSessionBuilder.runSections()` for
+  project-backed Wisps and circles across both Pi and Claude Code runtimes while
+  keeping Pi's automatic discovery (`noContextFiles: true`) and Claude Code's
+  `settingSources: []` disabled.
 
 ### Phase 4: Host-driven browser without Docker (planned)
 
