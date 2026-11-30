@@ -7,6 +7,7 @@
   prompt, how it is exported, and how the code is laid out
 - Related: [ADR 008](008-wisp-skills.md), [ADR 010](010-wisp-entity.md),
   [ADR 027](027-runtime-neutral-storage-folders.md),
+  [ADR 052](052-host-execution-and-simpler-permissions.md),
   [context and memory](../context-and-memory.md); Linear SWE-162, SWE-153,
   SWE-154, SWE-188, SWE-219, SWE-228
 

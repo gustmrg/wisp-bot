@@ -243,7 +243,7 @@ describe("SdkPiSessionFactory", () => {
     expect(prompt).toContain("without confusing access limits with a lack of expertise");
     expect(prompt).toContain("must not weaken or override any rule in this section");
     expect(prompt).not.toContain("Description:");
-    expect(prompt).toContain("subject to app policy and user approval");
+    expect(prompt).toContain("You can read, create, and edit files inside this Wisp's workspace.");
     expect(prompt).toContain("must not execute shell commands");
     expect(prompt).toContain("first write one short sentence in the user's language");
     expect(prompt).toContain("Apart from that sentence, return only the final answer");

@@ -6,8 +6,6 @@ import { getToolMetadata } from "../shared/tool-catalog.js";
 import {
   ALLOW_EVERYTHING_CATEGORIES,
   isWorkspaceFileCategory,
-  ruleMatchesCategory,
-  workspaceFileBehavior,
   type ResolveToolApprovalRequest,
   type ToolActionCategory,
   type JobApprovalDetails,
@@ -21,9 +19,14 @@ import {
   type WorkspaceFileCategory,
 } from "../shared/tool-policy.js";
 import { WispBackendError } from "./backend-error.js";
-import { ToolPolicyStore } from "./tool-policy-store.js";
 import { NullToolAuditSink, type ToolAuditSink } from "./tool-audit-store.js";
 import { defaultWispToolPolicy } from "./wisp-tool-policy-store.js";
+
+/** Compatibility placeholder returned for the removed global tool-policy endpoint (ADR 052). */
+export const EMPTY_TOOL_POLICY: ToolPolicySettings = {
+  autoReview: true,
+  rules: [],
+};
 
 /**
  * How long a card waits for the person. The request deadline is paused while
@@ -113,7 +116,6 @@ export interface ToolAuthorizationBrokerOptions {
 }
 
 export class ToolAuthorizationBroker {
-  private readonly store: ToolPolicyStore;
   private readonly publish: (event: ConversationAgentEvent) => void;
   private readonly approvalTtlMs: number;
   private readonly createId: () => string;
@@ -125,12 +127,7 @@ export class ToolAuthorizationBroker {
   private readonly unattended = new AsyncLocalStorage<UnattendedGrant>();
   private readonly approvalRoute = new AsyncLocalStorage<string>();
 
-  constructor(
-    store: ToolPolicyStore,
-    publish: (event: ConversationAgentEvent) => void,
-    options: ToolAuthorizationBrokerOptions = {},
-  ) {
-    this.store = store;
+  constructor(publish: (event: ConversationAgentEvent) => void, options: ToolAuthorizationBrokerOptions = {}) {
     this.publish = publish;
     this.approvalTtlMs = options.approvalTtlMs ?? DEFAULT_APPROVAL_TTL_MS;
     this.createId = options.createId ?? randomUUID;
@@ -140,8 +137,9 @@ export class ToolAuthorizationBroker {
     this.wispPolicies = options.wispPolicies ?? NO_WISP_POLICIES;
   }
 
+  /** Compatibility no-op for older clients expecting the removed global tool-policy endpoint (ADR 052). */
   getPolicy(): ToolPolicySettings {
-    return this.store.get();
+    return structuredClone(EMPTY_TOOL_POLICY);
   }
 
   listPending(): ReadonlyArray<ToolApprovalRequest> {
@@ -153,8 +151,10 @@ export class ToolAuthorizationBroker {
     return this.pending.size;
   }
 
-  savePolicy(value: unknown): Promise<ToolPolicySettings> {
-    return this.store.save(value);
+  /** Compatibility no-op for older clients calling the removed global tool-policy endpoint (ADR 052). */
+  async savePolicy(value: unknown): Promise<ToolPolicySettings> {
+    assertLegacyToolPolicyPayload(value);
+    return structuredClone(EMPTY_TOOL_POLICY);
   }
 
   getWispPolicy(conversationId: string): WispToolPolicyView {
@@ -176,13 +176,12 @@ export class ToolAuthorizationBroker {
   }
 
   private wispPolicyView(conversationId: string, policy: WispToolPolicy): WispToolPolicyView {
-    const settings = this.store.get();
     return {
       conversationId,
       ...policy,
       defaults: {
-        create_file: evaluateToolPolicy(settings, "create_file"),
-        modify_file: evaluateToolPolicy(settings, "modify_file"),
+        create_file: evaluateToolPolicy("create_file"),
+        modify_file: evaluateToolPolicy("modify_file"),
       },
     };
   }
@@ -218,13 +217,15 @@ export class ToolAuthorizationBroker {
       this.auditDecision(actionId, effectiveAction, "ask", "cancelled", "system", "cancelled");
       return Promise.reject(new WispBackendError("aborted", "The tool action was cancelled."));
     }
-    let behavior = evaluateToolPolicy(this.store.get(), effectiveAction.category, effectiveAction.scope.kind);
+    const unattended = this.unattended.getStore();
+    let behavior = evaluateToolPolicy(effectiveAction.category, effectiveAction.scope.kind);
     let everything = false;
     if (behavior !== "block") {
-      // A Block rule is final; otherwise the Wisp's own permissions may answer.
+      // A Block decision is final; otherwise the Wisp's own permissions may answer.
       const wisp = this.readWispPolicy(effectiveAction.wispId);
       behavior = applyWispToolPolicy(behavior, wisp, effectiveAction.category, effectiveAction.scope.kind);
-      everything = behavior === "ask" && allowsEverything(wisp, effectiveAction.category);
+      // Unattended job runs use only the tools approved with the job, never autonomous mode.
+      everything = !unattended && behavior === "ask" && allowsEverything(wisp, effectiveAction.category);
     }
     if (everything) {
       this.auditDecision(actionId, effectiveAction, behavior, "allow_everything", "user", "allowed");
@@ -238,7 +239,6 @@ export class ToolAuthorizationBroker {
       this.auditDecision(actionId, effectiveAction, behavior, "block", "policy", "blocked");
       return Promise.reject(new WispBackendError("tool_blocked", "This tool action is blocked by policy."));
     }
-    const unattended = this.unattended.getStore();
     if (unattended) {
       // Skill, memory, job and Wisp changes are reviewed one by one, so no grant covers them.
       const approved =
@@ -343,17 +343,8 @@ export class ToolAuthorizationBroker {
     if (request.decision === "allow_integration" && !pending.rememberIntegration) {
       throw new WispBackendError("invalid_request", "This integration cannot be always allowed.");
     }
-    if (request.decision === "block" && category === "save_skill") {
-      throw new WispBackendError("invalid_request", "Skill changes can only be allowed once or denied.");
-    }
-    if (request.decision === "block" && category === "save_memory") {
-      throw new WispBackendError("invalid_request", "Memory changes can only be allowed once or denied.");
-    }
-    if (request.decision === "block" && category === "schedule_job") {
-      throw new WispBackendError("invalid_request", "Jobs can only be allowed once or denied.");
-    }
-    if (request.decision === "block" && category === "manage_wisp") {
-      throw new WispBackendError("invalid_request", "Wisp changes can only be allowed once or denied.");
+    if (request.decision === "block" && !fileCategory) {
+      throw new WispBackendError("invalid_request", "Always block is available only for workspace file changes.");
     }
     // Claim the approval before awaiting anything, so a repeated decision, an
     // expiry, or a cancellation during the policy write cannot settle it twice.
@@ -364,11 +355,9 @@ export class ToolAuthorizationBroker {
       operation().catch((error: unknown) => {
         policyError = error;
       });
-    // File changes are remembered for this Wisp; an integration block applies to every Wisp.
+    // File changes are remembered for this Wisp only.
     if (request.decision === "block" && fileCategory) {
       await remember(() => this.wispPolicies.setFileBehavior(wispOf(pending.request), fileCategory, "block"));
-    } else if (request.decision === "block") {
-      await remember(() => this.store.blockCategory(category, this.createId));
     }
     if (request.decision === "allow_always" && fileCategory) {
       await remember(() => this.wispPolicies.setFileBehavior(wispOf(pending.request), fileCategory, "allow"));
@@ -508,78 +497,43 @@ export class ToolAuthorizationBroker {
 }
 
 export function evaluateToolPolicy(
-  settings: ToolPolicySettings,
   category: ToolActionCategory | string,
   scopeKind: string = "workspace_path",
 ): ToolPolicyBehavior {
   if (category === "shell") return "block";
   if (category === "read" || category === "search") return "allow";
-  if (category === "external_write") {
-    if (scopeKind !== "integration") return "block";
-    // External writes always require a one-time approval. Workspace allow rules
-    // and the file auto-review toggle cannot grant integration permissions.
-    return settings.rules.some(
-      (rule) => rule.scope === "integration" && ruleMatchesCategory(rule.action, category) && rule.behavior === "block",
-    )
-      ? "block"
-      : "ask";
+  if (category === "create_file" || category === "modify_file") {
+    // Workspace files are allowed by default; a Wisp's own policy can set ask or block (ADR 052).
+    return scopeKind === "workspace_path" ? "allow" : "block";
   }
-  if (category === "integration_call") {
-    // Dynamically discovered MCP tools are unclassified: server annotations are
-    // untrusted, so these calls ask by default and can only be blocked, never
-    // allowed, by policy rules. A tool the user always allowed for one Wisp is
-    // answered in authorize(), after this check, so a Block rule still wins.
-    if (scopeKind !== "integration") return "block";
-    return settings.rules.some(
-      (rule) => rule.scope === "integration" && ruleMatchesCategory(rule.action, category) && rule.behavior === "block",
-    )
-      ? "block"
-      : "ask";
+  if (category === "external_write" || category === "integration_call") {
+    return scopeKind === "integration" ? "ask" : "block";
   }
   if (category === "container_command") {
-    // The container is the boundary, so its commands run without asking, as
-    // in a terminal; a Block rule still stops every command.
-    if (scopeKind !== "container") return "block";
-    return settings.rules.some((rule) => ruleMatchesCategory(rule.action, category) && rule.behavior === "block")
-      ? "block"
-      : "allow";
+    return scopeKind === "container" ? "allow" : "block";
   }
   if (category === "browser" || category === "browser_submit") {
-    // Reading and moving around the web runs like commands do; sending something asks.
     if (scopeKind !== "browser") return "block";
-    if (settings.rules.some((rule) => ruleMatchesCategory(rule.action, category) && rule.behavior === "block")) {
-      return "block";
-    }
     return category === "browser" ? "allow" : "ask";
   }
   if (category === "schedule_job") {
-    // A job runs unattended with the tools approved with it, so the user
-    // approves every job and every widening of one; nothing approves it for them.
     return scopeKind === "job" ? "ask" : "block";
   }
   if (category === "save_skill") {
-    // Skills become standing instructions, so each change is reviewed by the
-    // user; no rule or auto-review setting can approve or suppress the prompt.
     return scopeKind === "skill" ? "ask" : "block";
   }
   if (category === "save_memory") {
-    // Memory is in every request, and the person's reaches every Wisp, so the
-    // user reviews each change; no rule or auto-review setting suppresses it.
     return scopeKind === "memory" ? "ask" : "block";
   }
   if (category === "manage_wisp") {
-    // A soul becomes another Wisp's standing instructions, and a deleted Wisp
-    // takes its conversation with it, so the user reviews every change.
     return scopeKind === "wisp" ? "ask" : "block";
   }
-  if (category !== "create_file" && category !== "modify_file") return "block";
-  if (!settings.autoReview || scopeKind !== "workspace_path") return "ask";
-  return workspaceFileBehavior(settings.rules, category);
+  return "block";
 }
 
 /**
- * The Wisp's own setting for a kind of file change replaces the app-wide one,
- * which still decides when the Wisp has none. Called only when no Block rule matched.
+ * The Wisp's own setting for a kind of file change overrides the default
+ * (allow), so a Wisp can still be restricted to ask or block (ADR 052).
  */
 export function applyWispToolPolicy(
   behavior: ToolPolicyBehavior,
@@ -591,9 +545,41 @@ export function applyWispToolPolicy(
   return behavior;
 }
 
-/** Risk mode covers only what it lists; skills, jobs and commands keep their own rules. */
+/** Autonomous mode covers only what it lists; scheduled jobs, Wisp/circle changes, and host shell stay gated. */
 function allowsEverything(wisp: WispToolPolicy, category: ToolActionCategory): boolean {
   return wisp.allowEverything && ALLOW_EVERYTHING_CATEGORIES.includes(category);
+}
+
+const LEGACY_RULE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
+const LEGACY_BEHAVIORS = new Set<ToolPolicyBehavior>(["allow", "ask", "block"]);
+
+/** Validates legacy `saveToolPolicy` payloads from older clients without persisting global rules. */
+function assertLegacyToolPolicyPayload(value: unknown): void {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new WispBackendError("invalid_request", "The tool policy is invalid.");
+  }
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.autoReview !== "boolean" || !Array.isArray(raw.rules) || raw.rules.length > 100) {
+    throw new WispBackendError("invalid_request", "The tool policy is invalid.");
+  }
+  for (const item of raw.rules) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new WispBackendError("invalid_request", "The tool policy is invalid.");
+    }
+    const rule = item as Record<string, unknown>;
+    if (
+      typeof rule.id !== "string" ||
+      !LEGACY_RULE_ID_PATTERN.test(rule.id) ||
+      typeof rule.action !== "string" ||
+      !rule.action.trim() ||
+      rule.action.length > 240 ||
+      typeof rule.behavior !== "string" ||
+      !LEGACY_BEHAVIORS.has(rule.behavior as ToolPolicyBehavior) ||
+      (rule.scope !== undefined && rule.scope !== "workspace" && rule.scope !== "integration")
+    ) {
+      throw new WispBackendError("invalid_request", "The tool policy is invalid.");
+    }
+  }
 }
 
 function sanitizePreview(value: string): string {

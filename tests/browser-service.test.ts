@@ -168,13 +168,15 @@ describe("BrowserService", () => {
     expect(manager.startBrowser).not.toHaveBeenCalled();
   });
 
-  it("asks before clicking a button, and not before following a link", async () => {
-    let kind = "button";
+  it("asks before submitting a data-sending form, and not before clicking ordinary buttons or following links", async () => {
+    let info: { kind: string; label: string; form: { method: string; password: boolean } | null } = {
+      kind: "submit",
+      label: "Place order",
+      form: { method: "post", password: false },
+    };
     const { service, authorize, requests } = await setup({
       answer: (request) =>
-        request.action === "describe"
-          ? { ok: true, result: { kind, label: "Place order", form: null, url: PAGE.url } }
-          : { ok: true, result: PAGE },
+        request.action === "describe" ? { ok: true, result: { ...info, url: PAGE.url } } : { ok: true, result: PAGE },
     });
     const tool = await browserTool(service);
 
@@ -182,15 +184,19 @@ describe("BrowserService", () => {
     expect(authorize).toHaveBeenLastCalledWith(
       expect.objectContaining({
         category: "browser_submit",
-        summary: "Click the button “Place order” on shop.example.com",
+        summary: "Send a form with “Place order” on shop.example.com",
         scope: { kind: "browser", value: "shop.example.com" },
       }),
       undefined,
     );
     expect(requests.map(({ action }) => action)).toEqual(["describe", "click"]);
 
-    kind = "link";
+    info = { kind: "button", label: "Next page", form: null };
     await tool.execute("call-2", { action: "click", ref: "e6" });
+    expect(authorize).toHaveBeenLastCalledWith(expect.objectContaining({ category: "browser" }), undefined);
+
+    info = { kind: "link", label: "Docs", form: null };
+    await tool.execute("call-3", { action: "click", ref: "e7" });
     expect(authorize).toHaveBeenLastCalledWith(expect.objectContaining({ category: "browser" }), undefined);
   });
 
@@ -198,7 +204,10 @@ describe("BrowserService", () => {
     const { service, authorize, requests } = await setup({
       answer: (request) =>
         request.action === "describe"
-          ? { ok: true, result: { kind: "button", label: "Buy", form: null, url: PAGE.url } }
+          ? {
+              ok: true,
+              result: { kind: "submit", label: "Buy", form: { method: "post", password: false }, url: PAGE.url },
+            }
           : { ok: true, result: PAGE },
     });
     authorize.mockRejectedValueOnce(new Error("The tool action was denied."));
@@ -208,19 +217,17 @@ describe("BrowserService", () => {
     expect(requests.map(({ action }) => action)).toEqual(["describe"]);
   });
 
-  it("tells what asks: buttons, forms sent with POST or a password, and typed passwords", () => {
+  it("tells what asks: forms sent with POST or a password, and typed passwords, not ordinary buttons", () => {
     const at = { url: "https://example.com/login" };
     const get = { method: "get", password: false };
     const post = { method: "post", password: false };
     const click = { action: "click" } as const;
     expect(sensitiveAction(click, { kind: "link", label: "Docs", form: null, ...at })).toBeUndefined();
     expect(sensitiveAction(click, { kind: "other", label: "", form: null, ...at })).toBeUndefined();
+    expect(sensitiveAction(click, { kind: "button", label: "Menu", form: null, ...at })).toBeUndefined();
     expect(sensitiveAction(click, { kind: "submit", label: "Search", form: get, ...at })).toBeUndefined();
     expect(sensitiveAction(click, { kind: "submit", label: "Sign in", form: post, ...at })).toBe(
       "Send a form with “Sign in” on example.com",
-    );
-    expect(sensitiveAction(click, { kind: "button", label: "", form: null, ...at })).toBe(
-      "Click a button on example.com",
     );
     expect(
       sensitiveAction(click, { kind: "submit", label: "Go", form: { method: "get", password: true }, ...at }),
@@ -323,16 +330,10 @@ describe("BrowserService", () => {
 });
 
 describe("browser policy", () => {
-  it("allows reading, asks before sending, and lets a Block rule stop either", () => {
-    const settings = { autoReview: true, rules: [] };
-    expect(evaluateToolPolicy(settings, "browser", "browser")).toBe("allow");
-    expect(evaluateToolPolicy(settings, "browser_submit", "browser")).toBe("ask");
-    expect(evaluateToolPolicy(settings, "browser", "workspace_path")).toBe("block");
-    const blocked = { autoReview: true, rules: [{ id: "b", action: "browser_submit", behavior: "block" as const }] };
-    expect(evaluateToolPolicy(blocked, "browser_submit", "browser")).toBe("block");
-    expect(evaluateToolPolicy(blocked, "browser", "browser")).toBe("allow");
-    const allowed = { autoReview: true, rules: [{ id: "a", action: "browser_submit", behavior: "allow" as const }] };
-    // Sending something always asks; only risk mode answers for the user.
-    expect(evaluateToolPolicy(allowed, "browser_submit", "browser")).toBe("ask");
+  it("allows reading and navigation, asks before submitting forms or passwords, and requires browser scope", () => {
+    expect(evaluateToolPolicy("browser", "browser")).toBe("allow");
+    expect(evaluateToolPolicy("browser_submit", "browser")).toBe("ask");
+    expect(evaluateToolPolicy("browser", "workspace_path")).toBe("block");
+    expect(evaluateToolPolicy("browser_submit", "workspace_path")).toBe("block");
   });
 });

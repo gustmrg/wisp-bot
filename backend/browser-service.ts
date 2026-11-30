@@ -29,7 +29,7 @@ const BROWSER_DESCRIPTION = [
   "action=open opens `url` (http or https) and returns the page's URL, title and an accessibility snapshot; action=snapshot returns the current page's snapshot again.",
   "Each element in a snapshot has a ref such as [ref=e12]. action=click clicks the element `ref`; action=type replaces the text of the field `ref` with `text`, and presses Enter after it when `submit` is true; action=select chooses `values` in the list `ref`.",
   "action=back goes back one page; action=wait waits `seconds` (1 to 30) for a page that is still loading; action=screenshot returns an image of the page (the visible part, or all of it with `fullPage`); action=close closes the browser.",
-  "Refs change when the page does: use those from the latest snapshot. Clicking buttons, sending forms with Enter and typing passwords ask the user first. Downloads are refused, and dialogs are dismissed.",
+  "Refs change when the page does: use those from the latest snapshot. Submitting forms that send data and typing passwords ask the user first unless autonomous mode is on. Downloads are refused, and dialogs are dismissed.",
   "The browser keeps its page, cookies and sign-ins until it is closed or unused for 10 minutes; nothing is kept after that. It cannot see the workspace.",
 ].join(" ");
 
@@ -397,8 +397,9 @@ const BROWSER_SUMMARIES: Record<Exclude<BrowserRequest["action"], "click" | "typ
 
 /**
  * What the user must approve before a click or typing, or undefined when it
- * only reads or moves around: a button may send something or buy something,
- * and a form sent with POST, or with a password, sends what was typed.
+ * only reads or navigates: a form sent with POST, or with a password, sends
+ * what was typed. Ordinary buttons (tabs, menus, banners) run without asking
+ * (ADR 052).
  */
 export function sensitiveAction(
   request: { action: "click" } | { action: "type"; submit: boolean },
@@ -407,7 +408,6 @@ export function sensitiveAction(
   const host = hostOf(info.url) || "a page";
   const label = info.label ? `“${info.label}”` : "";
   if (request.action === "click") {
-    if (info.kind === "button") return `Click ${label ? `the button ${label}` : "a button"} on ${host}`;
     if (info.kind === "submit" && sendsData(info.form)) return `Send a form with ${label || "its button"} on ${host}`;
     return undefined;
   }

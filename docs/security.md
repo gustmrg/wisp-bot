@@ -56,11 +56,10 @@ an `X-Wisp-Request` header. See [headless server](remote-server.md).
 
 ## Tool authorization
 
-Read-only workspace tools are always available; file creation and modification
-pass through main-process policy and user approval. Unknown file actions are
-blocked, and conflicting auto-review rules resolve with `block` → `ask` →
-`allow` precedence. File mutations are limited to 1 MB of input and tool
-output to 64 KB.
+Read-only workspace tools and workspace file creation and modification are
+allowed by default; a Wisp can still be set to **Ask** or **Block** for
+creating or editing workspace files in its **Access** tab. Unknown actions are
+blocked. File mutations are limited to 1 MB of input and tool output to 64 KB.
 
 Each Wisp's workspace is a private folder under the backend data directory,
 capped at 512 MiB unless the Wisp is given another size. **Wisp settings →
@@ -86,35 +85,34 @@ into `inbox/` without overwriting once exactly the declared size arrived.
 
 An approval request waits 30 minutes and is then denied; the card shows the
 remaining time. While a card waits, the request's 10-minute deadline without progress is paused.
-For a workspace file change the card also offers **Always allow creating
-files** or **Always allow editing files**, and **Always block**. They apply to
-that Wisp and that category only, are kept in the Wisp's config directory, and
-can be changed in the Wisp's **Access** tab; a category the Wisp sets nothing
-for follows **Settings → Permissions**. Blocking an integration call
-stores an app-wide integration-scope rule. See
-[ADR 023](decisions/023-wisp-permissions.md).
+When a Wisp is configured to ask before workspace file changes, the card offers
+**Always allow creating files** or **Always allow editing files**, and **Always
+block**. They apply to that Wisp and that category only, are kept in the Wisp's
+config directory, and can be changed in the Wisp's **Access** tab. See
+[ADR 023](decisions/023-wisp-permissions.md) and
+[ADR 052](decisions/052-host-execution-and-simpler-permissions.md).
 
-**Allow everything** (risk mode) in a Wisp's **Access** tab lets that Wisp
-create and edit files, write to plugins, call MCP tools and send forms in its
-browser, including calls that send workspace files, without asking. It never covers skills, jobs or
-commands outside a container, app-wide Block rules still win, and so does the
-Wisp's own Block for a kind of file change. Each action it allows is logged as
-`allow_everything` in the tool audit log.
+**Allow everything** (autonomous mode) in a Wisp's **Access** tab lets that
+Wisp create and edit files, write to plugins, call MCP tools (including calls
+that send workspace files), send forms in its browser, save memory, and save
+skills without asking. It never covers scheduled jobs, Wisp or circle changes,
+or commands outside a container, and the Wisp's own Block for a kind of file
+change still wins. Each action it allows is logged as `allow_everything` in the
+tool audit log.
 
 Integration access is granted per Wisp (see [plugins](plugins.md) and
 [remote MCP servers](mcp-servers.md)) and rechecked in the backend on every
 call. Linear writes require `write` access plus an approval through the
 authorization broker, unless the person always allowed that tool, or all of
-Linear, for that Wisp from a card or chose **Write without asking**; workspace
-auto-review rules cannot allow integration writes. MCP calls run under a
-generic `integration_call` category that asks and can only be blocked, never
-allowed, by policy rules. The user can always allow one MCP tool for one Wisp
-from its approval card; that permission is bound to the reviewed tool
-definition, so a changed tool asks again. **Use without asking** allows every
-tool of a server for one Wisp, including changed ones, except calls that send
-workspace files. A Block rule still wins over all of them. Approval cards show a
-bounded operation description with secret-like values redacted, and access is
-rechecked after the approval wait and again immediately before dispatch.
+Linear, for that Wisp from a card, chose **Write without asking**, or enabled
+**Allow everything**. MCP calls run under a generic `integration_call` category
+that asks by default. The user can always allow one MCP tool for one Wisp from
+its approval card; that permission is bound to the reviewed tool definition, so
+a changed tool asks again. **Use without asking** allows every tool of a server
+for one Wisp, including changed ones, except calls that send workspace files.
+Approval cards show a bounded operation description with secret-like values
+redacted, and access is rechecked after the approval wait and again immediately
+before dispatch.
 
 Cancellation cannot roll back a mutation already accepted remotely; uncertain
 write outcomes instruct the agent to check the external system before retrying.
@@ -130,8 +128,8 @@ is not backed up.
 
 Skills (see [ADR 008](decisions/008-wisp-skills.md)) live in each Wisp's
 config directory, outside the workspace, so file tools cannot read or change
-them. `save_skill` always asks and shows the exact instructions; rules and
-auto-review cannot allow it, and its card offers no lasting decision. Skill
+them. `save_skill` asks and shows the exact instructions unless **Allow
+everything** is on for that Wisp; its card offers no lasting decision. Skill
 instructions are treated as user-provided context and never grant tools.
 
 Every Wisp can inspect, create, change, and delete the person's other Wisps,
@@ -198,7 +196,7 @@ can reach the internet, but not the local network unless **Allow local
 network** is on: its container sits on an internal network of its own whose
 only way out is an egress proxy that refuses private, loopback, link-local and
 other non-public addresses after resolving them itself. Commands run without approval cards: the container is
-the boundary, a Block rule for `container_command` stops them all, and the
+the boundary, and the
 audit log records each one without its text. Commands that would wipe the
 workspace are refused. The GitHub and GitLab tokens never enter the
 container: git reaches github.com and the GitLab plugin's instance through a
@@ -236,10 +234,10 @@ its own, confined like the command container, that mounts nothing of the
 Wisp's: the browser cannot read the workspace. The server talks to it over the
 container's standard input, so it publishes no port. It sits on the Wisp's own
 network and, unless **Allow local network** is on, reaches the internet only
-through the egress proxy. Opening and reading pages, following links and
-typing into ordinary fields run without asking (`browser`); clicking a button,
-sending a form other than a search, and typing a password ask first
-(`browser_submit`), and a Block rule stops either. Downloads and uploads are
+through the egress proxy. Opening and reading pages, following links, clicking ordinary buttons and
+typing into ordinary fields run without asking (`browser`); sending a form
+other than a search, and typing a password ask first (`browser_submit`), unless
+**Allow everything** is on for that Wisp. Downloads and uploads are
 refused. The browser keeps cookies and sign-ins only until it is closed or
 unused for 10 minutes.
 

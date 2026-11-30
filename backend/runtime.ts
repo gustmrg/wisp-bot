@@ -66,7 +66,6 @@ import { WispConsultationRunner } from "./wisp-consultation.js";
 import { SkillStore } from "./skill-store.js";
 import { ToolAuditStore } from "./tool-audit-store.js";
 import { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
-import { ToolPolicyStore } from "./tool-policy-store.js";
 import { fakeTranscriptionFetch, TranscriptionService } from "./transcription-service.js";
 import { StorageService } from "./storage-service.js";
 import { readWorkspaceQuota, SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
@@ -212,8 +211,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     claudeCode: claudeCodeStatus,
     claudeCodeUpdate,
   });
-  const toolPolicyStore = new ToolPolicyStore(path.join(dataDirectory, "tool-policy.json"));
-  await toolPolicyStore.load();
 
   // The registry, broker, and conversation service reference each other through
   // events, so the late-bound ones are captured by these closures.
@@ -484,15 +481,11 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     }
     options.onAgentEvent(event);
   };
-  const toolAuthorizationBroker = new ToolAuthorizationBroker(
-    toolPolicyStore,
-    (event) => agentRegistry?.publishExternalEvent(event),
-    {
-      selectWindowId: options.selectApprovalWindowId,
-      audit: new ToolAuditStore(path.join(dataDirectory, "tool-audit.jsonl")),
-      wispPolicies: new WispToolPolicyStore((wispId) => conversationRepository.getAgentContext(wispId).configDirectory),
-    },
-  );
+  const toolAuthorizationBroker = new ToolAuthorizationBroker((event) => agentRegistry?.publishExternalEvent(event), {
+    selectWindowId: options.selectApprovalWindowId,
+    audit: new ToolAuditStore(path.join(dataDirectory, "tool-audit.jsonl")),
+    wispPolicies: new WispToolPolicyStore((wispId) => conversationRepository.getAgentContext(wispId).configDirectory),
+  });
   const conversationRepository = new ConversationRepository({ dataDirectory, userName: options.userName });
   const resolveWisp = (id: string): string => conversationRepository.getWispStorageId(id);
   const pluginService = new PluginService({

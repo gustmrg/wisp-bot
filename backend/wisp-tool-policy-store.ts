@@ -18,8 +18,8 @@ export function defaultWispToolPolicy(): WispToolPolicy {
  * Reads and writes each Wisp's permissions. Checks are synchronous, so an
  * approval card is published in the same tick as the action that needs it:
  * the small file is read once per folder and kept, and only this process
- * writes it. A missing or damaged file means the Wisp has no permissions of
- * its own: it asks, as the app-wide policy says.
+ * writes it. A missing or damaged file means the Wisp has no overrides of
+ * its own and follows the default policy (ADR 052).
  */
 export class WispToolPolicyStore {
   private mutation = Promise.resolve();

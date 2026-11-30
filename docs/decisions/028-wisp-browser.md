@@ -5,7 +5,7 @@
 - Decision owners: Wisp backend and security boundary
 - Scope: How a Wisp opens and uses web pages, and where the browser runs
 - Related: [ADR 004](004-wisp-plugins.md), [ADR 017](017-container-execution.md),
-  [ADR 023](023-wisp-permissions.md), [security](../security.md); Linear SWE-190
+  [ADR 023](023-wisp-permissions.md), [ADR 052](052-host-execution-and-simpler-permissions.md), [security](../security.md); Linear SWE-190
 
 ## Context
 

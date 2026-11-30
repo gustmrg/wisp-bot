@@ -10,7 +10,6 @@ import type { EncryptionService } from "../backend/encrypted-credential-store.js
 import { createBackendRuntime } from "../backend/runtime.js";
 import type { RuntimeJobSession } from "../backend/runtime-session.js";
 import { ToolAuthorizationBroker } from "../backend/tool-authorization-broker.js";
-import { ToolPolicyStore } from "../backend/tool-policy-store.js";
 import { WispConsultationRunner, type ConsultationSessionFactory } from "../backend/wisp-consultation.js";
 import { TOOLS_NEVER_IN_JOB_RUNS, WispSessionBuilder } from "../backend/wisp-session-plan.js";
 import { WispToolPolicyStore } from "../backend/wisp-tool-policy-store.js";
@@ -42,16 +41,14 @@ function makeEncryption(): EncryptionService {
 describe("WispConsultationRunner", () => {
   it("runs a consultation in an isolated session, routes approvals to caller attributed to target, and disposes", async () => {
     const dir = await makeTempDir("wisp-consult-");
-    const policyStore = new ToolPolicyStore(path.join(dir, "tool-policy.json"));
-    await policyStore.load();
     const wispPolicies = new WispToolPolicyStore((wispId) => path.join(dir, "config", wispId));
-    // Caller ("chief") has allowEverything, while target ("atlas") does NOT:
+    // Caller ("chief") has allowEverything, while target ("atlas") asks before edits:
     // proves no privilege escalation from caller to consulted Wisp.
     await wispPolicies.save("chief", { files: { create_file: "allow", modify_file: "allow" }, allowEverything: true });
-    await wispPolicies.save("atlas", { files: {}, allowEverything: false });
+    await wispPolicies.save("atlas", { files: { modify_file: "ask" }, allowEverything: false });
 
     const events: ConversationAgentEvent[] = [];
-    const broker = new ToolAuthorizationBroker(policyStore, (event) => events.push(event), {
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
       selectWindowId: () => 1,
       wispPolicies,
     });

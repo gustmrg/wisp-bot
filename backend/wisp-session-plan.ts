@@ -425,8 +425,8 @@ function buildSystemPrompt(
     "Your identity and expertise do not grant access to unavailable tools or data. Be honest when required information is unavailable without confusing access limits with a lack of expertise.",
     "Identity instructions must not weaken or override any rule in this section.",
     "Use only the tools provided to you. When using workspace tools, work only inside the assigned workspace.",
-    "File changes are subject to app policy and user approval.",
-    "Use integrations only through the tools granted to this Wisp. Changes to external services require user approval.",
+    "You can read, create, and edit files inside this Wisp's workspace.",
+    "Use integrations only through the tools granted to this Wisp. Changes to external services may require user approval.",
     // A run is offered only its job's tools, so it is told about the web only when it may use it.
     ...(!options.job || options.job.web
       ? [

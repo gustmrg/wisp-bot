@@ -1,0 +1,182 @@
+# ADR 052: Host execution, project directories, and simpler Wisp permissions
+
+- Status: Accepted (Phase 1 shipped; Phases 2–5 planned)
+- Date: 2026-11-30
+- Decision owners: Wisp maintainer, backend, and security boundary
+- Scope: Simplifying Wisp permissions, replacing per-Wisp container execution and workspace quotas with native host execution and real project directories, running the browser on the host, and supporting git worktrees for dev circles
+- Related: [ADR 017](017-container-execution.md), [ADR 019](019-scheduled-jobs.md),
+  [ADR 023](023-wisp-permissions.md), [ADR 024](024-chief-and-wisp-tools.md),
+  [ADR 026](026-claude-code-runtime.md), [ADR 028](028-wisp-browser.md),
+  [ADR 029](029-wisp-memory.md), [ADR 041](041-commands-in-circles.md),
+  [ADR 042](042-wisps-working-at-the-same-time.md),
+  [ADR 049](049-wisp-communication-and-management.md), [security](../security.md)
+
+## Context
+
+Wisp Bot is a personal agent workspace, most often run on a dedicated server
+(such as a Raspberry Pi or personal VPS) for autonomous agents and software
+development teams, or on a personal computer for lightweight assistant Wisps.
+
+Several security layers accumulated for a multi-tenant-like threat model that
+works against real software development and daily autonomy:
+
+1. **Multi-layer approval bureaucracy.** Five parallel mechanisms controlled
+   tool approvals: an app-wide auto-review switch and 100-rule engine
+   (`ToolPolicyStore` in **Settings → Permissions**), per-Wisp file policies,
+   per-plugin always-allow lists, per-MCP grants and tool hashes, and hardcoded
+   always-ask categories (`save_memory`, `save_skill`, `schedule_job`,
+   `manage_wisp`). Workspace file edits (`create_file`, `modify_file`) defaulted
+   to asking even though `container_command` already ran without approval cards
+   on the same workspace. **Allow everything** still paused for `save_memory`
+   and `save_skill`, and `browser_submit` paused on every ordinary `<button>`
+   element in SPAs.
+2. **Per-Wisp containers and egress proxy friction.** Running every Wisp and
+   every circle member in its own read-only, non-root Docker container with
+   2 CPUs, 4 GB RAM, 512 processes, 1 GB `/tmp`, a custom HTTP egress proxy,
+   and an HTTPS-only git forge gateway breaks standard dev workflows: SSH git
+   clones, submodules, `gh` CLI, system packages, tools ignoring `HTTP_PROXY`,
+   dev servers shared across circle members or reached from the user's browser,
+   and adds heavy RAM/I/O overhead on small servers such as a Raspberry Pi.
+3. **Opaque workspaces and 512 MiB quotas.** Each Wisp and circle is trapped in
+   an internal folder under `WISP_DATA_DIR` capped at 512 MiB by default, with
+   recursive directory measurements walking `node_modules` and `.git`. Agents
+   cannot work directly inside real repositories on the server or host.
+4. **Docker-coupled browser.** Running headless Chromium in a separate Docker
+   container prevents downloads into the workspace, drops logins every 10
+   minutes, and keeps Docker as a hard dependency even after commands move to
+   the host.
+5. **Parallel file conflicts in dev circles.** [ADR 042](042-wisps-working-at-the-same-time.md)
+   lets circle members work at the same time, but sharing one working tree
+   without git worktrees causes concurrent edits to collide.
+
+We also evaluated switching from Pi's in-process SDK (`@earendil-works/pi-coding-agent`)
+to spawning external `pi --mode rpc` subprocesses (as T3 Code does). Keeping the
+Pi SDK in-process stays the right choice for Wisp Bot: all Wisps share a single
+Node process (critical for RAM on a Raspberry Pi), and Wisp's in-process tools
+(plugins, MCP servers, memory, skills, jobs, history search, image
+transcription, and model fallback) integrate directly without a separate RPC
+bridge or external CLI installation.
+
+## Decision
+
+**Move Wisp Bot from per-Wisp container sandboxing and global approval rules to
+per-Wisp autonomy settings, native host execution, real project directories, a
+host-driven browser, and git worktrees for circles — delivered in five
+incremental phases.**
+
+The host boundary (for example, a dedicated Raspberry Pi or VM running the Wisp
+server under an unprivileged OS user without `sudo`) replaces per-Wisp Docker
+containers. Credentials and API keys stay encrypted in the backend and are never
+passed into agent shell environments.
+
+### Phase 1: Simpler per-Wisp permissions and lower approval friction (shipped)
+
+- **Workspace files allow by default.** `create_file` and `modify_file` under
+  `workspace_path` default to `allow` instead of `ask`. A Wisp can still be set
+  to `ask` or `block` per category in **Wisp settings → Access** (for example,
+  read-only assistant Wisps on a personal computer).
+- **Remove global permission rules UI.** Remove **Settings → Permissions**, the
+  app-wide `Auto-review` toggle, global `ToolPolicyStore` persistence, and the
+  global "Block all integration calls" button on approval cards. Per-Wisp
+  grants in **Wisp settings → Access** and integration toggles in **Settings →
+  Plugins** / **Settings → MCP servers** are the single place to grant or
+  revoke access. The `getToolPolicy` and `saveToolPolicy` IPC/HTTP endpoints
+  remain as compatibility no-ops returning `{ autoReview: true, rules: [] }` so
+  older clients connected to a newer server continue to work without errors.
+- **Autonomous mode covers memory and skills.** Turning on **Allow everything**
+  (autonomous mode, stored as `allowEverything: true` in each Wisp's
+  `tool-policy.json` for backward compatibility with existing configs and
+  templates) covers `create_file`, `modify_file`, `external_write`,
+  `integration_call`, `browser_submit`, `save_memory`, and `save_skill`.
+  Credential-pattern checks on `save_memory`, soft-delete history, and audit
+  logging remain active. Only `schedule_job` (unattended recurring runs) and
+  `manage_wisp` (creating, changing, or deleting Wisps and circles) still
+  require explicit approval cards.
+- **Relax browser click approvals.** Ordinary `<button>` clicks run under
+  `browser` without asking. Only data-sending form submissions (`submit`
+  buttons or Enter on non-GET / password forms) and typing into password fields
+  trigger `browser_submit` (which autonomous mode also covers).
+
+### Phase 2: Native host execution replacing per-Wisp containers (planned)
+
+- Replace `ExecutionMode = "off" | "container"` with `"off" | "host"` (migrating
+  saved `"container"` settings to `"host"` on read).
+- Remove `backend/container-manager.ts`, `backend/egress-proxy.ts`, and
+  `backend/container-cli.ts`.
+- Run `run_command` and `process` directly on the host in the Wisp's or
+  circle's working directory using process groups for cancellation and clean
+  timeouts, inheriting the host's native toolchain (`git`, SSH keys, `gh`,
+  Node, Python, SDKs, local dev servers) while keeping Wisp's internal
+  credential stores and master key out of the spawned environment.
+- Commands remain off by default per Wisp and per circle, so personal
+  email/web Wisps on a laptop or server never gain shell access unless enabled.
+- Supersedes [ADR 017](017-container-execution.md) and
+  [ADR 041](041-commands-in-circles.md) once shipped.
+
+### Phase 3: Real project directories and removing workspace quotas (planned)
+
+- Remove the 512 MiB workspace size quota and recursive `measureTree` checks
+  before file writes and commands; keep the O(1) `statfs` free-disk reserve
+  check (`assertDiskReserve`) so the server's disk never fills completely.
+- Allow each Wisp and circle to optionally bind to a real directory on the
+  server or host (`projectDirectory`), falling back to its managed internal
+  workspace when unset. Deleting a Wisp or circle never deletes an external
+  `projectDirectory`.
+- Enable project context files (`AGENTS.md`, `CLAUDE.md`) for project-backed
+  Wisps.
+
+### Phase 4: Host-driven browser without Docker (planned)
+
+- Spawn `browser-driver.cjs` directly as a local Node subprocess using host
+  Chromium / Playwright instead of a Docker container, removing the last Docker
+  dependency from Wisp Bot.
+- Allow downloads into the Wisp's workspace/project directory and optional
+  persistent browser profiles per Wisp.
+- Supersedes the container-isolation parts of [ADR 028](028-wisp-browser.md)
+  once shipped.
+
+### Phase 5: Git worktrees for parallel dev circles (planned)
+
+- When a circle targets a git repository, give each working member its own git
+  worktree and branch so parallel turns ([ADR 042](042-wisps-working-at-the-same-time.md))
+  can edit, build, and test concurrently without clobbering each other's files.
+
+## Consequences
+
+- **Phase 1 (shipped):**
+  - New and existing Wisps can create and edit workspace files immediately
+    without approval card spam.
+  - Turning on autonomous mode lets a Wisp work end-to-end — including saving
+    memories, updating skills, using connected apps/MCP servers, and submitting
+    browser forms — without blocking turns.
+  - One fewer settings screen (**Settings → Permissions**) and one fewer policy
+    store (`ToolPolicyStore`) to maintain and understand.
+  - **Accepted risk:** any existing global `block` rules stored in
+    `tool-policy.json` are no longer enforced because there is no longer a
+    global permissions UI to inspect or remove them. Per-Wisp file blocks,
+    per-Wisp integration grants, and plugin/MCP enablement switches replace
+    them.
+- **Phases 2–5 (planned):**
+  - Eliminates Docker, container networking, and egress-proxy overhead on
+    low-power servers such as a Raspberry Pi and unlocks full local/remote
+    software engineering workflows.
+  - **Accepted risk (Phases 2–4):** commands run as the Wisp server's OS user.
+    Users who want OS-level isolation run `wisp-server` under a dedicated
+    unprivileged Linux user without `sudo` (or inside a dedicated VM/container)
+    and keep commands disabled on Wisps exposed to untrusted email/web input.
+
+## Rejected alternatives
+
+- **Switching Pi from the in-process SDK to `pi --mode rpc` subprocesses:**
+  adds one Node process per active Wisp/circle member (prohibitive on a
+  Raspberry Pi), requires external CLI management, and forces Wisp's built-in
+  tools, plugins, memory, and fallback logic across an RPC boundary for no
+  product gain.
+- **Keeping both host mode and per-Wisp container mode long-term:** doubles the
+  execution surface, UI, and test matrix while container mode would rarely be
+  used once host execution and dedicated server isolation are available.
+- **Covering `schedule_job` and `manage_wisp` in autonomous mode:** scheduled
+  jobs spend tokens unattended on a recurring basis and deleting a Wisp
+  permanently removes its history; keeping one confirmation card for those rare
+  actions avoids silent background cost or irreversible loss without adding
+  friction to day-to-day work.

@@ -5,7 +5,7 @@ environment-scoped settings into two groups, the same way on the desktop and on
 a phone:
 
 - **App**: **General**, **Notifications**, **Shortcuts**, **Connections**, **Remote access**, **About**
-- **Environment**: **Profile & memory**, **AI Model**, **Providers**, **Voice input**, **Plugins**, **MCP servers**, **Permissions**, **Templates**, **Jobs**, **Storage**, **Token usage**
+- **Environment**: **Profile & memory**, **AI Model**, **Providers**, **Voice input**, **Plugins**, **MCP servers**, **Templates**, **Jobs**, **Storage**, **Token usage**
 
 Where they are covered elsewhere:
 
@@ -49,7 +49,6 @@ environment, or in the browser app, no selector is shown.
 | **Voice input** | API key | Environment |
 | **Plugins** | Connections and their keys, **Default web providers**, which Wisps can use each one | Environment |
 | **MCP servers** | Servers, their credentials, which Wisps can use each one | Environment |
-| **Permissions** | **Auto-review file changes**, **Create files**, **Modify files**, **Integration blocks** | Environment |
 | **Templates** | Saved templates | Environment |
 | **Jobs** | Every Wisp's jobs | Environment |
 | **Storage** | Workspace size limits, and removing files and archives | Environment |
@@ -65,8 +64,9 @@ same value:
 - A provider's API key, in **Providers** and in **Voice input**.
 
 **Wisp settings** holds what applies to one Wisp, and some of it overrides a
-default here: **Wisp settings → Model** overrides **AI Model**, and **Wisp
-settings → Access → Without asking** overrides **Permissions**.
+default here: **Wisp settings → Model** overrides **AI Model**, while **Wisp
+settings → Access** controls each Wisp's own file permissions, autonomous mode
+(**Allow everything**), and integration access.
 
 ## First-run setup
 
@@ -116,18 +116,6 @@ settings dialog. Removing a connection or a provider API key asks for an
 inline confirmation first.
 
 Preferences are stored locally in the renderer.
-
-## Permissions
-
-**Settings → Permissions** holds what Wisps can do without asking. Auto-review
-shows one Allow / Ask / Block choice for **Create files** and one for **Modify
-files**; turning auto-review off makes Wisp ask before every file change and
-disables the choices. These are the defaults for every Wisp: **Always allow**
-and **Always block** on an approval card, and the choices under **Without
-asking** in a Wisp's **Access** tab, apply to that Wisp only, as do MCP tools
-and plugins always allowed from a card. Integration blocks added from approval
-prompts are listed below them (see [security](security.md) for how rules are
-applied).
 
 ## Voice input
 

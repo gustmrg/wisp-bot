@@ -79,7 +79,6 @@ export function useWorkspaceController(): WorkspaceController {
   const { preferences } = persistedPreferences;
   const [activeChatId, setActiveChatId] = useState<ChatId>("");
   useNotificationSounds({ preferences, chats: conversations.chats, activeChatId });
-  const [toolPolicyLoaded, setToolPolicyLoaded] = useState(false);
   const [createChatId] = useState(createChatIdFactory);
   const activeChat = conversations.chats[activeChatId];
   const activeTranscript = conversations.windows[activeChatId];
@@ -101,30 +100,6 @@ export function useWorkspaceController(): WorkspaceController {
     () => unseenFailures(conversationErrors, seenErrors, activeChatId),
     [activeChatId, conversationErrors, seenErrors],
   );
-
-  useEffect(() => {
-    let cancelled = false;
-    void window.wisp.getToolPolicy().then((result) => {
-      if (cancelled) return;
-      if (result.ok) {
-        persistedPreferences.setPreferences((current) => {
-          const backendIsDefault = result.value.autoReview && result.value.rules.length === 0;
-          const localHasPolicy = !current.autoReview || current.autoReviewRules.length > 0;
-          if (backendIsDefault && localHasPolicy) return current;
-          return { ...current, autoReview: result.value.autoReview, autoReviewRules: [...result.value.rules] };
-        });
-      }
-      setToolPolicyLoaded(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [persistedPreferences.setPreferences]);
-
-  useEffect(() => {
-    if (!toolPolicyLoaded) return;
-    void window.wisp.saveToolPolicy({ autoReview: preferences.autoReview, rules: preferences.autoReviewRules });
-  }, [preferences.autoReview, preferences.autoReviewRules, toolPolicyLoaded]);
 
   useEffect(() => {
     if (!conversations.chats[activeChatId]) {
@@ -264,21 +239,9 @@ export function useWorkspaceController(): WorkspaceController {
   );
 
   const resolveApproval = useCallback(
-    async (request: ToolApprovalRequest, decision: ToolApprovalDecision): Promise<boolean> => {
-      const resolved = await conversations.resolveApproval(request, decision);
-      // Lasting decisions change the saved policy; show it in Settings right away.
-      if (!resolved || (decision !== "block" && decision !== "allow_always")) return resolved;
-      const policy = await window.wisp.getToolPolicy();
-      if (policy.ok) {
-        persistedPreferences.setPreferences((current) => ({
-          ...current,
-          autoReview: policy.value.autoReview,
-          autoReviewRules: [...policy.value.rules],
-        }));
-      }
-      return resolved;
-    },
-    [conversations.resolveApproval, persistedPreferences.setPreferences],
+    (request: ToolApprovalRequest, decision: ToolApprovalDecision): Promise<boolean> =>
+      conversations.resolveApproval(request, decision),
+    [conversations.resolveApproval],
   );
 
   const updatePreferences = useCallback(
