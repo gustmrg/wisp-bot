@@ -1,12 +1,13 @@
+import path from "node:path";
+
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent" with { "resolution-mode": "import" };
 import { z } from "zod";
 
 import { BROWSER_IDLE_MS, type ContainerRuntimeStatus } from "../shared/execution.js";
 import type { ToolActionCategory } from "../shared/tool-policy.js";
 import { WispBackendError } from "./backend-error.js";
-import type { AttachedContainerProcess } from "./container-cli.js";
-import type { ContainerManager } from "./container-manager.js";
 import { readExecutionSettings, type ExecutionSettings, type ExecutionWisp } from "./execution-service.js";
+import { BROWSER_PROFILE_DIRECTORY, type BrowserProcess, type HostBrowserManager } from "./host-browser-manager.js";
 import {
   snapshotRevision,
   type AgentScope,
@@ -25,12 +26,12 @@ const MAX_URL_LENGTH = 4_000;
 const MAX_TEXT_LENGTH = 10_000;
 
 const BROWSER_DESCRIPTION = [
-  "Use a real web browser (headless Chromium) in this Wisp's own container, for pages that need JavaScript, following links, or filling in forms. Prefer web_read, when available, to just read a page.",
+  "Use a real web browser (headless Chromium) directly on the server, for pages that need JavaScript, following links, or filling in forms. Prefer web_read, when available, to just read a page.",
   "action=open opens `url` (http or https) and returns the page's URL, title and an accessibility snapshot; action=snapshot returns the current page's snapshot again.",
   "Each element in a snapshot has a ref such as [ref=e12]. action=click clicks the element `ref`; action=type replaces the text of the field `ref` with `text`, and presses Enter after it when `submit` is true; action=select chooses `values` in the list `ref`.",
   "action=back goes back one page; action=wait waits `seconds` (1 to 30) for a page that is still loading; action=screenshot returns an image of the page (the visible part, or all of it with `fullPage`); action=close closes the browser.",
-  "Refs change when the page does: use those from the latest snapshot. Submitting forms that send data and typing passwords ask the user first unless autonomous mode is on. Downloads are refused, and dialogs are dismissed.",
-  "The browser keeps its page, cookies and sign-ins until it is closed or unused for 10 minutes; nothing is kept after that. It cannot see the workspace.",
+  "Refs change when the page does: use those from the latest snapshot. Submitting forms that send data and typing passwords ask the user first unless autonomous mode is on. Downloads are saved into downloads/ inside this Wisp's workspace, and dialogs are dismissed.",
+  "The browser closes after 10 minutes unused; cookies and sign-ins persist across sessions only when this Wisp's persistent browser profile is enabled.",
 ].join(" ");
 
 export const BROWSER_PARAMETERS = z.strictObject({
@@ -75,20 +76,20 @@ function sendsData(form: ElementInfo["form"]): boolean {
 }
 
 /**
- * One Wisp's browser: the driver in its container, and the requests waiting
- * for its answers. It ends when the driver does.
+ * One Wisp's browser: the local Node driver subprocess, and the requests
+ * waiting for its answers. It ends when the driver does.
  */
 class BrowserSession {
   private buffer = "";
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-  private process: AttachedContainerProcess | undefined;
+  private process: BrowserProcess | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
   ended = false;
 
   constructor(private readonly onIdle: () => void) {}
 
-  attach(process: AttachedContainerProcess): void {
+  attach(process: BrowserProcess): void {
     this.process = process;
     void process.done.then(() => this.fail("The browser stopped. Open the page again."));
   }
@@ -163,7 +164,7 @@ class BrowserSession {
     this.pending.clear();
   }
 
-  get attached(): AttachedContainerProcess | undefined {
+  get attached(): BrowserProcess | undefined {
     return this.process;
   }
 }
@@ -178,15 +179,14 @@ export interface BrowserServiceOptions {
   /** A Wisp's own conversation; throws for circles and unknown conversations. */
   resolveWisp: (conversationId: string) => ExecutionWisp;
   authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">;
-  manager: Pick<ContainerManager, "startBrowser" | "closeBrowser">;
+  manager: Pick<HostBrowserManager, "startBrowser" | "closeBrowser">;
   runtime: { status(): Promise<ContainerRuntimeStatus> };
 }
 
 /**
- * Gives Wisps that have one a browser (ADR 028): headless Chromium in a
- * container of its own on the Wisp's network, driven over the container's
- * standard input. Reading and moving around runs without asking; what can
- * send something on the user's behalf asks first.
+ * Gives Wisps that have one a host-driven browser (ADR 052): headless Chromium
+ * driven over standard input via a local Node Playwright subprocess, with
+ * downloads into the workspace and optional persistent profiles.
  */
 export class BrowserService implements IntegrationToolSource {
   private readonly sessions = new Map<string, Promise<BrowserSession>>();
@@ -214,7 +214,7 @@ export class BrowserService implements IntegrationToolSource {
       revision: snapshotRevision([
         BROWSER_TOOL,
         runtime.name,
-        settings.localNetwork ? "local-network" : "internet-only",
+        settings.browserPersistentProfile ? "persistent-profile" : "ephemeral-profile",
       ]),
     };
   }
@@ -230,7 +230,7 @@ export class BrowserService implements IntegrationToolSource {
     if (session.attached) await this.options.manager.closeBrowser(storageId, session.attached);
   }
 
-  /** Closes every browser, so no container outlives the server. */
+  /** Closes every browser, so no Chromium process outlives the server. */
   async dispose(): Promise<void> {
     this.disposed = true;
     await Promise.all([...this.sessions.keys()].map((storageId) => this.close(storageId).catch(() => undefined)));
@@ -255,7 +255,13 @@ export class BrowserService implements IntegrationToolSource {
     const session = new BrowserSession(() => void this.close(wisp.storageId));
     const started = this.options.manager
       .startBrowser(
-        { storageId: wisp.storageId, localNetwork: settings.localNetwork },
+        {
+          storageId: wisp.storageId,
+          workspaceDirectory: wisp.workspaceDirectory,
+          ...(settings.browserPersistentProfile
+            ? { profileDirectory: path.join(wisp.configDirectory, BROWSER_PROFILE_DIRECTORY) }
+            : {}),
+        },
         { onStdout: (data) => session.receive(data) },
         signal,
       )

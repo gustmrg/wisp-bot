@@ -222,9 +222,10 @@ export function parseSetWorkspaceProjectDirectoryRequest(value: unknown): SetWor
 
 export function parseSaveWispExecutionRequest(value: unknown): SaveWispExecutionRequest {
   const request = asRecord(value);
-  const { mode, image, localNetwork, browser } = request;
+  const { mode, image, localNetwork, browser, browserPersistentProfile } = request;
   if (typeof localNetwork !== "boolean") throw invalidRequest();
   if (browser !== undefined && typeof browser !== "boolean") throw invalidRequest();
+  if (browserPersistentProfile !== undefined && typeof browserPersistentProfile !== "boolean") throw invalidRequest();
   const normalizedMode = normalizeExecutionMode(mode);
   if (!normalizedMode) throw invalidRequest();
   if (image !== null && (typeof image !== "string" || !isContainerImage(image))) throw invalidRequest();
@@ -234,6 +235,7 @@ export function parseSaveWispExecutionRequest(value: unknown): SaveWispExecution
     image,
     localNetwork,
     ...(browser === undefined ? {} : { browser }),
+    ...(browserPersistentProfile === undefined ? {} : { browserPersistentProfile }),
   };
 }
 

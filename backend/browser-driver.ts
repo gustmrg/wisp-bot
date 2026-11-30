@@ -1,68 +1,84 @@
 import { createHash } from "node:crypto";
 
-/** Playwright's version in the browser image; its Chromium comes with it, so the two always match. */
+/** Recommended Playwright version for host browser installs. */
 export const PLAYWRIGHT_VERSION = "1.65.1";
 
 /**
- * The Wisp browser image, built on the server from this file the first time a
- * Wisp opens a page. It holds Playwright and its headless Chromium, and none
- * of the sandbox image's tools. Its tag is derived from the contents.
- */
-export const BROWSER_DOCKERFILE = `FROM debian:trixie-slim
-ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
-RUN apt-get update \\
- && apt-get install -y --no-install-recommends \\
-    ca-certificates fonts-liberation fonts-noto-cjk fonts-noto-color-emoji nodejs npm \\
- && mkdir -p /opt/wisp-browser \\
- && cd /opt/wisp-browser \\
- && npm install --no-audit --no-fund --omit=dev playwright-core@${PLAYWRIGHT_VERSION} \\
- && node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium \\
- && npm cache clean --force \\
- && rm -rf /var/lib/apt/lists/*
-`;
-
-export const BROWSER_IMAGE = `wisp-browser:${createHash("sha256").update(BROWSER_DOCKERFILE).digest("hex").slice(0, 12)}`;
-
-/**
- * The driver, run with Node as the browser container's only process. It reads
- * one JSON request per line on standard input and answers each with one JSON
- * line on standard output, so the server reaches it without any port: the
- * container needs no address the server can connect to, and a Wisp whose
- * local network is blocked keeps a network with no route out.
+ * The browser driver, run directly as a local Node subprocess using host
+ * Playwright and Chromium (ADR 052). It reads one JSON request per line on
+ * standard input and answers each with one JSON line on standard output.
  *
- * It launches headless Chromium on the first request, keeps one page (a page
- * the site opens becomes the current one), and exits when its input ends, so
- * the container goes with the server's process. Downloads are refused and
- * dialogs dismissed. `WISP_BROWSER_PROXY` names the egress proxy for a Wisp
- * whose local network is blocked.
+ * Environment inputs (set by `HostBrowserManager`):
+ * - `WISP_BROWSER_PLAYWRIGHT_MODULE`: resolved path to `playwright-core` (or `playwright`)
+ * - `WISP_BROWSER_EXECUTABLE`: optional path to host Chromium/Chrome executable
+ * - `WISP_BROWSER_DOWNLOAD_DIR`: optional `<workspaceDirectory>/downloads` directory
+ * - `WISP_BROWSER_PROFILE_DIR`: optional persistent browser profile directory (outside workspace)
  */
 export const BROWSER_DRIVER_SCRIPT = String.raw`"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
 const readline = require("node:readline");
-const { chromium } = require("/opt/wisp-browser/node_modules/playwright-core");
+const { chromium } = require(process.env.WISP_BROWSER_PLAYWRIGHT_MODULE || "playwright-core");
 
 const NAVIGATION_TIMEOUT = 30000;
 const ACTION_TIMEOUT = 10000;
-const PROXY = process.env.WISP_BROWSER_PROXY || "";
+const DOWNLOAD_SETTLE_TIMEOUT = 15000;
+const EXECUTABLE_PATH = process.env.WISP_BROWSER_EXECUTABLE || "";
+const DOWNLOAD_DIR = process.env.WISP_BROWSER_DOWNLOAD_DIR || "";
+const PROFILE_DIR = process.env.WISP_BROWSER_PROFILE_DIR || "";
 
 let browser = null;
 let context = null;
 let page = null;
 const notes = [];
+const pendingDownloads = new Set();
 
 function send(message) {
   process.stdout.write(JSON.stringify(message) + "\n");
 }
 
+function safeDownloadName(name) {
+  const cleaned = String(name || "")
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, "_")
+    .replace(/^[.\s]+/, "")
+    .replace(/[.\s]+$/, "")
+    .slice(0, 180);
+  return cleaned || "download";
+}
+
+function uniqueDownloadTarget(directory, name) {
+  const extension = path.extname(name);
+  const stem = name.slice(0, name.length - extension.length) || name;
+  for (let attempt = 1; attempt <= 100; attempt += 1) {
+    const candidate = attempt === 1 ? name : stem + " (" + attempt + ")" + extension;
+    const fullPath = path.join(directory, candidate);
+    if (!fs.existsSync(fullPath)) return { name: candidate, fullPath };
+  }
+  const fallback = stem + "-" + Date.now() + extension;
+  return { name: fallback, fullPath: path.join(directory, fallback) };
+}
+
 async function current() {
-  if (!browser) {
-    browser = await chromium.launch({
+  if (!context) {
+    const launchOptions = {
       headless: true,
-      ...(PROXY ? { proxy: { server: PROXY } } : {}),
+      ...(EXECUTABLE_PATH ? { executablePath: EXECUTABLE_PATH } : {}),
       args: ["--disable-dev-shm-usage"],
-    });
-    context = await browser.newContext({ acceptDownloads: false, viewport: { width: 1280, height: 800 } });
+    };
+    const contextOptions = {
+      acceptDownloads: Boolean(DOWNLOAD_DIR),
+      viewport: { width: 1280, height: 800 },
+    };
+    if (PROFILE_DIR) {
+      fs.mkdirSync(PROFILE_DIR, { recursive: true });
+      context = await chromium.launchPersistentContext(PROFILE_DIR, { ...launchOptions, ...contextOptions });
+    } else {
+      browser = await chromium.launch(launchOptions);
+      context = await browser.newContext(contextOptions);
+    }
     context.setDefaultTimeout(ACTION_TIMEOUT);
     context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT);
+    for (const existing of context.pages()) watch(existing);
     context.on("page", (opened) => {
       page = opened;
       watch(opened);
@@ -80,7 +96,23 @@ function watch(target) {
     dialog.dismiss().catch(() => undefined);
   });
   target.on("download", (download) => {
-    notes.push("The page started a download (" + download.suggestedFilename() + "), which was refused.");
+    const suggested = safeDownloadName(download.suggestedFilename());
+    if (!DOWNLOAD_DIR) {
+      notes.push("The page started a download (" + suggested + "), which was refused.");
+      return;
+    }
+    const task = (async () => {
+      try {
+        fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
+        const chosen = uniqueDownloadTarget(DOWNLOAD_DIR, suggested);
+        await download.saveAs(chosen.fullPath);
+        notes.push("Downloaded " + chosen.name + " to downloads/" + chosen.name + ".");
+      } catch (error) {
+        notes.push("Download of " + suggested + " failed: " + String((error && error.message) || error).slice(0, 200));
+      }
+    })();
+    pendingDownloads.add(task);
+    task.finally(() => pendingDownloads.delete(task));
   });
 }
 
@@ -88,6 +120,12 @@ function watch(target) {
 async function settle(target) {
   await target.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_TIMEOUT }).catch(() => undefined);
   await target.waitForLoadState("networkidle", { timeout: 2000 }).catch(() => undefined);
+  if (pendingDownloads.size > 0) {
+    await Promise.race([
+      Promise.allSettled([...pendingDownloads]),
+      new Promise((resolve) => setTimeout(resolve, DOWNLOAD_SETTLE_TIMEOUT)),
+    ]);
+  }
 }
 
 async function state(target, withSnapshot) {
@@ -108,7 +146,6 @@ async function element(target, ref) {
 /** What an element is, so the server can tell a link from a button that sends a form before acting on it. */
 async function describe(target, ref) {
   return (await element(target, ref)).evaluate((inner) => {
-    // A click on something inside a button or a link acts on that button or link.
     const node = inner.closest("button, input, select, textarea, [role='button'], a[href]") || inner;
     const tag = node.tagName.toLowerCase();
     const type = (node.getAttribute("type") || "").toLowerCase();
@@ -213,9 +250,8 @@ input.on("line", (line) => {
   );
 });
 input.on("close", () => {
-  // After the requests already sent, which the server may still be waiting on.
   queue
-    .then(() => (browser ? browser.close() : undefined))
+    .then(() => (browser ? browser.close() : context ? context.close() : undefined))
     .catch(() => undefined)
     .finally(() => process.exit(0));
 });

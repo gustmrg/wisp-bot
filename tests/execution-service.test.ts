@@ -81,8 +81,6 @@ async function setup(options: { runtime?: ContainerRuntimeStatus } = {}) {
   const runner = fakeRunner();
   const authorize = vi.fn(async () => undefined);
   const browser = { close: vi.fn(async () => undefined) };
-  const removeBrowserContainer = vi.fn(async () => undefined);
-  const reconcileBrowserContainers = vi.fn(async () => undefined);
   const service = new ExecutionService({
     dataDirectory: root,
     resolveWisp: (id) => {
@@ -99,19 +97,15 @@ async function setup(options: { runtime?: ContainerRuntimeStatus } = {}) {
     authorizationBroker: { authorize },
     runner,
     runtime: {
-      status: async () => options.runtime ?? { available: false, message: "Docker or Podman is not installed." },
+      status: async () => options.runtime ?? { available: false, message: "Playwright is not installed." },
     },
     browser,
-    removeBrowserContainer,
-    reconcileBrowserContainers,
   });
   return {
     service,
     runner,
     authorize,
     browser,
-    removeBrowserContainer,
-    reconcileBrowserContainers,
     wisp,
     nova,
     circle,
@@ -130,6 +124,7 @@ describe("ExecutionService", () => {
       image: null,
       localNetwork: true,
       browser: true,
+      browserPersistentProfile: false,
     });
   });
 
@@ -161,8 +156,8 @@ describe("ExecutionService", () => {
     expect((result.content[0] as { text?: string }).text).toContain("ok");
   });
 
-  it("accepts legacy mode=container in save() and stops background processes when turned off", async () => {
-    const { service, runner, browser, removeBrowserContainer, wisp } = await setup();
+  it("accepts legacy mode=container in save() and stops processes or browser when settings change", async () => {
+    const { service, runner, browser, wisp } = await setup();
 
     const enabled = await service.save({
       conversationId: "atlas",
@@ -172,11 +167,24 @@ describe("ExecutionService", () => {
       browser: true,
     });
     expect(enabled.mode).toBe("host");
+    expect(enabled.browserPersistentProfile).toBe(false);
 
-    await service.save({ conversationId: "atlas", mode: "off", image: null, localNetwork: true, browser: false });
-    expect(runner.stopScope).toHaveBeenCalledWith(wisp.storageId);
+    // Changing persistent profile mode closes any active browser so the next launch picks up the profile.
+    const persistent = await service.save({
+      conversationId: "atlas",
+      mode: "host",
+      image: null,
+      localNetwork: false,
+      browser: true,
+      browserPersistentProfile: true,
+    });
+    expect(persistent.browserPersistentProfile).toBe(true);
+    expect(browser.close).toHaveBeenCalledTimes(1);
     expect(browser.close).toHaveBeenCalledWith(wisp.storageId);
-    expect(removeBrowserContainer).toHaveBeenCalledWith(wisp.storageId);
+
+    await service.save({ conversationId: "atlas", mode: "off", image: null, localNetwork: false, browser: false });
+    expect(runner.stopScope).toHaveBeenCalledWith(wisp.storageId);
+    expect(browser.close).toHaveBeenCalledTimes(2);
   });
 
   it("refuses obviously destructive workspace-wipe commands and fork bombs", async () => {
@@ -228,13 +236,12 @@ describe("ExecutionService", () => {
     expect(runner.stopScope).toHaveBeenCalledWith(circleScopeKey("c1"));
   });
 
-  it("reconciles active process scopes and browser containers", async () => {
-    const { service, runner, reconcileBrowserContainers } = await setup();
+  it("reconciles active process scopes", async () => {
+    const { service, runner } = await setup();
     await service.saveCircle({ conversationId: "crew", commands: true });
 
     await service.reconcile();
 
     expect(runner.reconcile).toHaveBeenCalledWith(new Set(["s1", "s2", circleScopeKey("c1")]));
-    expect(reconcileBrowserContainers).toHaveBeenCalledWith(new Set(["s1", "s2"]));
   });
 });

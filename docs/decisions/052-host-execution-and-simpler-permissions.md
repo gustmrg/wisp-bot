@@ -1,6 +1,6 @@
 # ADR 052: Host execution, project directories, and simpler Wisp permissions
 
-- Status: Accepted (Phases 1–3 shipped; Phases 4–5 planned)
+- Status: Accepted (Phases 1–4 shipped; Phase 5 planned)
 - Date: 2026-11-30
 - Decision owners: Wisp maintainer, backend, and security boundary
 - Scope: Simplifying Wisp permissions, replacing per-Wisp container execution and workspace quotas with native host execution and real project directories, running the browser on the host, and supporting git worktrees for dev circles
@@ -139,15 +139,21 @@ passed into agent shell environments.
   keeping Pi's automatic discovery (`noContextFiles: true`) and Claude Code's
   `settingSources: []` disabled.
 
-### Phase 4: Host-driven browser without Docker (planned)
+### Phase 4: Host-driven browser without Docker (shipped)
 
-- Spawn `browser-driver.cjs` directly as a local Node subprocess using host
-  Chromium / Playwright instead of a Docker container, removing the last Docker
+- Replace `ContainerManager`, `container-cli.ts`, and `egress-proxy.ts` with
+  `backend/host-browser-manager.ts` (`HostBrowserManager`), which spawns
+  `browser-driver.cjs` directly as a local Node subprocess using host
+  Playwright (`playwright-core` or `playwright`) and host Chromium (system
+  Chromium/Chrome or Playwright's bundled Chromium), removing the last Docker
   dependency from Wisp Bot.
-- Allow downloads into the Wisp's workspace/project directory and optional
-  persistent browser profiles per Wisp.
-- Supersedes the container-isolation parts of [ADR 028](028-wisp-browser.md)
-  once shipped.
+- Allow browser downloads into `<workspaceDirectory>/downloads/` (with
+  sanitized unique filenames and non-overwriting saves) and add an optional
+  per-Wisp persistent browser profile (**Keep browser profile**, stored at
+  `<configDirectory>/browser-profile`, outside the workspace so file tools
+  cannot read raw cookies).
+- Supersedes the container-isolation and egress-proxy parts of
+  [ADR 028](028-wisp-browser.md).
 
 ### Phase 5: Git worktrees for parallel dev circles (planned)
 

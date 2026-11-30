@@ -223,18 +223,25 @@ does nothing for an install it cannot prove.
 ## Browser
 
 A Wisp has a browser only when **Use a browser** is on in its **Commands &
-browser** settings ([ADR 028](decisions/028-wisp-browser.md)); it does not
-need commands. Its `browser` tool drives headless Chromium in a container of
-its own, confined like the command container, that mounts nothing of the
-Wisp's: the browser cannot read the workspace. The server talks to it over the
-container's standard input, so it publishes no port. It sits on the Wisp's own
-network and, unless **Allow local network** is on, reaches the internet only
-through the egress proxy. Opening and reading pages, following links, clicking ordinary buttons and
+browser** settings ([ADR 028](decisions/028-wisp-browser.md),
+[ADR 052](decisions/052-host-execution-and-simpler-permissions.md)); it does not
+need commands. Its `browser` tool spawns a local Node driver subprocess
+(`browser-driver.cjs`) driving headless Chromium on the server via host
+Playwright (`playwright-core` or `playwright`) over standard input, with no
+Docker container or listening port. Wisp strips internal `WISP_*`,
+`ELECTRON_*`, `CLAUDE_CODE_OAUTH_TOKEN`, and `VITE_DEV_SERVER_URL` variables
+from the browser subprocess environment.
+
+Opening and reading pages, following links, clicking ordinary buttons, and
 typing into ordinary fields run without asking (`browser`); sending a form
-other than a search, and typing a password ask first (`browser_submit`), unless
-**Allow everything** is on for that Wisp. Downloads and uploads are
-refused. The browser keeps cookies and sign-ins only until it is closed or
-unused for 10 minutes.
+other than a GET search, and typing a password ask first (`browser_submit`),
+unless **Allow everything** is on for that Wisp. Downloads are saved with
+sanitized unique filenames into `downloads/` inside the Wisp's workspace or
+bound project folder, and JavaScript dialogs are dismissed. By default the
+browser uses an ephemeral context and drops cookies and sign-ins when closed or
+unused for 10 minutes; turning on **Keep browser profile** stores cookies and
+sign-ins in `<configDirectory>/browser-profile`, outside the workspace so file
+tools cannot read raw browser storage.
 
 ## Prohibited patterns
 

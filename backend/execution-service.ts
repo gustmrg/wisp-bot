@@ -82,12 +82,20 @@ export interface ExecutionSettings {
   mode: ExecutionMode;
   /** Kept only for backward compatibility with older settings files; unused for host execution. */
   image: string | null;
-  /** Applies to the containerized browser until Phase 4 moves the browser to the host. */
+  /** Kept only for backward compatibility with older settings files; host browser uses the host network directly. */
   localNetwork: boolean;
   browser: boolean;
+  /** Keeps cookies and sign-ins in `<configDirectory>/browser-profile` across browser sessions (ADR 052). */
+  browserPersistentProfile: boolean;
 }
 
-const DEFAULT_SETTINGS: ExecutionSettings = { mode: "off", image: null, localNetwork: false, browser: false };
+const DEFAULT_SETTINGS: ExecutionSettings = {
+  mode: "off",
+  image: null,
+  localNetwork: false,
+  browser: false,
+  browserPersistentProfile: false,
+};
 
 export interface ExecutionWisp {
   storageId: string;
@@ -132,21 +140,17 @@ export interface ExecutionServiceOptions {
   authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">;
   /** Runs commands and manages background processes directly on the host (ADR 052). */
   runner: HostRunner;
-  /** Container runtime status, still checked for the browser until Phase 4 moves the browser to the host. */
+  /** Host browser runtime status (Playwright/Chromium; ADR 052). */
   runtime?: { status(): Promise<ContainerRuntimeStatus> };
   /** Closes a Wisp's browser when browser settings change. */
   browser?: { close(storageId: string): Promise<void> };
-  /** Removes a Wisp's browser container/network when its localNetwork setting changes (until Phase 4). */
-  removeBrowserContainer?: (storageId: string) => Promise<void>;
-  /** Reconciles leftover browser containers for deleted Wisps (until Phase 4). */
-  reconcileBrowserContainers?: (wispStorageIds: ReadonlySet<string>) => Promise<void>;
   /** Free space on the disk holding a folder; defaults to asking the operating system. */
   freeDiskBytes?: (directory: string) => Promise<number>;
 }
 
-const NO_CONTAINER_RUNTIME: ContainerRuntimeStatus = {
+const NO_BROWSER_RUNTIME: ContainerRuntimeStatus = {
   available: false,
-  message: "Docker or Podman is not available on the server.",
+  message: "Install playwright-core and Chromium on the server to use the browser.",
 };
 
 /** Names the shared background-process scope for a circle's members. */
@@ -169,6 +173,7 @@ export class ExecutionService implements IntegrationToolSource {
       image: null,
       localNetwork: settings.localNetwork,
       browser: settings.browser,
+      browserPersistentProfile: settings.browserPersistentProfile,
       defaultImage: "",
       gitHubPlugin: false,
       gitLabInstance: null,
@@ -177,9 +182,9 @@ export class ExecutionService implements IntegrationToolSource {
     };
   }
 
-  /** Container runtime availability for the browser (until Phase 4 removes Docker from the browser). */
+  /** Host browser runtime availability (Playwright/Chromium; ADR 052). */
   runtimeStatus(): Promise<ContainerRuntimeStatus> {
-    return this.options.runtime ? this.options.runtime.status() : Promise.resolve(NO_CONTAINER_RUNTIME);
+    return this.options.runtime ? this.options.runtime.status() : Promise.resolve(NO_BROWSER_RUNTIME);
   }
 
   async save(request: SaveWispExecutionRequest): Promise<WispExecutionView> {
@@ -195,9 +200,13 @@ export class ExecutionService implements IntegrationToolSource {
       image: null,
       localNetwork: request.localNetwork,
       browser: request.browser ?? previous.browser,
+      browserPersistentProfile: request.browserPersistentProfile ?? previous.browserPersistentProfile,
     };
     const changed =
-      previous.mode !== next.mode || previous.localNetwork !== next.localNetwork || previous.browser !== next.browser;
+      previous.mode !== next.mode ||
+      previous.localNetwork !== next.localNetwork ||
+      previous.browser !== next.browser ||
+      previous.browserPersistentProfile !== next.browserPersistentProfile;
     if (changed) {
       await writeFileAtomically(
         path.join(wisp.configDirectory, EXECUTION_SETTINGS_FILE),
@@ -207,10 +216,7 @@ export class ExecutionService implements IntegrationToolSource {
     if (previous.mode === "host" && next.mode === "off") {
       await this.options.runner.stopScope(wisp.storageId);
     }
-    if (previous.localNetwork !== next.localNetwork) {
-      await this.options.browser?.close(wisp.storageId);
-      await this.options.removeBrowserContainer?.(wisp.storageId);
-    } else if (previous.browser && !next.browser) {
+    if ((previous.browser && !next.browser) || previous.browserPersistentProfile !== next.browserPersistentProfile) {
       await this.options.browser?.close(wisp.storageId);
     }
     return this.getView(request.conversationId);
@@ -310,7 +316,7 @@ export class ExecutionService implements IntegrationToolSource {
     };
   }
 
-  /** Stops background processes for deleted Wisps/circles and reconciles any browser containers. */
+  /** Stops background processes for deleted Wisps and circles. */
   async reconcile(): Promise<void> {
     const wispIds = this.options.listWispStorageIds();
     const activeScopes = new Set<string>(wispIds);
@@ -318,7 +324,6 @@ export class ExecutionService implements IntegrationToolSource {
       if (await readCircleCommands(circle.settingsDirectory)) activeScopes.add(circleScopeKey(circle.storageId));
     }
     await this.options.runner.reconcile(activeScopes);
-    await this.options.reconcileBrowserContainers?.(wispIds);
   }
 
   private async createRunCommandTool(conversationId: string, target: ExecutionTarget): Promise<ToolDefinition> {
@@ -599,24 +604,27 @@ export async function readExecutionSettings(configDirectory: string): Promise<Ex
     throw new WispBackendError("internal_error", "The command settings could not be read.", true);
   }
   try {
-    const { mode, image, localNetwork, browser } = JSON.parse(contents) as {
+    const { mode, image, localNetwork, browser, browserPersistentProfile } = JSON.parse(contents) as {
       mode?: unknown;
       image?: unknown;
       localNetwork?: unknown;
       browser?: unknown;
+      browserPersistentProfile?: unknown;
     };
     const normalizedMode = normalizeExecutionMode(mode);
     if (
       normalizedMode &&
       (image === undefined || image === null || (typeof image === "string" && isContainerImage(image))) &&
       (localNetwork === undefined || typeof localNetwork === "boolean") &&
-      (browser === undefined || typeof browser === "boolean")
+      (browser === undefined || typeof browser === "boolean") &&
+      (browserPersistentProfile === undefined || typeof browserPersistentProfile === "boolean")
     ) {
       return {
         mode: normalizedMode,
         image: null,
         localNetwork: localNetwork ?? false,
         browser: browser ?? false,
+        browserPersistentProfile: browserPersistentProfile ?? false,
       };
     }
   } catch {

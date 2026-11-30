@@ -3,7 +3,7 @@ import { lstat, open, readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { ContainerRuntimeDetector } from "../backend/container-cli.js";
+import { HostBrowserManager } from "../backend/host-browser-manager.js";
 import type { ServerSummary } from "../shared/remote-protocol.js";
 import { adminRequest, ServerNotRunningError } from "./admin.js";
 import { checkRuntime, type RuntimeCheck } from "./runtime-check.js";
@@ -35,9 +35,9 @@ export interface ServerStatus extends Partial<ServerSummary> {
   memoryRssBytes?: number;
 }
 
-export interface ContainerCheckResult {
+export interface BrowserCheckResult {
   available: boolean;
-  name?: "docker" | "podman";
+  name?: "host" | "docker" | "podman";
   version?: string;
   message?: string;
 }
@@ -92,7 +92,7 @@ export interface OpsHost {
   env: NodeJS.ProcessEnv;
   run(command: string, args: readonly string[], env: NodeJS.ProcessEnv, timeoutMs?: number): Promise<CommandResult>;
   checkRuntime(): Promise<RuntimeCheck[]>;
-  checkContainerRuntime(): Promise<ContainerCheckResult>;
+  checkBrowserRuntime(dataDirectory: string): Promise<BrowserCheckResult>;
   freeSpace(directory: string): Promise<number>;
   serverStatus(dataDirectory: string): Promise<ServerStatus | undefined>;
   /** Overrides POSIX permission bits in tests; defaults to real `lstat` bits on POSIX hosts. */
@@ -128,7 +128,7 @@ export function systemOpsHost(): OpsHost {
         );
       }),
     checkRuntime,
-    checkContainerRuntime: async () => new ContainerRuntimeDetector().status(),
+    checkBrowserRuntime: async (dataDirectory) => new HostBrowserManager({ dataDirectory }).status(),
     freeSpace,
     serverStatus: async (dataDirectory) => {
       try {
@@ -227,7 +227,7 @@ export async function runDoctor(
   checks.push(await checkDataDirectory(dataDirectory, host));
   checks.push(await checkDiskSpace(dataDirectory, host));
   checks.push(await checkMasterKey(keyFile, host));
-  checks.push(await checkContainerRuntime(host));
+  checks.push(await checkBrowserRuntime(dataDirectory, host));
   checks.push(await checkRunningServer(dataDirectory, host));
 
   if (host.platform === "linux") {
@@ -538,27 +538,26 @@ async function checkMasterKey(keyFile: string, host: OpsHost): Promise<DoctorChe
   }
 }
 
-async function checkContainerRuntime(host: OpsHost): Promise<DoctorCheck> {
+async function checkBrowserRuntime(dataDirectory: string, host: OpsHost): Promise<DoctorCheck> {
   try {
-    const runtime = await host.checkContainerRuntime();
+    const runtime = await host.checkBrowserRuntime(dataDirectory);
     if (runtime.available) {
-      const label = runtime.name === "podman" ? "Podman" : "Docker";
       return {
-        name: "container-runtime",
+        name: "browser-runtime",
         status: "ok",
-        message: `${label}${runtime.version ? ` ${runtime.version}` : ""} is available.`,
+        message: `Host browser (Playwright${runtime.version ? ` ${runtime.version}` : ""}) is available.`,
       };
     }
     return {
-      name: "container-runtime",
+      name: "browser-runtime",
       status: "warn",
-      message: runtime.message ?? "Install Docker or Podman on the server to run commands in containers.",
+      message: runtime.message ?? "Install playwright-core and Chromium on the server to use the browser.",
     };
   } catch (error) {
     return {
-      name: "container-runtime",
+      name: "browser-runtime",
       status: "warn",
-      message: `Could not check container runtime: ${error instanceof Error ? error.message : String(error)}`,
+      message: `Could not check browser runtime: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
 }

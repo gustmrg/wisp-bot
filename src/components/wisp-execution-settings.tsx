@@ -57,6 +57,7 @@ function ExecutionPanel({ conversationId }: { conversationId: string }) {
         image: null,
         localNetwork: view.localNetwork,
         browser: view.browser,
+        browserPersistentProfile: view.browserPersistentProfile ?? false,
         ...changes,
       });
       if (!result.ok) {
@@ -112,8 +113,9 @@ function ExecutionPanel({ conversationId }: { conversationId: string }) {
         <FieldContent>
           <FieldTitle>Use a browser</FieldTitle>
           <FieldDescription>
-            Opens pages in a headless browser container to follow links and fill in forms. Submitting forms and typing
-            passwords ask you first unless Allow everything is on.
+            Opens pages in headless Chromium directly on the server to follow links, download files into{" "}
+            <code className="font-mono">downloads/</code>, and fill in forms. Submitting forms and typing passwords ask
+            you first unless Allow everything is on.
           </FieldDescription>
         </FieldContent>
         <ToggleSwitch
@@ -132,21 +134,23 @@ function ExecutionPanel({ conversationId }: { conversationId: string }) {
       {view.browser ? (
         <Field orientation="horizontal">
           <FieldContent>
-            <FieldTitle>Allow local network (browser)</FieldTitle>
+            <FieldTitle>Keep browser profile</FieldTitle>
             <FieldDescription>
-              {view.localNetwork
-                ? "The browser can reach devices and services on the server's network, such as a router or a NAS."
-                : "The browser reaches the internet through a proxy that blocks local and private addresses. Changing this recreates its container."}
+              {view.browserPersistentProfile
+                ? "Keeps cookies, local storage, and sign-ins in a private browser profile for this Wisp across sessions."
+                : "Starts each browser session clean and clears cookies and sign-ins after 10 minutes unused."}
             </FieldDescription>
           </FieldContent>
           <ToggleSwitch
-            label="Allow local network"
-            checked={view.localNetwork}
+            label="Keep browser profile"
+            checked={Boolean(view.browserPersistentProfile)}
             disabled={saving}
             onChange={() =>
               void save(
-                { localNetwork: !view.localNetwork },
-                view.localNetwork ? "Local network blocked." : "Local network allowed.",
+                { browserPersistentProfile: !view.browserPersistentProfile },
+                view.browserPersistentProfile
+                  ? "Browser profile reset to ephemeral."
+                  : "Browser profile will persist across sessions.",
               )
             }
           />

@@ -70,10 +70,9 @@ import { fakeTranscriptionFetch, TranscriptionService } from "./transcription-se
 import { StorageService } from "./storage-service.js";
 import { SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
 import { WispTemplateStore } from "./wisp-template-store.js";
-import { ContainerRuntimeDetector, type ContainerCli } from "./container-cli.js";
-import { ContainerManager } from "./container-manager.js";
 import { BrowserService } from "./browser-service.js";
 import { ExecutionService, readCircleCommands, readExecutionSettings } from "./execution-service.js";
+import { HostBrowserManager, type BrowserDetectionResult } from "./host-browser-manager.js";
 import { HostCommandRunner } from "./host-command-runner.js";
 
 /** Host capabilities the runtime needs, injected so any host (desktop or server) can compose it. */
@@ -115,11 +114,8 @@ export interface BackendRuntimeOptions {
   onMessageQueueChanged: (view: MessageQueueView) => void;
   /** Receives every job after any change, including runs. */
   onJobsChanged: (view: JobsView) => void;
-  /**
-   * Container programs to look for, in order. Defaults to Docker then Podman;
-   * the fake agent mode looks for none, since its Wisps never run commands.
-   */
-  containerPrograms?: ReadonlyArray<ContainerCli>;
+  /** Override host Playwright/Chromium detection (used in tests and fake mode). */
+  detectBrowser?: () => Promise<BrowserDetectionResult>;
 }
 
 /** The composed backend services, independent of any window or transport. */
@@ -517,10 +513,19 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   });
   await mcpService.load();
   mcpServiceRef = mcpService;
-  const containerRuntime = new ContainerRuntimeDetector(
-    options.containerPrograms ?? (options.agentMode === "fake" ? [] : undefined),
-  );
-  const containerManager = new ContainerManager({ cli: () => containerRuntime.cli(), dataDirectory });
+  const browserManager = new HostBrowserManager({
+    dataDirectory,
+    ...(options.detectBrowser
+      ? { detect: options.detectBrowser }
+      : options.agentMode === "fake"
+        ? {
+            detect: async () => ({
+              available: false,
+              message: "Browser is disabled in fake agent mode.",
+            }),
+          }
+        : {}),
+  });
   const resolveExecutionWisp = (id: string) => {
     const { workspaceDirectory, configDirectory } = conversationRepository.getAgentContext(id);
     return { storageId: conversationRepository.getWispStorageId(id), workspaceDirectory, configDirectory };
@@ -528,8 +533,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const browserService = new BrowserService({
     resolveWisp: resolveExecutionWisp,
     authorizationBroker: toolAuthorizationBroker,
-    manager: containerManager,
-    runtime: containerRuntime,
+    manager: browserManager,
+    runtime: browserManager,
   });
   const hostCommandRunner = new HostCommandRunner();
   const executionService = new ExecutionService({
@@ -540,10 +545,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     listCircles: () => conversationRepository.listCircleExecutionTargets(),
     authorizationBroker: toolAuthorizationBroker,
     runner: hostCommandRunner,
-    runtime: containerRuntime,
+    runtime: browserManager,
     browser: browserService,
-    removeBrowserContainer: (storageId) => containerManager.remove(storageId),
-    reconcileBrowserContainers: (wispStorageIds) => containerManager.reconcile(wispStorageIds),
   });
   const toolSource = new CompositeIntegrationToolSource([pluginService, mcpService, executionService, browserService]);
   // Read when a model fails, so a changed choice applies without rebuilding the session.
@@ -899,10 +902,9 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       await registry.disposeAll();
       // After the agents, whose last turns mark their workspaces changed.
       await storage.flush();
-      // After the agents, so no command starts a process or container once they are stopped.
+      // After the agents, so no command or browser starts once they are stopped.
       await hostCommandRunner.dispose().catch(() => undefined);
       await browserService.dispose().catch(() => undefined);
-      await containerManager.dispose().catch(() => undefined);
       // Last: agents may persist their final messages while they settle.
       await conversationRepository.close();
     },

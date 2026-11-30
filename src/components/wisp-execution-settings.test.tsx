@@ -10,10 +10,11 @@ const VIEW: WispExecutionView = {
   image: null,
   localNetwork: false,
   browser: false,
+  browserPersistentProfile: false,
   defaultImage: "",
   gitHubPlugin: false,
   gitLabInstance: null,
-  runtime: { available: true, name: "docker", version: "29.8.1" },
+  runtime: { available: true, name: "host", version: "1.65.1" },
   container: "absent",
 };
 
@@ -25,6 +26,7 @@ function install(view: WispExecutionView) {
       image: string | null;
       localNetwork: boolean;
       browser?: boolean;
+      browserPersistentProfile?: boolean;
     }) => {
       current = {
         ...current,
@@ -32,6 +34,7 @@ function install(view: WispExecutionView) {
         image: request.image,
         localNetwork: request.localNetwork,
         browser: request.browser ?? current.browser,
+        browserPersistentProfile: request.browserPersistentProfile ?? current.browserPersistentProfile,
       };
       return { ok: true as const, value: current };
     },
@@ -43,9 +46,9 @@ function install(view: WispExecutionView) {
   return saveWispExecution;
 }
 
-it("turns commands on directly on the host without requiring Docker or container image settings", async () => {
+it("turns commands on directly on the host without requiring a browser runtime or container image settings", async () => {
   const user = userEvent.setup();
-  const save = install({ ...VIEW, runtime: { available: false, message: "Install Docker or Podman for browser." } });
+  const save = install({ ...VIEW, runtime: { available: false, message: "Install Playwright and Chromium." } });
   render(<WispExecutionSettings conversationId="one" />);
 
   const toggle = await screen.findByRole("switch", { name: "Run commands" });
@@ -60,17 +63,18 @@ it("turns commands on directly on the host without requiring Docker or container
     image: null,
     localNetwork: false,
     browser: false,
+    browserPersistentProfile: false,
   });
   expect(await screen.findByRole("switch", { name: "Run commands" })).toHaveAttribute("aria-checked", "true");
 });
 
-it("gives a Wisp a browser without commands, with the browser local network setting", async () => {
+it("gives a Wisp a browser without commands, with the optional persistent browser profile toggle", async () => {
   const user = userEvent.setup();
   const save = install(VIEW);
   render(<WispExecutionSettings conversationId="one" />);
 
   const browser = await screen.findByRole("switch", { name: "Use a browser" });
-  expect(screen.queryByRole("switch", { name: "Allow local network" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Keep browser profile" })).not.toBeInTheDocument();
   await user.click(browser);
   expect(save).toHaveBeenLastCalledWith({
     conversationId: "one",
@@ -78,26 +82,28 @@ it("gives a Wisp a browser without commands, with the browser local network sett
     image: null,
     localNetwork: false,
     browser: true,
+    browserPersistentProfile: false,
   });
   expect(await screen.findByRole("switch", { name: "Use a browser" })).toHaveAttribute("aria-checked", "true");
-  const local = screen.getByRole("switch", { name: "Allow local network" });
-  expect(local).toHaveAttribute("aria-checked", "false");
+  const profile = screen.getByRole("switch", { name: "Keep browser profile" });
+  expect(profile).toHaveAttribute("aria-checked", "false");
 
-  await user.click(local);
+  await user.click(profile);
   expect(save).toHaveBeenLastCalledWith({
     conversationId: "one",
     mode: "off",
     image: null,
-    localNetwork: true,
+    localNetwork: false,
     browser: true,
+    browserPersistentProfile: true,
   });
 });
 
-it("disables only the browser switch when Docker or Podman is unavailable", async () => {
-  install({ ...VIEW, runtime: { available: false, message: "Install Docker or Podman on the server." } });
+it("disables only the browser switch when Playwright or Chromium is unavailable", async () => {
+  install({ ...VIEW, runtime: { available: false, message: "Install Playwright and Chromium on the server." } });
   render(<WispExecutionSettings conversationId="one" />);
 
   expect(await screen.findByRole("switch", { name: "Run commands" })).toBeEnabled();
   expect(screen.getByRole("switch", { name: "Use a browser" })).toBeDisabled();
-  expect(screen.getByText("Install Docker or Podman on the server.")).toBeInTheDocument();
+  expect(screen.getByText("Install Playwright and Chromium on the server.")).toBeInTheDocument();
 });

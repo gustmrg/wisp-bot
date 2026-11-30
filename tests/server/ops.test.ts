@@ -71,7 +71,7 @@ function createMockHost(home: string, overrides: Partial<OpsHost> = {}): { host:
       { name: "sqlite", ok: true },
       { name: "pdf", ok: true },
     ],
-    checkContainerRuntime: async () => ({ available: true, name: "docker", version: "27.3.1" }),
+    checkBrowserRuntime: async () => ({ available: true, name: "host", version: "1.65.1" }),
     freeSpace: async () => 10 * 1024 * 1024 * 1024,
     serverStatus: async () => defaultStatus,
     posixMode: async () => 0o700,
@@ -105,7 +105,7 @@ describe("wispctl doctor", () => {
       "data-dir",
       "disk-space",
       "master-key",
-      "container-runtime",
+      "browser-runtime",
       "server",
       "systemd-service",
       "systemd-linger",
@@ -118,16 +118,16 @@ describe("wispctl doctor", () => {
     await runCli(["doctor"], (text) => void (terminalOut += text), { opsHost: host, terminal: true });
     expect(terminalOut).toContain("Wisp server diagnostics:");
     expect(terminalOut).toContain("[OK]   sqlite:");
-    expect(terminalOut).toContain("Docker 27.3.1 is available.");
+    expect(terminalOut).toContain("Host browser (Playwright 1.65.1) is available.");
     expect(terminalOut).toContain("Summary: all checks passed.");
   });
 
   it("reports warnings without failing when optional components are absent", async () => {
     const home = await tempHome();
     const { host } = createMockHost(home, {
-      checkContainerRuntime: async () => ({
+      checkBrowserRuntime: async () => ({
         available: false,
-        message: "Install Docker or Podman on the server to run commands in containers.",
+        message: "Install Playwright and Chromium on the server to enable the browser tool.",
       }),
       freeSpace: async () => 512 * 1024 * 1024,
       serverStatus: async () => undefined,
@@ -150,7 +150,7 @@ describe("wispctl doctor", () => {
     expect(byName.get("data-dir")?.status).toBe("warn");
     expect(byName.get("disk-space")?.status).toBe("warn");
     expect(byName.get("master-key")?.status).toBe("warn");
-    expect(byName.get("container-runtime")?.status).toBe("warn");
+    expect(byName.get("browser-runtime")?.status).toBe("warn");
     expect(byName.get("server")?.status).toBe("warn");
     expect(byName.get("systemd-service")?.status).toBe("warn");
     expect(byName.get("systemd-linger")?.status).toBe("warn");
