@@ -383,7 +383,11 @@ describe("desktop connections", () => {
       files: [{ name: "notes.txt", path: "inbox/notes.txt", size: 5 }],
       workspace: expect.objectContaining({ usedBytes: 5 }),
     });
-    expect(await server.runtime.workspace.getView("remote")).toMatchObject({ usedBytes: 5 });
+    expect(await server.runtime.workspace.getView("remote")).toMatchObject({ unlimited: true, projectDirectory: null });
+    expect(await server.runtime.workspace.searchFiles({ conversationId: "remote", query: "" })).toEqual({
+      paths: ["inbox/notes.txt"],
+      empty: false,
+    });
     app.hostActions.selectFiles.mockResolvedValueOnce([app.directory]);
     expect(await app.call(WISP_IPC_CHANNELS.attachWorkspaceFiles, { conversationId: "remote" })).toMatchObject({
       ok: false,

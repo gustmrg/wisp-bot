@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, symlink, truncate, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,7 +13,6 @@ import { snapshotRevision } from "../backend/integration-tool-source.js";
 import type { ModelRuntimeLike } from "../backend/model-service.js";
 import type { PluginToolSource } from "../backend/plugin-types.js";
 import { WORKSPACE_SETTINGS_FILE } from "../backend/workspace-service.js";
-import { WORKSPACE_QUOTA_BYTES } from "../shared/workspace.js";
 import { buildPdf } from "../server/sample-pdf.js";
 
 const sdk = vi.hoisted(() => {
@@ -315,16 +314,6 @@ describe("SdkPiSessionFactory", () => {
     await expect(
       write.execute("tool-6", { path: "broken-escape/new.txt", content: "blocked" }, undefined, undefined, {}),
     ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(sdk.toolExecute).toHaveBeenCalledTimes(3);
-    // A sparse file reports its full size without using the disk space.
-    const fullFile = path.join(context.workspaceDirectory, "full.bin");
-    await writeFile(fullFile, "");
-    await truncate(fullFile, WORKSPACE_QUOTA_BYTES);
-    authorize.mockClear();
-    await expect(
-      write.execute("tool-full", { path: "more.txt", content: "no room" }, undefined, undefined, {}),
-    ).rejects.toMatchObject({ code: "invalid_request", message: expect.stringContaining("workspace is full") });
-    expect(authorize).not.toHaveBeenCalled();
     expect(sdk.toolExecute).toHaveBeenCalledTimes(3);
   });
 
