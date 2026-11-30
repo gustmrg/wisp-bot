@@ -46,7 +46,7 @@ const EXTRAS: Readonly<Record<string, BuiltInExtras>> = {
         "Run the test, then the whole suite, and report both results.",
       ]),
     ],
-    setup: { quotaBytes: COMMAND_WORKSPACE_QUOTA_BYTES, executionMode: "container" },
+    setup: { quotaBytes: COMMAND_WORKSPACE_QUOTA_BYTES, executionMode: "host" },
   },
   writing: {
     name: "Quill",

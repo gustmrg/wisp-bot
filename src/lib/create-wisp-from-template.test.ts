@@ -113,22 +113,22 @@ describe("createWispFromTemplate", () => {
     expect(api.saveWispMcpAccess).not.toHaveBeenCalled();
   });
 
-  it("creates a Wisp that runs commands without them where there is no container program", async () => {
+  it("turns commands on even when no container program is installed", async () => {
     const { api, create } = install({ runtime: { available: false, message: "No Docker." } });
-    const code: WispTemplate = { ...template, setup: { executionMode: "container" } };
+    const code: WispTemplate = { ...template, setup: { executionMode: "host" } };
 
     const result = await createWispFromTemplate(code, [], create);
 
-    expect(api.saveWispExecution).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ status: "created", notices: [expect.stringContaining("Docker or Podman")] });
+    expect(api.saveWispExecution).toHaveBeenCalledWith(expect.objectContaining({ mode: "host" }));
+    expect(result).toMatchObject({ status: "created", notices: [] });
   });
 
-  it("turns commands on where a container program is available", async () => {
+  it("turns commands on in host mode for templates with commands enabled", async () => {
     const { api, create } = install();
 
-    await createWispFromTemplate({ ...template, setup: { executionMode: "container" } }, [], create);
+    await createWispFromTemplate({ ...template, setup: { executionMode: "host" } }, [], create);
 
-    expect(api.saveWispExecution).toHaveBeenCalledWith(expect.objectContaining({ mode: "container" }));
+    expect(api.saveWispExecution).toHaveBeenCalledWith(expect.objectContaining({ mode: "host" }));
   });
 
   it.each([

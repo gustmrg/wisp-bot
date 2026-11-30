@@ -267,7 +267,7 @@ describe("CreateChatDialog workspace and commands", () => {
     const api = mockAiSettings();
     const { user, onCreate } = await openSetupStep();
     expect(await screen.findByRole("combobox", { name: "Workspace size" })).toHaveTextContent("512 MiB");
-    expect(screen.getByRole("switch", { name: "Run commands in a container" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Run commands" })).not.toBeChecked();
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create Wisp" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -282,14 +282,14 @@ describe("CreateChatDialog workspace and commands", () => {
     await user.click(await screen.findByRole("combobox", { name: "Workspace size" }));
     expect(await screen.findByRole("option", { name: "50.0 GiB" })).toHaveAttribute("aria-disabled", "true");
     await user.click(await screen.findByRole("option", { name: "128 MiB" }));
-    await user.click(screen.getByRole("switch", { name: "Run commands in a container" }));
+    await user.click(screen.getByRole("switch", { name: "Run commands" }));
     expect(screen.getByText(/Packages installed by commands count toward the workspace/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Create Wisp" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(api.setWorkspaceQuota).toHaveBeenCalledWith({ conversationId: "atlas", quotaBytes: 128 * 1024 * 1024 });
     expect(api.saveWispExecution).toHaveBeenCalledWith({
       conversationId: "atlas",
-      mode: "container",
+      mode: "host",
       image: null,
       localNetwork: false,
     });
@@ -310,14 +310,14 @@ describe("CreateChatDialog workspace and commands", () => {
     await user.click(await screen.findByRole("combobox", { name: "Workspace size" }));
     await user.click(await screen.findByRole("option", { name: "Unlimited" }));
     expect(screen.getByText(/No size limit\. It can grow until its disk has 1\.0 GiB left/)).toBeVisible();
-    await user.click(screen.getByRole("switch", { name: "Run commands in a container" }));
+    await user.click(screen.getByRole("switch", { name: "Run commands" }));
     expect(screen.queryByText(/Packages installed by commands count toward the workspace/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create Wisp" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(api.setWorkspaceQuota).toHaveBeenCalledWith({ conversationId: "atlas", quotaBytes: null });
   });
 
-  it("keeps commands off when the server cannot run them", async () => {
+  it("offers commands even without Docker or Podman installed", async () => {
     mockAiSettings(undefined, {
       getWispSetup: vi.fn(async () => ({
         ok: true,
@@ -325,8 +325,7 @@ describe("CreateChatDialog workspace and commands", () => {
       })),
     });
     await openSetupStep();
-    expect(await screen.findByText("Install Docker or Podman.")).toBeVisible();
-    expect(screen.getByRole("switch", { name: "Run commands in a container" })).toBeDisabled();
+    expect(await screen.findByRole("switch", { name: "Run commands" })).toBeEnabled();
   });
 
   it("reports a setup that could not be applied without creating the Wisp again", async () => {
@@ -457,7 +456,7 @@ describe("CreateChatDialog from a template", () => {
       color: "#54b9a6",
       model: { providerId: "provider-a", modelId: "model-a" },
       skills: [{ contents: "---\nname: source-brief\ndescription: Writes a brief.\n---\n1. Search.\n" }],
-      setup: { quotaBytes: 2 * GIB, executionMode: "container" as const },
+      setup: { quotaBytes: 2 * GIB, executionMode: "host" as const },
       access: {
         plugins: [
           { pluginId: "linear" as const, access: "write" as const },
@@ -501,7 +500,7 @@ describe("CreateChatDialog from a template", () => {
     expect(screen.getByRole("textbox", { name: /Soul/ })).toHaveValue("# Atlas\nCites sources.");
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("combobox", { name: "Workspace size" })).toHaveTextContent("2.0 GiB");
-    expect(screen.getByRole("switch", { name: "Run commands in a container" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Run commands" })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Step 4 of 4 · Skills and access")).toBeVisible();
 

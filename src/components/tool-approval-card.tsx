@@ -49,6 +49,7 @@ function approvalAsk(request: ToolApprovalRequest): string {
         : request.wisp?.action === "update"
           ? "wants to change a Wisp"
           : "wants to create a Wisp";
+    case "host_command":
     case "container_command":
     case "shell":
       return "wants to run a command";
@@ -246,7 +247,9 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
                       ? "Save to memory?"
                       : integration
                         ? "Approve integration change?"
-                        : request.category === "shell" || request.category === "container_command"
+                        : request.category === "shell" ||
+                            request.category === "host_command" ||
+                            request.category === "container_command"
                           ? "Approve command?"
                           : request.category === "browser" || request.category === "browser_submit"
                             ? "Approve browser action?"
@@ -390,6 +393,7 @@ function approvalKind(request: ToolApprovalRequest): readonly [one: string, many
     case "create_file":
     case "modify_file":
       return ["file change", "file changes"];
+    case "host_command":
     case "container_command":
     case "shell":
       return ["command", "commands"];

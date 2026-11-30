@@ -54,7 +54,7 @@ describe("built-in Wisp templates", () => {
       expect(template.access, id).toBeUndefined();
     }
     const code = BUILTIN_WISP_TEMPLATES.find(({ id }) => id === "builtin-code")!.template;
-    expect(code.setup).toMatchObject({ executionMode: "container" });
+    expect(code.setup).toMatchObject({ executionMode: "host" });
     expect(code.skills).toHaveLength(1);
   });
 

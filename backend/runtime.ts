@@ -74,6 +74,7 @@ import { ContainerRuntimeDetector, type ContainerCli } from "./container-cli.js"
 import { ContainerManager } from "./container-manager.js";
 import { BrowserService } from "./browser-service.js";
 import { ExecutionService, readCircleCommands, readExecutionSettings } from "./execution-service.js";
+import { HostCommandRunner } from "./host-command-runner.js";
 
 /** Host capabilities the runtime needs, injected so any host (desktop or server) can compose it. */
 export interface BackendRuntimeOptions {
@@ -343,7 +344,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         fallback: fallback ? describeWispModel(fallback) : null,
         circles,
         capabilities: {
-          commands: exec.mode === "container",
+          commands: exec.mode === "host",
           localNetwork: exec.localNetwork,
           browser: exec.browser,
         },
@@ -527,6 +528,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     manager: containerManager,
     runtime: containerRuntime,
   });
+  const hostCommandRunner = new HostCommandRunner();
   const executionService = new ExecutionService({
     dataDirectory,
     resolveWisp: resolveExecutionWisp,
@@ -534,10 +536,11 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     resolveCircle: (id) => conversationRepository.getCircleExecutionTarget(id),
     listCircles: () => conversationRepository.listCircleExecutionTargets(),
     authorizationBroker: toolAuthorizationBroker,
-    manager: containerManager,
+    runner: hostCommandRunner,
     runtime: containerRuntime,
-    gitForges: (id) => mcpService.gitForges(id),
     browser: browserService,
+    removeBrowserContainer: (storageId) => containerManager.remove(storageId),
+    reconcileBrowserContainers: (wispStorageIds) => containerManager.reconcile(wispStorageIds),
   });
   const toolSource = new CompositeIntegrationToolSource([pluginService, mcpService, executionService, browserService]);
   // Read when a model fails, so a changed choice applies without rebuilding the session.
@@ -888,7 +891,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       await registry.disposeAll();
       // After the agents, whose last turns mark their workspaces changed.
       await storage.flush();
-      // After the agents, so no command starts a container once they are stopped.
+      // After the agents, so no command starts a process or container once they are stopped.
+      await hostCommandRunner.dispose().catch(() => undefined);
       await browserService.dispose().catch(() => undefined);
       await containerManager.dispose().catch(() => undefined);
       // Last: agents may persist their final messages while they settle.

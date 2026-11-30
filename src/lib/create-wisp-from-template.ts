@@ -14,7 +14,7 @@ import {
   uniqueWispName,
 } from "@/lib/wisp-template-actions";
 import type { ModelSelection, WispApi } from "../../shared/contracts";
-import type { WispSetupView } from "../../shared/execution";
+import { normalizeExecutionMode, type WispSetupView } from "../../shared/execution";
 import type { WispTemplate } from "../../shared/wisp-template";
 
 export type TemplateUseResult =
@@ -43,11 +43,7 @@ function usableSetup(template: WispTemplate, view: WispSetupView | null, name: s
     notices.push(`${name} uses the default workspace size, because the disk has no room for the larger one.`);
   } else if (requested !== undefined) quotaBytes = requested;
 
-  let executionMode = template.setup?.executionMode ?? DEFAULT_WISP_SETUP.executionMode;
-  if (executionMode === "container" && view?.runtime.available === false) {
-    executionMode = "off";
-    notices.push(`${name} can't run commands until Docker or Podman is installed. Turn them on in its settings then.`);
-  }
+  const executionMode = normalizeExecutionMode(template.setup?.executionMode) ?? DEFAULT_WISP_SETUP.executionMode;
   return { setup: { quotaBytes, executionMode }, notices };
 }
 

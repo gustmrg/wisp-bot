@@ -1,0 +1,416 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { createWriteStream, type WriteStream } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+/** Most background processes one Wisp or circle may have running at once. */
+export const MAX_BACKGROUND_PROCESSES = 8;
+
+const MAX_TIMEOUT_SECONDS = 3600;
+const KILL_GRACE_MS = 2_000;
+const DEFAULT_INITIAL_WAIT_MS = 500;
+const MAX_LOG_BYTES = 5 * 1024 * 1024;
+const INITIAL_LOG_LINES = 20;
+
+const STRIPPED_ENV_KEYS = new Set(["CLAUDE_CODE_OAUTH_TOKEN", "VITE_DEV_SERVER_URL"]);
+const STRIPPED_ENV_PREFIXES = ["WISP_", "ELECTRON_"];
+
+export interface HostExecOptions {
+  onData: (data: Buffer) => void;
+  signal?: AbortSignal;
+  /** Seconds, as Pi's bash tool takes them. */
+  timeout?: number;
+}
+
+export interface HostProcessSummary {
+  id: string;
+  state: "running" | "exited";
+  exitCode: number | null;
+  startedAt: number;
+  command: string;
+}
+
+export interface HostCommandRunnerOptions {
+  /** Base environment inherited by commands; defaults to `process.env`. */
+  env?: NodeJS.ProcessEnv;
+  /** How long `start` waits for initial output before returning (ms). */
+  initialWaitMs?: number;
+}
+
+interface BackgroundProcessEntry {
+  id: string;
+  scopeKey: string;
+  command: string;
+  startedAt: number;
+  state: "running" | "exited";
+  exitCode: number | null;
+  child: ChildProcess;
+  logPath: string;
+  logStream: WriteStream;
+  done: Promise<void>;
+}
+
+/**
+ * Returns the host environment for Wisp commands: keeps the user's native
+ * toolchain, PATH, HOME, SSH agent, and locale while stripping Wisp and
+ * Electron internal variables.
+ */
+export function hostCommandEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (STRIPPED_ENV_KEYS.has(upper)) continue;
+    if (STRIPPED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) continue;
+    env[key] = value;
+  }
+  return env;
+}
+
+/**
+ * Runs foreground commands and manages background processes directly on the
+ * host (ADR 052). Each Wisp or circle runs in its own working directory and
+ * shares background processes within its scopeKey (so circle members can reach
+ * each other's dev servers and watchers on localhost).
+ */
+export class HostCommandRunner {
+  private readonly baseEnv?: NodeJS.ProcessEnv;
+  private readonly initialWaitMs: number;
+  private readonly scopes = new Map<string, Map<string, BackgroundProcessEntry>>();
+  private logRootPromise: Promise<string> | null = null;
+  private disposed = false;
+
+  constructor(options: HostCommandRunnerOptions = {}) {
+    this.baseEnv = options.env;
+    this.initialWaitMs = options.initialWaitMs ?? DEFAULT_INITIAL_WAIT_MS;
+  }
+
+  /** Runs a foreground command directly on the host in `cwd`, streaming stdout and stderr. */
+  async exec(command: string, cwd: string, options: HostExecOptions): Promise<{ exitCode: number }> {
+    if (options.signal?.aborted) throw new Error("aborted");
+    const timeoutMs = resolveTimeoutMs(options.timeout);
+    await mkdir(cwd, { recursive: true });
+    const env = hostCommandEnv(this.baseEnv);
+    const child = spawnHostShell(command, cwd, env);
+
+    return new Promise<{ exitCode: number }>((resolve, reject) => {
+      let stopped: "aborted" | "timeout" | undefined;
+      let settled = false;
+
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        options.signal?.removeEventListener("abort", onAbort);
+        fn();
+      };
+
+      const stop = (reason: "aborted" | "timeout") => {
+        if (stopped) return;
+        stopped = reason;
+        void killProcessTree(child);
+      };
+
+      const onAbort = () => stop("aborted");
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      const timer = timeoutMs === undefined ? undefined : setTimeout(() => stop("timeout"), timeoutMs);
+      timer?.unref();
+
+      child.stdout?.on("data", (chunk: Buffer) => options.onData(chunk));
+      child.stderr?.on("data", (chunk: Buffer) => options.onData(chunk));
+
+      child.on("error", (error) => {
+        finish(() => reject(error));
+      });
+
+      child.on("close", (code) => {
+        // Reap any stray descendants left in the foreground process group.
+        if (process.platform !== "win32" && child.pid) {
+          try {
+            process.kill(-child.pid, "SIGKILL");
+          } catch {
+            // Process group already exited.
+          }
+        }
+        finish(() => {
+          if (stopped === "aborted" || options.signal?.aborted) reject(new Error("aborted"));
+          else if (stopped === "timeout") reject(new Error(`timeout:${options.timeout}`));
+          else resolve({ exitCode: code ?? 1 });
+        });
+      });
+    });
+  }
+
+  /** Starts a long-running background process for `scopeKey` in `cwd`. */
+  async start(
+    scopeKey: string,
+    cwd: string,
+    command: string,
+    signal?: AbortSignal,
+  ): Promise<{ id: string; output: string }> {
+    if (this.disposed) throw new Error("The Wisp server is shutting down.");
+    if (signal?.aborted) throw new Error("aborted");
+    const entries = this.scopeEntries(scopeKey);
+    const running = [...entries.values()].filter((entry) => entry.state === "running").length;
+    if (running >= MAX_BACKGROUND_PROCESSES) {
+      throw new Error(
+        `${MAX_BACKGROUND_PROCESSES} background processes are already running. Stop one with action=kill first.`,
+      );
+    }
+    await mkdir(cwd, { recursive: true });
+    const logRoot = await this.ensureLogRoot();
+    const id = randomUUID().replace(/-/g, "").slice(0, 8);
+    const logPath = path.join(logRoot, `${id}.log`);
+    const logStream = createWriteStream(logPath, { flags: "w", mode: 0o600 });
+    const env = hostCommandEnv(this.baseEnv);
+    const child = spawnHostShell(command, cwd, env);
+
+    let written = 0;
+    let truncatedNoticeWritten = false;
+    const appendChunk = (chunk: Buffer) => {
+      if (written < MAX_LOG_BYTES) {
+        const remaining = MAX_LOG_BYTES - written;
+        const slice = chunk.length <= remaining ? chunk : chunk.subarray(0, remaining);
+        logStream.write(slice);
+        written += slice.length;
+      } else if (!truncatedNoticeWritten) {
+        truncatedNoticeWritten = true;
+        logStream.write("\n[output limit reached]\n");
+      }
+    };
+    child.stdout?.on("data", appendChunk);
+    child.stderr?.on("data", appendChunk);
+
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    const entry: BackgroundProcessEntry = {
+      id,
+      scopeKey,
+      command,
+      startedAt: Math.floor(Date.now() / 1000),
+      state: "running",
+      exitCode: null,
+      child,
+      logPath,
+      logStream,
+      done,
+    };
+    entries.set(id, entry);
+
+    const markExited = (code: number | null) => {
+      if (entry.state === "exited") return;
+      entry.state = "exited";
+      entry.exitCode = code ?? 1;
+      logStream.end(() => resolveDone());
+    };
+    child.on("error", () => markExited(1));
+    child.on("close", (code) => markExited(code));
+
+    await waitBriefly(entry.done, this.initialWaitMs, signal);
+    const output = await readTailLines(logPath, INITIAL_LOG_LINES);
+    return { id, output };
+  }
+
+  /** Lists every background process recorded for `scopeKey`. */
+  list(scopeKey: string): HostProcessSummary[] {
+    const entries = this.scopes.get(scopeKey);
+    if (!entries) return [];
+    return [...entries.values()].map(({ id, state, exitCode, startedAt, command }) => ({
+      id,
+      state,
+      exitCode,
+      startedAt,
+      command,
+    }));
+  }
+
+  /** Reads the last `lines` lines of output for a process, or null when the id is unknown. */
+  async log(scopeKey: string, id: string, lines: number): Promise<string | null> {
+    const entry = this.scopes.get(scopeKey)?.get(id);
+    if (!entry) return null;
+    return readTailLines(entry.logPath, lines);
+  }
+
+  /** Waits up to `timeoutSeconds` for a process to exit and returns its state and recent output. */
+  async wait(
+    scopeKey: string,
+    id: string,
+    timeoutSeconds: number,
+    lines: number,
+    signal?: AbortSignal,
+  ): Promise<{ state: "running" | "exited"; exitCode: number | null; output: string } | null> {
+    const entry = this.scopes.get(scopeKey)?.get(id);
+    if (!entry) return null;
+    if (entry.state === "running") {
+      await waitBriefly(entry.done, timeoutSeconds * 1_000, signal);
+    }
+    const output = await readTailLines(entry.logPath, lines);
+    return { state: entry.state, exitCode: entry.exitCode, output };
+  }
+
+  /** Stops a background process and its process group, returning false when the id is unknown. */
+  async kill(scopeKey: string, id: string): Promise<boolean> {
+    const entry = this.scopes.get(scopeKey)?.get(id);
+    if (!entry) return false;
+    if (entry.state === "running") {
+      await killProcessTree(entry.child);
+      await waitBriefly(entry.done, KILL_GRACE_MS);
+    }
+    return true;
+  }
+
+  /** Stops every background process for `scopeKey` and removes its log files. */
+  async stopScope(scopeKey: string): Promise<void> {
+    const entries = this.scopes.get(scopeKey);
+    if (!entries) return;
+    this.scopes.delete(scopeKey);
+    await Promise.all(
+      [...entries.values()].map(async (entry) => {
+        if (entry.state === "running") {
+          await killProcessTree(entry.child);
+          await waitBriefly(entry.done, KILL_GRACE_MS);
+        }
+        await rm(entry.logPath, { force: true }).catch(() => undefined);
+      }),
+    );
+  }
+
+  /** Stops scopes whose Wisp or circle no longer exists or turned commands off. */
+  async reconcile(activeScopes: ReadonlySet<string>): Promise<void> {
+    const stale = [...this.scopes.keys()].filter((key) => !activeScopes.has(key));
+    await Promise.all(stale.map((key) => this.stopScope(key)));
+  }
+
+  /** Stops every background process and removes the temporary log directory. */
+  async dispose(): Promise<void> {
+    this.disposed = true;
+    await Promise.all([...this.scopes.keys()].map((key) => this.stopScope(key)));
+    if (this.logRootPromise) {
+      const dir = await this.logRootPromise.catch(() => null);
+      this.logRootPromise = null;
+      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  private scopeEntries(scopeKey: string): Map<string, BackgroundProcessEntry> {
+    let entries = this.scopes.get(scopeKey);
+    if (!entries) {
+      entries = new Map();
+      this.scopes.set(scopeKey, entries);
+    }
+    return entries;
+  }
+
+  private ensureLogRoot(): Promise<string> {
+    if (!this.logRootPromise) {
+      this.logRootPromise = mkdtemp(path.join(os.tmpdir(), "wisp-proc-"));
+    }
+    return this.logRootPromise;
+  }
+}
+
+function spawnHostShell(command: string, cwd: string, env: NodeJS.ProcessEnv): ChildProcess {
+  if (process.platform === "win32") {
+    return spawn(command, {
+      cwd,
+      env,
+      shell: true,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
+  return spawn("bash", ["-c", command], {
+    cwd,
+    env,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+function killProcessTree(child: ChildProcess): Promise<void> {
+  const pid = child.pid;
+  if (!pid) return Promise.resolve();
+  if (process.platform === "win32") {
+    return new Promise((resolve) => {
+      const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+      killer.on("error", () => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // Process already exited.
+        }
+        resolve();
+      });
+      killer.on("close", () => resolve());
+    });
+  }
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(grace);
+      child.off("close", done);
+      resolve();
+    };
+    const grace = setTimeout(() => {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // Process group already exited.
+      }
+      done();
+    }, KILL_GRACE_MS);
+    grace.unref();
+    child.once("close", done);
+  });
+}
+
+async function waitBriefly(done: Promise<void>, ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw new Error("aborted");
+  if (ms <= 0) return;
+  let timer: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(resolve, ms);
+      timer.unref();
+      void done.then(resolve);
+      if (signal) {
+        onAbort = () => reject(new Error("aborted"));
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
+async function readTailLines(filePath: string, lines: number): Promise<string> {
+  try {
+    const content = await readFile(filePath, "utf8");
+    const split = content.replace(/\r\n/g, "\n").split("\n");
+    if (split.length > 0 && split[split.length - 1] === "") split.pop();
+    return split.slice(-lines).join("\n").trim();
+  } catch {
+    return "";
+  }
+}
+
+function resolveTimeoutMs(timeout: number | undefined): number | undefined {
+  if (timeout === undefined || !Number.isFinite(timeout) || timeout <= 0) return undefined;
+  return Math.min(timeout, MAX_TIMEOUT_SECONDS) * 1_000;
+}

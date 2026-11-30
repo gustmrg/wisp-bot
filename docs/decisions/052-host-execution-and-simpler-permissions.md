@@ -1,6 +1,6 @@
 # ADR 052: Host execution, project directories, and simpler Wisp permissions
 
-- Status: Accepted (Phase 1 shipped; Phases 2–5 planned)
+- Status: Accepted (Phases 1–2 shipped; Phases 3–5 planned)
 - Date: 2026-11-30
 - Decision owners: Wisp maintainer, backend, and security boundary
 - Scope: Simplifying Wisp permissions, replacing per-Wisp container execution and workspace quotas with native host execution and real project directories, running the browser on the host, and supporting git worktrees for dev circles
@@ -97,21 +97,25 @@ passed into agent shell environments.
   buttons or Enter on non-GET / password forms) and typing into password fields
   trigger `browser_submit` (which autonomous mode also covers).
 
-### Phase 2: Native host execution replacing per-Wisp containers (planned)
+### Phase 2: Native host execution replacing per-Wisp containers (shipped)
 
 - Replace `ExecutionMode = "off" | "container"` with `"off" | "host"` (migrating
-  saved `"container"` settings to `"host"` on read).
-- Remove `backend/container-manager.ts`, `backend/egress-proxy.ts`, and
-  `backend/container-cli.ts`.
-- Run `run_command` and `process` directly on the host in the Wisp's or
-  circle's working directory using process groups for cancellation and clean
-  timeouts, inheriting the host's native toolchain (`git`, SSH keys, `gh`,
-  Node, Python, SDKs, local dev servers) while keeping Wisp's internal
-  credential stores and master key out of the spawned environment.
-- Commands remain off by default per Wisp and per circle, so personal
-  email/web Wisps on a laptop or server never gain shell access unless enabled.
+  saved `"container"` settings, templates, and legacy requests to `"host"`).
+- Add `backend/host-command-runner.ts` (`HostCommandRunner`) to run `run_command`
+  and `process` directly on the host in the Wisp's or circle's working directory
+  using process groups for cancellation and clean timeouts, inheriting the
+  host's native toolchain (`git`, SSH keys, `gh`, Node, Python, SDKs, local dev
+  servers) while stripping `WISP_*`, `ELECTRON_*`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  and `VITE_DEV_SERVER_URL` from the spawned environment.
+- Share background processes across members of a circle (`circle:<storageId>`)
+  so dev servers started on `localhost` by one member are reachable by other
+  members and the user.
+- Commands remain off by default per Wisp and per circle, and no longer require
+  Docker or Podman. `ContainerManager`, `egress-proxy.ts`, and
+  `container-cli.ts` remain only for the containerized browser until Phase 4
+  moves the browser to the host.
 - Supersedes [ADR 017](017-container-execution.md) and
-  [ADR 041](041-commands-in-circles.md) once shipped.
+  [ADR 041](041-commands-in-circles.md).
 
 ### Phase 3: Real project directories and removing workspace quotas (planned)
 

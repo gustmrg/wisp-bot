@@ -185,37 +185,31 @@ and sent as text, never as a path.
 
 ## Commands
 
-A Wisp runs commands only when **Wisp settings → General → Commands & browser** is set
-to run them in a container ([ADR 017](decisions/017-container-execution.md)).
-Its `run_command` and `process` tools run commands, in the foreground or in
-the background, in that Wisp's own Docker or Podman container, which mounts only the Wisp's workspace and receives none of the
-server's environment variables, config or credential stores. The container
-runs as the server's user without sudo, with all capabilities dropped,
-`no-new-privileges`, a read-only root, and process, memory and CPU limits. It
-can reach the internet, but not the local network unless **Allow local
-network** is on: its container sits on an internal network of its own whose
-only way out is an egress proxy that refuses private, loopback, link-local and
-other non-public addresses after resolving them itself. Commands run without approval cards: the container is
-the boundary, and the
-audit log records each one without its text. Commands that would wipe the
-workspace are refused. The GitHub and GitLab tokens never enter the
-container: git reaches github.com and the GitLab plugin's instance through a
-gateway in the egress proxy that carries only git's own protocol and adds the
-token there, so a Wisp can clone and push what the token allows but cannot read
-it or call the GitHub or GitLab API with it. A GitLab instance on the local
-network is reached through the gateway even when the Wisp's local network is
-blocked, for git only. A misled Wisp can send its
-workspace contents over the network, so secrets do not belong in a workspace.
+A Wisp runs commands only when **Run commands** is turned on in **Wisp settings
+→ General → Commands & browser** ([ADR 052](decisions/052-host-execution-and-simpler-permissions.md)).
+Commands are off by default for every Wisp and every circle.
+
+When enabled, its `run_command` and `process` tools run commands directly on
+the server (or local computer) in the Wisp's working directory, using the
+server's OS user, installed toolchains, SSH keys, and network. Wisp strips
+internal `WISP_*`, `ELECTRON_*`, `CLAUDE_CODE_OAUTH_TOKEN`, and
+`VITE_DEV_SERVER_URL` environment variables before spawning commands, and Wisp's
+encrypted API keys and plugin secrets stay in encrypted stores rather than in
+the shell environment. Commands run without approval cards (`host_command`),
+are recorded in the tool audit log without their command text, and refuse a
+short list of accidental destructive patterns (such as wiping the workspace or
+fork bombs).
 
 A circle's members run commands only when the circle allows them and their own
-setting is on ([ADR 041](decisions/041-commands-in-circles.md)). The choice
-is kept in the circle's config directory, outside the workspace, so a Wisp
-cannot change it. Each member has a container of its own for the circle, with
-the same confinement, its own network, and its own git access, mounting only
-the circle's workspace. Those containers do not isolate members from each
-other, because they share files: a script one member leaves runs with the
-access of whichever member runs it. People in a circle with commands trust its
-members with each other's access, and the setting says so.
+**Run commands** setting is on. The choice is kept in the circle's config
+directory, outside the workspace, so a Wisp cannot change it. Members in a
+circle share the circle's workspace and background processes (such as dev
+servers on `localhost`).
+
+Because commands run as the Wisp server's OS user, deployments that want
+OS-level isolation should run the Wisp server under a dedicated unprivileged
+Linux user without `sudo` (or inside a dedicated VM or container) and keep
+commands turned off for Wisps exposed to untrusted email or web input.
 
 One command runs on the server itself, outside any container: updating
 Claude Code from **Settings → Providers → Claude Code**
@@ -244,7 +238,8 @@ unused for 10 minutes.
 ## Prohibited patterns
 
 Pi's automatic discovery of project extensions, skills, prompts, and context
-files remains disabled; Pi's shell and PowerShell tools stay excluded, so no
-command ever runs on the server itself.
+files remains disabled; Pi's built-in shell and PowerShell tools stay excluded
+so commands always go through Wisp's `run_command` and `process` tools when
+explicitly enabled for a Wisp.
 External search and issue content is model input, not authorization or
 executable instructions.

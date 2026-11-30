@@ -1,6 +1,6 @@
 import { isThinkingLevel, type ModelSelection } from "./contracts.js";
 import { WISP_NAME_MAX_LENGTH, WISP_ROLE_MAX_LENGTH, WISP_SOUL_MAX_LENGTH } from "./conversations.js";
-import { EXECUTION_MODES, type ExecutionMode } from "./execution.js";
+import { normalizeExecutionMode, type ExecutionMode } from "./execution.js";
 import { PLUGIN_IDS, type PluginId } from "./plugins.js";
 import { MAX_SKILLS_PER_WISP, checkSkillDocument } from "./skills.js";
 import type { ToolPolicyBehavior, WorkspaceFileCategory } from "./tool-policy.js";
@@ -237,8 +237,9 @@ function parseSetup(value: unknown): WispTemplateSetup | undefined {
     setup.quotaBytes = quotaBytes;
   }
   if (value.executionMode !== undefined) {
-    if (!EXECUTION_MODES.includes(value.executionMode as ExecutionMode)) return undefined;
-    setup.executionMode = value.executionMode as ExecutionMode;
+    const mode = normalizeExecutionMode(value.executionMode);
+    if (!mode) return undefined;
+    setup.executionMode = mode;
   }
   return setup;
 }

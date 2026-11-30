@@ -46,7 +46,7 @@ export interface ToolAuthorizationRequest {
   category: ToolActionCategory;
   summary: string;
   scope: {
-    kind: "workspace_path" | "integration" | "skill" | "memory" | "container" | "browser" | "job" | "wisp";
+    kind: "workspace_path" | "integration" | "skill" | "memory" | "host" | "container" | "browser" | "job" | "wisp";
     value: string;
   };
   /** Content the user must see to decide; only sent for skill and memory changes. */
@@ -508,6 +508,9 @@ export function evaluateToolPolicy(
   }
   if (category === "external_write" || category === "integration_call") {
     return scopeKind === "integration" ? "ask" : "block";
+  }
+  if (category === "host_command") {
+    return scopeKind === "host" ? "allow" : "block";
   }
   if (category === "container_command") {
     return scopeKind === "container" ? "allow" : "block";

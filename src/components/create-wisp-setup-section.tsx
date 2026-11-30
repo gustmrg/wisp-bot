@@ -1,5 +1,5 @@
 import type { WispApi } from "../../shared/contracts";
-import type { ExecutionMode, WispSetupView } from "../../shared/execution";
+import { commandsEnabled, type ExecutionMode, type WispSetupView } from "../../shared/execution";
 import {
   COMMAND_WORKSPACE_QUOTA_BYTES,
   WORKSPACE_QUOTA_BYTES,
@@ -72,7 +72,7 @@ export function CreateWispSetupSection({ view, loadError, draft, onChange }: Cre
     })),
     { value: UNLIMITED, label: "Unlimited", disabled: false },
   ];
-  const commands = draft.executionMode === "container";
+  const commands = commandsEnabled(draft.executionMode);
   return (
     <SettingsCard>
       <SettingsRow className="min-h-0 p-[11px]">
@@ -113,32 +113,19 @@ export function CreateWispSetupSection({ view, loadError, draft, onChange }: Cre
         <SettingsRowCopy>
           <SettingsRowTitle>Run commands</SettingsRowTitle>
           <SettingsRowDescription>
-            Lets this Wisp run git, builds and tests in its own container on the server. The container sees only this
-            Wisp's workspace.
+            Lets this Wisp run shell commands such as git, builds, and tests directly on the server in its workspace.
           </SettingsRowDescription>
         </SettingsRowCopy>
         <ToggleSwitch
           checked={commands}
-          label="Run commands in a container"
-          disabled={!view.runtime.available && !commands}
-          onChange={() => onChange({ ...draft, executionMode: commands ? "off" : "container" })}
+          label="Run commands"
+          onChange={() => onChange({ ...draft, executionMode: commands ? "off" : "host" })}
         />
       </SettingsRow>
-      {view.runtime.available ? null : (
-        <p role="status" className="m-0 px-3.5 pb-3 text-xs text-dim">
-          {view.runtime.message}
-        </p>
-      )}
       {commands && draft.quotaBytes !== null && draft.quotaBytes < COMMAND_WORKSPACE_QUOTA_BYTES ? (
         <p role="status" className="m-0 px-3.5 pb-3 text-xs text-warning">
           Packages installed by commands count toward the workspace. {formatBytes(COMMAND_WORKSPACE_QUOTA_BYTES)} or
           more is recommended.
-        </p>
-      ) : null}
-      {commands ? (
-        <p className="m-0 px-3.5 pb-3 text-xs text-dim">
-          The image and local network access can be set later in the Wisp's settings. git uses the GitHub and GitLab
-          plugins' tokens once the Wisp has access to them.
         </p>
       ) : null}
     </SettingsCard>

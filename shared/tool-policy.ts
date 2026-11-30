@@ -34,6 +34,7 @@ export type ToolActionCategory =
   | "save_memory"
   | "schedule_job"
   | "manage_wisp"
+  | "host_command"
   | "container_command"
   | "browser"
   | "browser_submit"
@@ -165,7 +166,7 @@ export interface ToolApprovalRequest {
   toolLabel?: string;
   category: ToolActionCategory;
   scope: {
-    kind: "workspace_path" | "integration" | "skill" | "memory" | "container" | "browser" | "job" | "wisp";
+    kind: "workspace_path" | "integration" | "skill" | "memory" | "host" | "container" | "browser" | "job" | "wisp";
     display: string;
   };
   summary: string;

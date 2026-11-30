@@ -24,7 +24,7 @@ function install(overrides: Record<string, unknown> = {}) {
       ok([{ name: "cite-sources", description: "Cites every claim.", instructions: "1. Cite.", updatedAt: "x" }]),
     ),
     getWorkspace: vi.fn(async () => ok({ usedBytes: 0, quotaBytes: 128 * MIB, maxQuotaBytes: 128 * MIB })),
-    getWispExecution: vi.fn(async () => ok({ mode: "container" })),
+    getWispExecution: vi.fn(async () => ok({ mode: "host" })),
     getWispToolPolicy: vi.fn(async () => ok({ files: { create_file: "allow" }, allowEverything: false })),
     saveWispToolPolicy: vi.fn(async () => ok({})),
     getWispPluginAccess: vi.fn(async () =>
@@ -63,7 +63,7 @@ describe("captureWispTemplate", () => {
       color: "#54b9a6",
       model: { providerId: "anthropic", modelId: "claude-sonnet-5-5" },
       skills: [{ contents: '---\nname: cite-sources\ndescription: "Cites every claim."\n---\n\n1. Cite.\n' }],
-      setup: { quotaBytes: 128 * MIB, executionMode: "container" },
+      setup: { quotaBytes: 128 * MIB, executionMode: "host" },
       access: {
         files: { create_file: "allow" },
         plugins: [{ pluginId: "linear", access: "write" }],

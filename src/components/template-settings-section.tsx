@@ -683,7 +683,7 @@ function TemplatePreview({
               : template.setup?.quotaBytes
                 ? formatBytes(template.setup.quotaBytes)
                 : "The default size"}
-            {template.setup?.executionMode === "container" ? " · runs commands in a container" : ""}
+            {template.setup?.executionMode === "host" ? " · runs commands" : ""}
           </p>
         </SettingsCard>
       </SettingsGroup>

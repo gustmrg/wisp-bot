@@ -84,9 +84,8 @@ import {
   type SetWorkspaceQuotaRequest,
 } from "../shared/workspace.js";
 import {
-  EXECUTION_MODES,
   isContainerImage,
-  type ExecutionMode,
+  normalizeExecutionMode,
   type SaveCircleExecutionRequest,
   type SaveWispExecutionRequest,
 } from "../shared/execution.js";
@@ -212,11 +211,12 @@ export function parseSaveWispExecutionRequest(value: unknown): SaveWispExecution
   const { mode, image, localNetwork, browser } = request;
   if (typeof localNetwork !== "boolean") throw invalidRequest();
   if (browser !== undefined && typeof browser !== "boolean") throw invalidRequest();
-  if (typeof mode !== "string" || !EXECUTION_MODES.includes(mode as ExecutionMode)) throw invalidRequest();
+  const normalizedMode = normalizeExecutionMode(mode);
+  if (!normalizedMode) throw invalidRequest();
   if (image !== null && (typeof image !== "string" || !isContainerImage(image))) throw invalidRequest();
   return {
     conversationId: parseId(request.conversationId),
-    mode: mode as ExecutionMode,
+    mode: normalizedMode,
     image,
     localNetwork,
     ...(browser === undefined ? {} : { browser }),

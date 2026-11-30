@@ -10,7 +10,7 @@ const VIEW: WispExecutionView = {
   image: null,
   localNetwork: false,
   browser: false,
-  defaultImage: "wisp-sandbox:abc",
+  defaultImage: "",
   gitHubPlugin: false,
   gitLabInstance: null,
   runtime: { available: true, name: "docker", version: "29.8.1" },
@@ -43,63 +43,28 @@ function install(view: WispExecutionView) {
   return saveWispExecution;
 }
 
-it("turns commands on, points to the GitHub plugin, and keeps other settings", async () => {
+it("turns commands on directly on the host without requiring Docker or container image settings", async () => {
   const user = userEvent.setup();
-  const save = install(VIEW);
+  const save = install({ ...VIEW, runtime: { available: false, message: "Install Docker or Podman for browser." } });
   render(<WispExecutionSettings conversationId="one" />);
 
-  await user.click(await screen.findByRole("radio", { name: "In a container" }));
+  const toggle = await screen.findByRole("switch", { name: "Run commands" });
+  expect(toggle).toBeEnabled();
+  expect(toggle).toHaveAttribute("aria-checked", "false");
+  expect(screen.queryByLabelText("Image")).not.toBeInTheDocument();
+
+  await user.click(toggle);
   expect(save).toHaveBeenLastCalledWith({
     conversationId: "one",
-    mode: "container",
+    mode: "host",
     image: null,
     localNetwork: false,
     browser: false,
   });
-  expect(await screen.findByText("Docker 29.8.1 · Container: Not created yet")).toBeInTheDocument();
-
-  expect(screen.getByText(/add the GitHub plugin in Settings → Plugins/)).toBeInTheDocument();
-  expect(screen.queryByLabelText("GitHub token")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Remove token" })).not.toBeInTheDocument();
-
-  const local = screen.getByRole("switch", { name: "Allow local network" });
-  expect(local).toHaveAttribute("aria-checked", "false");
-  await user.click(local);
-  expect(save).toHaveBeenLastCalledWith({
-    conversationId: "one",
-    mode: "container",
-    image: null,
-    localNetwork: true,
-    browser: false,
-  });
-  expect(await screen.findByRole("switch", { name: "Allow local network" })).toHaveAttribute("aria-checked", "true");
+  expect(await screen.findByRole("switch", { name: "Run commands" })).toHaveAttribute("aria-checked", "true");
 });
 
-it("says when git uses the GitHub plugin's token, and that the Wisp never sees it", async () => {
-  install({ ...VIEW, mode: "container", gitHubPlugin: true });
-  render(<WispExecutionSettings conversationId="one" />);
-
-  expect(await screen.findByText(/adds the GitHub plugin's token/)).toHaveTextContent("without ever seeing it");
-});
-
-it("says which GitLab instance git reaches with the GitLab plugin's token", async () => {
-  install({ ...VIEW, mode: "container", gitLabInstance: "https://gitlab.example.com" });
-  render(<WispExecutionSettings conversationId="one" />);
-
-  expect(await screen.findByText(/adds the GitLab plugin's token/)).toHaveTextContent(
-    "git reaches https://gitlab.example.com through the server",
-  );
-});
-
-it("explains a missing container program and does not offer to turn commands on", async () => {
-  install({ ...VIEW, runtime: { available: false, message: "Install Docker or Podman on the server." } });
-  render(<WispExecutionSettings conversationId="one" />);
-
-  expect(await screen.findByText("Install Docker or Podman on the server.")).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: "In a container" })).toBeDisabled();
-});
-
-it("gives a Wisp a browser without commands, with the local network setting that applies to it", async () => {
+it("gives a Wisp a browser without commands, with the browser local network setting", async () => {
   const user = userEvent.setup();
   const save = install(VIEW);
   render(<WispExecutionSettings conversationId="one" />);
@@ -115,13 +80,24 @@ it("gives a Wisp a browser without commands, with the local network setting that
     browser: true,
   });
   expect(await screen.findByRole("switch", { name: "Use a browser" })).toHaveAttribute("aria-checked", "true");
-  expect(screen.getByRole("switch", { name: "Allow local network" })).toHaveAttribute("aria-checked", "false");
-  expect(screen.queryByLabelText("Image")).not.toBeInTheDocument();
+  const local = screen.getByRole("switch", { name: "Allow local network" });
+  expect(local).toHaveAttribute("aria-checked", "false");
+
+  await user.click(local);
+  expect(save).toHaveBeenLastCalledWith({
+    conversationId: "one",
+    mode: "off",
+    image: null,
+    localNetwork: true,
+    browser: true,
+  });
 });
 
-it("does not offer a browser without a container program", async () => {
+it("disables only the browser switch when Docker or Podman is unavailable", async () => {
   install({ ...VIEW, runtime: { available: false, message: "Install Docker or Podman on the server." } });
   render(<WispExecutionSettings conversationId="one" />);
 
-  expect(await screen.findByRole("switch", { name: "Use a browser" })).toBeDisabled();
+  expect(await screen.findByRole("switch", { name: "Run commands" })).toBeEnabled();
+  expect(screen.getByRole("switch", { name: "Use a browser" })).toBeDisabled();
+  expect(screen.getByText("Install Docker or Podman on the server.")).toBeInTheDocument();
 });

@@ -160,11 +160,20 @@ describe("IPC request validators", () => {
     expect(
       parseSaveWispExecutionRequest({
         conversationId: "wisp:one",
+        mode: "host",
+        image: null,
+        localNetwork: false,
+      }),
+    ).toEqual({ conversationId: "wisp:one", mode: "host", image: null, localNetwork: false });
+    // Legacy "container" mode migrates to "host".
+    expect(
+      parseSaveWispExecutionRequest({
+        conversationId: "wisp:one",
         mode: "container",
         image: null,
         localNetwork: false,
       }),
-    ).toEqual({ conversationId: "wisp:one", mode: "container", image: null, localNetwork: false });
+    ).toEqual({ conversationId: "wisp:one", mode: "host", image: null, localNetwork: false });
     expect(
       parseSaveWispExecutionRequest({
         conversationId: "wisp:one",

@@ -1,7 +1,23 @@
-/** Where a Wisp's commands run: nowhere, or in its own container. */
-export type ExecutionMode = "off" | "container";
+/** Where a Wisp's commands run: nowhere, or directly on the host (ADR 052). */
+export type ExecutionMode = "off" | "host";
 
-export const EXECUTION_MODES: ReadonlyArray<ExecutionMode> = ["off", "container"];
+export const EXECUTION_MODES: ReadonlyArray<ExecutionMode> = ["off", "host"];
+
+/**
+ * Normalizes a saved or incoming execution mode. Legacy `"container"` values
+ * migrate to `"host"` so existing Wisps, templates, and older clients keep
+ * working without manual edits (ADR 052).
+ */
+export function normalizeExecutionMode(value: unknown): ExecutionMode | null {
+  if (value === "off") return "off";
+  if (value === "host" || value === "container") return "host";
+  return null;
+}
+
+/** Whether a Wisp's execution mode enables running commands. */
+export function commandsEnabled(mode: ExecutionMode | string | undefined): boolean {
+  return mode === "host" || mode === "container";
+}
 
 /** A Wisp's browser closes after this long without being used; its pages and sign-ins go with it. */
 export const BROWSER_IDLE_MS = 10 * 60 * 1000;

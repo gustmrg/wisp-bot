@@ -66,13 +66,13 @@ export const TOOL_CATALOG: ReadonlyArray<ToolMetadata> = [
     name: "run_command",
     label: "Run command",
     activityLabel: "Running a command…",
-    category: "container_command",
+    category: "host_command",
   },
   {
     name: "process",
     label: "Background process",
     activityLabel: "Checking a background process…",
-    category: "container_command",
+    category: "host_command",
   },
   {
     name: "browser",
@@ -199,12 +199,19 @@ function boundedText(value: string, maxLength: number): string {
 }
 
 /**
- * Tools every Wisp has. Container tools are not: only Wisps whose commands run
- * in a container get them, and only Wisps with a browser get the browser.
+ * Tools every Wisp has. Command tools are not: only Wisps with commands
+ * enabled get them, and only Wisps with a browser get the browser.
  */
 export const BUILTIN_TOOL_NAMES = TOOL_CATALOG.filter(
   ({ pluginId, pluginIds, category, jobs, wisps, browser, discovery }) =>
-    !pluginId && !pluginIds && category !== "container_command" && !jobs && !wisps && !browser && !discovery,
+    !pluginId &&
+    !pluginIds &&
+    category !== "host_command" &&
+    category !== "container_command" &&
+    !jobs &&
+    !wisps &&
+    !browser &&
+    !discovery,
 ).map(({ name }) => name);
 
 export function getToolMetadata(name: string): ToolMetadata | undefined {

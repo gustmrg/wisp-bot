@@ -24,6 +24,8 @@ describe("tool policy", () => {
     expect(evaluateToolPolicy("integration_call", "integration")).toBe("ask");
     expect(evaluateToolPolicy("integration_call", "workspace_path")).toBe("block");
 
+    expect(evaluateToolPolicy("host_command", "host")).toBe("allow");
+    expect(evaluateToolPolicy("host_command", "workspace_path")).toBe("block");
     expect(evaluateToolPolicy("container_command", "container")).toBe("allow");
     expect(evaluateToolPolicy("container_command", "workspace_path")).toBe("block");
     expect(evaluateToolPolicy("container_command", "integration")).toBe("block");

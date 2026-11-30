@@ -38,9 +38,10 @@ Write code, comments, commits, PRs, and docs in English.
 - For database changes, raise `STORE_VERSION`; raise `MIN_READER_VERSION`
   only if older builds cannot read the result. Prefer additive changes.
   Never edit a shipped upgrade, including betas; add a new upgrade.
-- Keep Pi's shell tools and automatic discovery of extensions, skills,
-  prompts, and context files disabled. Commands run only in Wisp containers
-  ([ADR 017](docs/decisions/017-container-execution.md)).
+- Keep Pi's built-in shell tools and automatic discovery of extensions, skills,
+  prompts, and context files disabled. Commands run only through Wisp's
+  `run_command` and `process` tools when enabled for a Wisp or circle
+  ([ADR 052](docs/decisions/052-host-execution-and-simpler-permissions.md)).
 
 ## Change coverage
 

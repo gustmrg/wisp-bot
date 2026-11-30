@@ -23,7 +23,7 @@ const complete: WispTemplate = {
   color: "#54b9a6",
   model: { providerId: "anthropic", modelId: "claude-sonnet-5-5", thinkingLevel: "high" },
   skills: [{ contents: skill("cite-sources") }, { contents: skill("weekly-digest") }],
-  setup: { quotaBytes: 2 * GIB, executionMode: "container" },
+  setup: { quotaBytes: 2 * GIB, executionMode: "host" },
   access: {
     files: { create_file: "allow", modify_file: "ask" },
     allowEverything: false,
@@ -113,6 +113,13 @@ describe("Wisp templates", () => {
     ).toEqual({ ok: true, template: { ...wisp, access: { plugins: [{ pluginId: "linear", access: "read" }] } } });
   });
 
+  it("migrates legacy container executionMode in saved templates to host", () => {
+    expect(parseWispTemplate(v2({ setup: { executionMode: "container" } }))).toEqual({
+      ok: true,
+      template: { ...wisp, setup: { executionMode: "host" } },
+    });
+  });
+
   it("accepts a workspace without a size", () => {
     expect(parseWispTemplate(v2({ setup: { quotaBytes: null } }))).toEqual({
       ok: true,
@@ -164,7 +171,7 @@ describe("Wisp templates", () => {
       }),
     ],
     ["a size that is not offered", v2({ setup: { quotaBytes: 3 * GIB } })],
-    ["an unknown way to run commands", v2({ setup: { executionMode: "host" } })],
+    ["an unknown way to run commands", v2({ setup: { executionMode: "ssh" } })],
     ["an unknown file category", v2({ access: { files: { delete_file: "allow" } } })],
     ["an unknown file behavior", v2({ access: { files: { create_file: "always" } } })],
     ["risk mode that is not a switch", v2({ access: { allowEverything: "yes" } })],
