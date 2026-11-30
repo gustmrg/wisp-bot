@@ -1,6 +1,6 @@
 # ADR 052: Host execution, project directories, and simpler Wisp permissions
 
-- Status: Accepted (Phases 1–4 shipped; Phase 5 planned)
+- Status: Accepted (Phases 1–4 shipped; Phase 5 deferred as future work)
 - Date: 2026-11-30
 - Decision owners: Wisp maintainer, backend, and security boundary
 - Scope: Simplifying Wisp permissions, replacing per-Wisp container execution and workspace quotas with native host execution and real project directories, running the browser on the host, and supporting git worktrees for dev circles
@@ -155,10 +155,14 @@ passed into agent shell environments.
 - Supersedes the container-isolation and egress-proxy parts of
   [ADR 028](028-wisp-browser.md).
 
-### Phase 5: Git worktrees for parallel dev circles (planned)
+### Phase 5: Git worktrees for parallel dev circles (future work)
 
-- When a circle targets a git repository, give each working member its own git
-  worktree and branch so parallel turns ([ADR 042](042-wisps-working-at-the-same-time.md))
+- Deferred as opt-in future work. Solo Wisps and sequential or review-focused
+  circles already work directly on a shared `projectDirectory`.
+- When needed for parallel multi-Wisp coding on the same repository, the backend
+  can provision an opt-in git worktree and branch per working circle member
+  under `<dataDir>/worktrees/` and bind each member's file and command tools to
+  its worktree so parallel turns ([ADR 042](042-wisps-working-at-the-same-time.md))
   can edit, build, and test concurrently without clobbering each other's files.
 
 ## Consequences
@@ -176,7 +180,7 @@ passed into agent shell environments.
     global permissions UI to inspect or remove them. Per-Wisp file blocks,
     per-Wisp integration grants, and plugin/MCP enablement switches replace
     them.
-- **Phases 2–5 (planned):**
+- **Phases 2–4 (shipped):**
   - Eliminates Docker, container networking, and egress-proxy overhead on
     low-power servers such as a Raspberry Pi and unlocks full local/remote
     software engineering workflows.
