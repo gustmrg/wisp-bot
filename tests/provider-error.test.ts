@@ -31,6 +31,22 @@ describe("describeProviderError", () => {
     expect(isRetryableProviderError("429 insufficient_quota")).toBe(false);
   });
 
+  it("names a subscription usage limit, which only passes once the limit resets", () => {
+    const usageLimit = {
+      message: "The provider account reached its usage limit. Try again after it resets or choose a different model.",
+      retryable: false,
+    };
+    expect(
+      describeProviderError(
+        "The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.",
+      ),
+    ).toEqual(usageLimit);
+    expect(describeProviderError('429 {"type":"GoUsageLimitError","message":"Monthly usage limit reached"}')).toEqual(
+      usageLimit,
+    );
+    expect(isRetryableProviderError("subscription_sharing_usage_limit_exceeded")).toBe(false);
+  });
+
   it("treats server errors and network failures as retryable", () => {
     expect(describeProviderError("OpenRouter API error (502): bad gateway")).toEqual({
       message: "The provider is having temporary issues. Please try again in a moment.",

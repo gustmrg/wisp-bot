@@ -23,6 +23,10 @@ const CONTEXT_LENGTH_PATTERN =
 const QUOTA_PATTERN =
   /insufficient_quota|exceeded your current quota|quota exceeded|out of budget|credit balance|insufficient (?:credits|balance|funds)|billing/i;
 
+// A subscription's usage limit, such as Sign in with ChatGPT's or OpenCode Go's: it resets after
+// hours, and its text often says "try again", so it is told apart before the transient patterns.
+const USAGE_LIMIT_PATTERN = /usage.?limit/i;
+
 const TOO_MANY_TOOLS_PATTERN = /(?:'tools'|\btools\b)[^.]*(?:too long|too many|maximum)|too many tools/i;
 
 const STATUS_MESSAGES: Record<number, string> = {
@@ -45,7 +49,7 @@ function providerStatus(message: string): number | undefined {
 }
 
 export function isRetryableProviderError(message: string): boolean {
-  if (QUOTA_PATTERN.test(message)) return false;
+  if (QUOTA_PATTERN.test(message) || USAGE_LIMIT_PATTERN.test(message)) return false;
   const code = providerStatus(message);
   if (code !== undefined) {
     return code === 408 || code === 409 || code === 425 || code === 429 || code >= 500;
@@ -71,6 +75,12 @@ export function describeProviderError(raw: string): { message: string; retryable
   if (QUOTA_PATTERN.test(detail)) {
     return {
       message: "The provider account is out of credits or over its quota. Add credits or choose a different model.",
+      retryable: false,
+    };
+  }
+  if (USAGE_LIMIT_PATTERN.test(detail)) {
+    return {
+      message: "The provider account reached its usage limit. Try again after it resets or choose a different model.",
       retryable: false,
     };
   }

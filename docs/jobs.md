@@ -63,7 +63,8 @@ Jobs run in the backend that owns the Wisp: around the clock on a
 while it was stopped collapse into one run when it starts again.
 
 A run that fails for a reason that may pass (provider, network, or rate
-limits) is retried 5 and then 15 minutes later. After three failed
+limits) is retried 5 and then 15 minutes later. A provider account out of
+credits or at its usage limit is not retried; that run fails. After three failed
 occurrences in a row the job pauses itself, and a notice in the conversation
 says why. The last 50 runs of each job are kept, with their timing, outcome,
 errors, and token usage.
