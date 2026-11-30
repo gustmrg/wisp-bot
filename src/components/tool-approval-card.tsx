@@ -49,6 +49,7 @@ function approvalAsk(request: ToolApprovalRequest): string {
         : request.wisp?.action === "update"
           ? "wants to change a Wisp"
           : "wants to create a Wisp";
+    case "host_command":
     case "container_command":
     case "shell":
       return "wants to run a command";
@@ -213,16 +214,11 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
   const memory = request.category === "save_memory" && request.scope.kind === "memory";
   const job = request.category === "schedule_job" && request.scope.kind === "job" ? request.job : undefined;
   const wisp = request.category === "manage_wisp" && request.scope.kind === "wisp" ? request.wisp : undefined;
-  // Skills, memory, jobs and Wisp changes are approved one at a time; no lasting rule covers them.
-  const reviewed = skill || memory || Boolean(job) || Boolean(wisp);
   const fileCategory = !integration && isWorkspaceFileCategory(request.category) ? request.category : null;
   const alwaysAllowTool = integration && request.alwaysAllowTool === true;
   const alwaysAllowIntegration = integration && request.alwaysAllowIntegration === true;
   const remaining = Math.max(0, Math.ceil((new Date(request.expiresAt).getTime() - now.getTime()) / 1_000));
   const expiresSoon = remaining <= 10;
-  // An integration block persists a global integration-scope rule; label it so
-  // the scope is explicit instead of implying a per-tool block. File blocks are per Wisp.
-  const blockLabel = integration ? "Block all integration calls" : "Always block";
   return (
     <section
       className="tool-approval-card mt-2 w-[min(680px,90%)] rounded-xl border border-warning-solid/25 bg-warning-solid/[0.06] p-3"
@@ -251,7 +247,9 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
                       ? "Save to memory?"
                       : integration
                         ? "Approve integration change?"
-                        : request.category === "shell" || request.category === "container_command"
+                        : request.category === "shell" ||
+                            request.category === "host_command" ||
+                            request.category === "container_command"
                           ? "Approve command?"
                           : request.category === "browser" || request.category === "browser_submit"
                             ? "Approve browser action?"
@@ -333,11 +331,11 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
         </div>
       </div>
       <div className="mt-3 flex flex-wrap justify-end gap-1.5">
-        {reviewed ? null : (
+        {fileCategory ? (
           <Button type="button" size="sm" variant="ghost" onClick={() => onResolve("block")}>
-            {blockLabel}
+            Always block
           </Button>
-        )}
+        ) : null}
         <Button type="button" size="sm" variant="secondary" onClick={() => onResolve("deny")}>
           Deny
         </Button>
@@ -395,6 +393,7 @@ function approvalKind(request: ToolApprovalRequest): readonly [one: string, many
     case "create_file":
     case "modify_file":
       return ["file change", "file changes"];
+    case "host_command":
     case "container_command":
     case "shell":
       return ["command", "commands"];

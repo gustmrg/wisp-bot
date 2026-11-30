@@ -133,6 +133,7 @@ export interface WispCapabilitiesInfo {
   commands: boolean;
   localNetwork: boolean;
   browser: boolean;
+  projectDirectory?: string | null;
   workspaceUsedBytes?: number;
   workspaceQuotaBytes?: number | null;
   workspaceUnlimited?: boolean;
@@ -877,7 +878,9 @@ function formatWispDetail(wisp: Wisp, selfId: string, settings: WispSettings): s
     lines.push(
       `Capabilities: commands ${cap.commands ? "enabled" : "disabled"}, local network ${cap.localNetwork ? "allowed" : "blocked"}, browser ${cap.browser ? "enabled" : "disabled"}`,
     );
-    if (cap.workspaceUsedBytes !== undefined) {
+    if (cap.projectDirectory) {
+      lines.push(`Project folder: ${cap.projectDirectory}`);
+    } else if (cap.workspaceUsedBytes !== undefined) {
       const limit = cap.workspaceUnlimited
         ? "unlimited"
         : cap.workspaceQuotaBytes

@@ -1,6 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, link, lstat, mkdir, open, readFile, readdir, stat, statfs, unlink } from "node:fs/promises";
+import {
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  realpath,
+  stat,
+  statfs,
+  unlink,
+} from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import ignore, { type Ignore } from "ignore";
@@ -8,12 +21,11 @@ import ignore, { type Ignore } from "ignore";
 import { rankFilePaths } from "../shared/file-mentions.js";
 import {
   MAX_ATTACHMENTS_PER_REQUEST,
+  MAX_PROJECT_DIRECTORY_LENGTH,
   WORKSPACE_DISK_RESERVE_BYTES,
   WORKSPACE_INBOX_DIRECTORY,
-  WORKSPACE_QUOTA_BYTES,
   WORKSPACE_QUOTA_PRESETS,
   diskReserveMessage,
-  formatBytes,
   unlimitedWorkspaceRoom,
   type AttachWorkspaceFilesResult,
   type SearchWorkspaceFilesRequest,
@@ -22,7 +34,6 @@ import {
   type WorkspaceView,
 } from "../shared/workspace.js";
 import type { ImportSkillRequest, SkillView } from "../shared/skills.js";
-import { writeFileAtomically } from "./atomic-file.js";
 import { WispBackendError } from "./backend-error.js";
 import { parseSkillDocument, SkillStore } from "./skill-store.js";
 
@@ -179,32 +190,9 @@ export async function measureDirectory(directory: string): Promise<number> {
 }
 
 /**
- * Throws when adding `incomingBytes` would take the workspace past its quota,
- * or, for a workspace without one (`null`), its disk below the reserve.
- */
-export async function assertWorkspaceCapacity(
-  workspaceDirectory: string,
-  incomingBytes: number,
-  quotaBytes: number | null = WORKSPACE_QUOTA_BYTES,
-  measureFreeDisk: (directory: string) => Promise<number> = freeDiskBytes,
-): Promise<void> {
-  if (quotaBytes === null) {
-    await assertDiskReserve(workspaceDirectory, incomingBytes, "before adding more files", measureFreeDisk);
-    return;
-  }
-  const used = await measureDirectory(workspaceDirectory);
-  if (used + incomingBytes > quotaBytes) {
-    throw new WispBackendError(
-      "invalid_request",
-      `This workspace is full (${formatBytes(used)} of ${formatBytes(quotaBytes)} used). Free some space before adding more files.`,
-    );
-  }
-}
-
-/**
- * Throws when writing `incomingBytes` into a workspace without a size would
- * leave less than the reserve free on its disk. It asks the operating system
- * once and reads no files, so it costs far less than measuring the workspace.
+ * Throws when writing `incomingBytes` into a workspace would leave less than
+ * the reserve free on its disk. It asks the operating system once and reads no
+ * files, so it costs far less than measuring the workspace (ADR 052).
  */
 export async function assertDiskReserve(
   workspaceDirectory: string,
@@ -219,52 +207,52 @@ export async function assertDiskReserve(
   }
 }
 
-/** The size a workspace was given, as saved beside its settings. */
-export interface WorkspaceSizeSetting {
-  /** The size in bytes. With `unlimited`, the last size it had, which builds older than that flag still apply. */
-  quotaBytes: number;
-  unlimited: boolean;
+function normalizeForComparison(filePath: string): string {
+  const resolved = path.resolve(filePath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 /**
- * The size a workspace was given, read from the folder keeping its settings
- * (a Wisp's or a circle's), or `fallback` when it was never resized. A setting that cannot be read throws rather than silently
- * shrinking the workspace back to the default.
+ * Validates and canonicalizes an external project directory path on the server
+ * (ADR 052). The folder must already exist, be a real directory, not be the
+ * filesystem root, and neither sit inside nor contain Wisp's own data directory.
  */
-export async function readWorkspaceSizeSetting(
-  configDirectory: string,
-  fallback = WORKSPACE_QUOTA_BYTES,
-): Promise<WorkspaceSizeSetting> {
-  let contents: string;
-  try {
-    contents = await readFile(path.join(configDirectory, WORKSPACE_SETTINGS_FILE), "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { quotaBytes: fallback, unlimited: false };
-    throw new WispBackendError("internal_error", "The workspace size could not be read.", true);
+export async function validateProjectDirectory(rawPath: string, dataDirectory?: string): Promise<string> {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.length > MAX_PROJECT_DIRECTORY_LENGTH || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    throw new WispBackendError("invalid_request", "Enter a valid folder path on the server.");
   }
+  const expanded =
+    trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")
+      ? path.join(os.homedir(), trimmed.slice(1))
+      : trimmed;
+  if (!path.isAbsolute(expanded)) {
+    throw new WispBackendError("invalid_request", "Enter an absolute folder path on the server.");
+  }
+  let canonical: string;
   try {
-    const { quotaBytes, unlimited } = JSON.parse(contents) as { quotaBytes?: unknown; unlimited?: unknown };
-    if (
-      typeof quotaBytes === "number" &&
-      Number.isSafeInteger(quotaBytes) &&
-      quotaBytes > 0 &&
-      (unlimited === undefined || typeof unlimited === "boolean")
-    ) {
-      return { quotaBytes, unlimited: unlimited === true };
-    }
+    canonical = await realpath(expanded);
   } catch {
-    // Falls through: a damaged file is reported like an unreadable one.
+    throw new WispBackendError("invalid_request", "That folder does not exist on the server.");
   }
-  throw new WispBackendError("internal_error", "The workspace size could not be read.", true);
-}
-
-/** The size a workspace was given, or `null` when it has none; see `readWorkspaceSizeSetting`. */
-export async function readWorkspaceQuota(
-  configDirectory: string,
-  fallback = WORKSPACE_QUOTA_BYTES,
-): Promise<number | null> {
-  const setting = await readWorkspaceSizeSetting(configDirectory, fallback);
-  return setting.unlimited ? null : setting.quotaBytes;
+  const info = await stat(canonical).catch(() => null);
+  if (!info?.isDirectory()) {
+    throw new WispBackendError("invalid_request", "That path is not a folder.");
+  }
+  if (path.dirname(canonical) === canonical) {
+    throw new WispBackendError("invalid_request", "Choose a specific project folder instead of the filesystem root.");
+  }
+  if (dataDirectory) {
+    const canonicalData = await realpath(dataDirectory).catch(() => path.resolve(dataDirectory));
+    const dirCmp = normalizeForComparison(canonical);
+    const dataCmp = normalizeForComparison(canonicalData);
+    const insideData = dirCmp === dataCmp || dirCmp.startsWith(dataCmp + path.sep);
+    const containsData = dataCmp.startsWith(dirCmp + path.sep);
+    if (insideData || containsData) {
+      throw new WispBackendError("invalid_request", "Choose a project folder outside Wisp's own data directory.");
+    }
+  }
+  return canonical;
 }
 
 /**
@@ -290,12 +278,14 @@ export async function freeDiskBytes(directory: string): Promise<number> {
 export interface WorkspaceDirectories {
   workspaceDirectory: string;
   configDirectory: string;
+  projectDirectory?: string | null;
 }
 
-/** A conversation's workspace and the folder keeping its size: the Wisp's settings, or the circle's. */
+/** A conversation's workspace and settings folder: the Wisp's settings, or the circle's. */
 export interface ConversationWorkspaceDirectories {
   workspaceDirectory: string;
   settingsDirectory: string;
+  projectDirectory?: string | null;
 }
 
 export interface WorkspaceServiceOptions {
@@ -305,56 +295,47 @@ export interface WorkspaceServiceOptions {
   openPath: (directory: string) => Promise<void>;
   /** Asks the user to pick files; resolves with absolute paths, empty when dismissed. */
   selectFiles: () => Promise<ReadonlyArray<string>>;
+  /** Asks the user to pick a local folder; resolves with the absolute path, or null when dismissed. */
+  selectDirectory?: () => Promise<string | null>;
   /** Any conversation's workspace folders, circles included; throws for unknown conversations. Unset, only Wisps'. */
   resolveWorkspace?: (conversationId: string) => ConversationWorkspaceDirectories;
-  /** Size of a workspace whose Wisp was never resized. */
-  quotaBytes?: number;
+  /** Persists a conversation's optional bound project directory (`null` reverts to its managed workspace). */
+  setProjectDirectory?: (conversationId: string, projectDirectory: string | null) => Promise<void>;
+  /** Called after a conversation's bound project directory changes so live agents can reload. */
+  onProjectDirectoryChanged?: (conversationId: string) => Promise<void> | void;
+  /** Wisp's own data directory, which external project folders must not overlap. */
+  dataDirectory?: string;
   /** Free space on the disk holding a folder; defaults to asking the operating system. */
   freeDiskBytes?: (directory: string) => Promise<number>;
   /** Held while files are written into a conversation's workspace; throws while it is being cleaned. */
   acquireWrite?: (conversationId: string) => () => void;
-  /** Called after a workspace was given another size. */
-  onQuotaChanged?: (conversationId: string) => void;
   /** Folder that holds every Wisp's workspace, where a new Wisp's workspace is created. */
   workspaceRoot?: string;
 }
 
 /**
- * Owns the user-facing side of each Wisp's private folders: opening them,
- * reporting workspace usage, and copying user-picked files into the
- * workspace inbox. Paths come only from the backend and the native picker,
- * never from the renderer.
+ * Owns the user-facing side of each Wisp's or circle's workspace: opening it,
+ * binding an optional project folder, reporting disk room, and copying
+ * user-picked files into the workspace inbox.
  */
 export class WorkspaceService {
   private readonly options: WorkspaceServiceOptions;
-  private readonly quotaBytes: number;
   private readonly fileLists = new Map<string, { at: number; files: Promise<ReadonlyArray<string>> }>();
 
   constructor(options: WorkspaceServiceOptions) {
     this.options = options;
-    this.quotaBytes = options.quotaBytes ?? WORKSPACE_QUOTA_BYTES;
   }
 
   async getView(conversationId: string): Promise<WorkspaceView> {
-    return (await this.measure(conversationId)).view;
-  }
-
-  private async measure(conversationId: string): Promise<{ view: WorkspaceView; setting: WorkspaceSizeSetting }> {
-    const { workspaceDirectory, settingsDirectory } = this.workspace(conversationId);
-    const [usedBytes, setting, freeBytes] = await Promise.all([
-      measureDirectory(workspaceDirectory),
-      readWorkspaceSizeSetting(settingsDirectory, this.quotaBytes),
-      this.freeDiskBytes(workspaceDirectory),
-    ]);
+    const { workspaceDirectory, projectDirectory } = this.workspace(conversationId);
+    const freeBytes = await this.freeDiskBytes(workspaceDirectory);
     return {
-      view: {
-        usedBytes,
-        quotaBytes: setting.unlimited ? unlimitedWorkspaceRoom(usedBytes, freeBytes) : setting.quotaBytes,
-        maxQuotaBytes: largestQuota(usedBytes + freeBytes),
-        unlimited: setting.unlimited,
-        freeDiskBytes: freeBytes,
-      },
-      setting,
+      usedBytes: 0,
+      quotaBytes: unlimitedWorkspaceRoom(0, freeBytes),
+      maxQuotaBytes: largestQuota(freeBytes),
+      unlimited: true,
+      freeDiskBytes: freeBytes,
+      projectDirectory: projectDirectory ?? null,
     };
   }
 
@@ -362,7 +343,7 @@ export class WorkspaceService {
     return (this.options.freeDiskBytes ?? freeDiskBytes)(directory);
   }
 
-  /** The largest size a Wisp created now could be given. */
+  /** The largest offered preset that fits on the workspace disk; kept for setup compatibility. */
   async newWorkspaceRoom(): Promise<number> {
     const { workspaceRoot } = this.options;
     if (!workspaceRoot)
@@ -371,53 +352,56 @@ export class WorkspaceService {
   }
 
   /**
-   * Gives a Wisp's or a circle's workspace another size, or none (`null`).
-   * Growing needs room on the disk; shrinking below what the workspace holds
-   * deletes nothing and only stops new files until enough is freed. Without a
-   * size, new files stop when the disk is down to the reserve.
+   * Compatibility no-op for older clients: workspaces no longer enforce size
+   * quotas and are bounded only by the disk reserve (ADR 052).
    */
   async setQuota(conversationId: string, quotaBytes: number | null): Promise<WorkspaceView> {
     if (quotaBytes !== null && !WORKSPACE_QUOTA_PRESETS.includes(quotaBytes)) {
       throw new WispBackendError("invalid_request", "Choose one of the offered workspace sizes.");
     }
-    const { settingsDirectory } = this.workspace(conversationId);
-    const { view, setting } = await this.measure(conversationId);
-    const growing = quotaBytes !== null && (setting.unlimited || quotaBytes > setting.quotaBytes);
-    if (growing && quotaBytes > view.maxQuotaBytes) {
-      throw new WispBackendError(
-        "invalid_request",
-        `The disk does not have room for a ${formatBytes(quotaBytes)} workspace. Free some disk space or choose a smaller size.`,
-      );
-    }
-    // Without a size, the last one stays saved: builds older than `unlimited` apply it instead.
-    const saved = quotaBytes === null ? { quotaBytes: setting.quotaBytes, unlimited: true } : { quotaBytes };
-    // A circle's settings folder exists only once it is first resized.
-    await mkdir(settingsDirectory, { recursive: true });
-    await writeFileAtomically(
-      path.join(settingsDirectory, WORKSPACE_SETTINGS_FILE),
-      `${JSON.stringify(saved, null, 2)}\n`,
-    );
-    this.options.onQuotaChanged?.(conversationId);
-    return {
-      ...view,
-      quotaBytes: quotaBytes ?? unlimitedWorkspaceRoom(view.usedBytes, view.freeDiskBytes ?? 0),
-      unlimited: quotaBytes === null,
-    };
+    return this.getView(conversationId);
   }
 
-  private quota(settingsDirectory: string): Promise<number | null> {
-    return readWorkspaceQuota(settingsDirectory, this.quotaBytes);
+  /**
+   * Binds a Wisp or circle to an existing directory on the server, or clears
+   * the binding (`null`) so it uses its managed workspace again (ADR 052).
+   */
+  async setProjectDirectory(conversationId: string, projectDirectory: string | null): Promise<WorkspaceView> {
+    this.workspace(conversationId);
+    if (!this.options.setProjectDirectory) {
+      throw new WispBackendError("unavailable", "This server does not support project folders.");
+    }
+    const canonical =
+      projectDirectory === null ? null : await validateProjectDirectory(projectDirectory, this.options.dataDirectory);
+    await this.options.setProjectDirectory(conversationId, canonical);
+    this.fileLists.delete(conversationId);
+    await this.options.onProjectDirectoryChanged?.(conversationId);
+    return this.getView(conversationId);
+  }
+
+  /** Opens a native folder picker on this computer and binds the chosen folder. */
+  async pickProjectDirectory(conversationId: string): Promise<WorkspaceView> {
+    this.workspace(conversationId);
+    if (!this.options.selectDirectory) {
+      throw new WispBackendError(
+        "unavailable",
+        "Folder picking is only available on this computer. Enter the server folder path instead.",
+      );
+    }
+    const chosen = await this.options.selectDirectory();
+    if (!chosen) return this.getView(conversationId);
+    return this.setProjectDirectory(conversationId, chosen);
   }
 
   private workspace(conversationId: string): ConversationWorkspaceDirectories {
     if (this.options.resolveWorkspace) return this.options.resolveWorkspace(conversationId);
-    const { workspaceDirectory, configDirectory } = this.options.resolveDirectories(conversationId);
-    return { workspaceDirectory, settingsDirectory: configDirectory };
+    const { workspaceDirectory, configDirectory, projectDirectory } = this.options.resolveDirectories(conversationId);
+    return { workspaceDirectory, settingsDirectory: configDirectory, projectDirectory: projectDirectory ?? null };
   }
 
   async openWorkspace(conversationId: string): Promise<void> {
-    const { workspaceDirectory } = this.workspace(conversationId);
-    await mkdir(workspaceDirectory, { recursive: true });
+    const { workspaceDirectory, projectDirectory } = this.workspace(conversationId);
+    if (!projectDirectory) await mkdir(workspaceDirectory, { recursive: true });
     await this.options.openPath(workspaceDirectory);
   }
 
@@ -478,17 +462,12 @@ export class WorkspaceService {
   }
 
   async attach(conversationId: string): Promise<AttachWorkspaceFilesResult> {
-    const { workspaceDirectory, settingsDirectory } = this.workspace(conversationId);
+    const { workspaceDirectory } = this.workspace(conversationId);
     const selected = await this.options.selectFiles();
     if (!selected.length) return { files: [], workspace: await this.getView(conversationId) };
     const release = this.options.acquireWrite?.(conversationId);
     try {
-      return await this.copyIntoInbox(
-        conversationId,
-        workspaceDirectory,
-        await this.quota(settingsDirectory),
-        selected,
-      );
+      return await this.copyIntoInbox(conversationId, workspaceDirectory, selected);
     } finally {
       release?.();
     }
@@ -497,7 +476,6 @@ export class WorkspaceService {
   private async copyIntoInbox(
     conversationId: string,
     workspaceDirectory: string,
-    quotaBytes: number | null,
     selected: ReadonlyArray<string>,
   ): Promise<AttachWorkspaceFilesResult> {
     if (selected.length > MAX_ATTACHMENTS_PER_REQUEST) {
@@ -511,10 +489,10 @@ export class WorkspaceService {
       }
       sources.push({ source, size: info.size });
     }
-    await assertWorkspaceCapacity(
+    await assertDiskReserve(
       workspaceDirectory,
       sources.reduce((sum, { size }) => sum + size, 0),
-      quotaBytes,
+      "before adding more files",
       (directory) => this.freeDiskBytes(directory),
     );
 
@@ -537,11 +515,10 @@ export class WorkspaceService {
     file: { name: string; size: number },
     content: AsyncIterable<Uint8Array>,
   ): Promise<WorkspaceAttachment> {
-    const { workspaceDirectory, settingsDirectory } = this.workspace(conversationId);
-    const quotaBytes = await this.quota(settingsDirectory);
+    const { workspaceDirectory } = this.workspace(conversationId);
     const release = this.options.acquireWrite?.(conversationId);
     try {
-      return await this.writeUpload(workspaceDirectory, quotaBytes, file, content);
+      return await this.writeUpload(workspaceDirectory, file, content);
     } finally {
       release?.();
     }
@@ -549,11 +526,10 @@ export class WorkspaceService {
 
   private async writeUpload(
     workspaceDirectory: string,
-    quotaBytes: number | null,
     file: { name: string; size: number },
     content: AsyncIterable<Uint8Array>,
   ): Promise<WorkspaceAttachment> {
-    await assertWorkspaceCapacity(workspaceDirectory, file.size, quotaBytes, (directory) =>
+    await assertDiskReserve(workspaceDirectory, file.size, "before adding more files", (directory) =>
       this.freeDiskBytes(directory),
     );
     const inbox = await prepareInbox(workspaceDirectory);

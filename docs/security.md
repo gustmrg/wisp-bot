@@ -56,65 +56,64 @@ an `X-Wisp-Request` header. See [headless server](remote-server.md).
 
 ## Tool authorization
 
-Read-only workspace tools are always available; file creation and modification
-pass through main-process policy and user approval. Unknown file actions are
-blocked, and conflicting auto-review rules resolve with `block` → `ask` →
-`allow` precedence. File mutations are limited to 1 MB of input and tool
-output to 64 KB.
+Read-only workspace tools and workspace file creation and modification are
+allowed by default; a Wisp can still be set to **Ask** or **Block** for
+creating or editing workspace files in its **Access** tab. Unknown actions are
+blocked. File mutations are limited to 1 MB of input and tool output to 64 KB.
 
-Each Wisp's workspace is a private folder under the backend data directory,
-capped at 512 MiB unless the Wisp is given another size. **Wisp settings →
-General → Workspace** offers 64, 128, 256 and 512 MiB, 1, 2, 10, 50 and
-100 GiB, and **Unlimited**; growing needs that much room on the server's disk,
-and shrinking below what the workspace holds deletes nothing but stops new
-files. An unlimited workspace is still measured, and is held back only by its
-disk: attachments, uploads, file changes and commands are refused once they
-would leave less than 1 GiB free there, so the conversations, sessions and
-settings on the same disk can still be saved. Choosing it asks for
-confirmation first. The size is kept in the Wisp's config directory, outside
-the workspace, so the Wisp cannot change it; an unlimited workspace keeps its
-last size there too, which older servers apply. A file change that would
-exceed the cap is refused before the approval prompt. The same
-panel shows usage and opens the workspace folder; the path is computed by the
-main process. Attached
+Each Wisp or circle defaults to a managed workspace folder under the backend
+data directory, or can optionally be bound to an existing **Project folder** on
+the server in **Wisp settings → General → Workspace** or **Circle details →
+Workspace** ([ADR 052](decisions/052-host-execution-and-simpler-permissions.md)).
+The backend validates that a bound project folder exists, is a directory, is not
+the filesystem root, and neither sits inside nor contains Wisp's own data
+directory. Deleting a Wisp or circle archives only its managed folder and never
+modifies or deletes an external project folder. Workspaces no longer enforce a
+per-Wisp byte quota: attachments, uploads, file changes, and commands run an
+O(1) `statfs` check and stop only when adding data would leave less than 1 GiB
+free on the disk, so conversations, sessions, and settings on the same disk can
+still be saved. For project-backed Wisps and circles, Wisp explicitly loads root
+`AGENTS.md` and `CLAUDE.md` files (bounded to 64 KiB each and verified to stay
+inside the project folder) as repository instructions that cannot grant tools or
+override operating boundaries. Attached
 files are picked in a native dialog owned by the main process and copied into the
 workspace `inbox/` folder (at most 20 per request, never overwriting); the
-renderer never supplies a file path. On a server on another computer, and in
-the browser app, the device uploads the picked files instead: the server takes
-only the base name, sanitizes it, writes to a hidden partial file, and links it
-into `inbox/` without overwriting once exactly the declared size arrived.
+renderer never supplies a file path for attachments. On a server on another
+computer, and in the browser app, the device uploads the picked files instead:
+the server takes only the base name, sanitizes it, writes to a hidden partial
+file, and links it into `inbox/` without overwriting once exactly the declared
+size arrived.
 
 An approval request waits 30 minutes and is then denied; the card shows the
 remaining time. While a card waits, the request's 10-minute deadline without progress is paused.
-For a workspace file change the card also offers **Always allow creating
-files** or **Always allow editing files**, and **Always block**. They apply to
-that Wisp and that category only, are kept in the Wisp's config directory, and
-can be changed in the Wisp's **Access** tab; a category the Wisp sets nothing
-for follows **Settings → Permissions**. Blocking an integration call
-stores an app-wide integration-scope rule. See
-[ADR 023](decisions/023-wisp-permissions.md).
+When a Wisp is configured to ask before workspace file changes, the card offers
+**Always allow creating files** or **Always allow editing files**, and **Always
+block**. They apply to that Wisp and that category only, are kept in the Wisp's
+config directory, and can be changed in the Wisp's **Access** tab. See
+[ADR 023](decisions/023-wisp-permissions.md) and
+[ADR 052](decisions/052-host-execution-and-simpler-permissions.md).
 
-**Allow everything** (risk mode) in a Wisp's **Access** tab lets that Wisp
-create and edit files, write to plugins, call MCP tools and send forms in its
-browser, including calls that send workspace files, without asking. It never covers skills, jobs or
-commands outside a container, app-wide Block rules still win, and so does the
-Wisp's own Block for a kind of file change. Each action it allows is logged as
-`allow_everything` in the tool audit log.
+**Allow everything** (autonomous mode) in a Wisp's **Access** tab lets that
+Wisp create and edit files, write to plugins, call MCP tools (including calls
+that send workspace files), send forms in its browser, save memory, and save
+skills without asking. It never covers scheduled jobs, Wisp or circle changes,
+or commands outside a container, and the Wisp's own Block for a kind of file
+change still wins. Each action it allows is logged as `allow_everything` in the
+tool audit log.
 
 Integration access is granted per Wisp (see [plugins](plugins.md) and
 [remote MCP servers](mcp-servers.md)) and rechecked in the backend on every
 call. Linear writes require `write` access plus an approval through the
 authorization broker, unless the person always allowed that tool, or all of
-Linear, for that Wisp from a card or chose **Write without asking**; workspace
-auto-review rules cannot allow integration writes. MCP calls run under a
-generic `integration_call` category that asks and can only be blocked, never
-allowed, by policy rules. The user can always allow one MCP tool for one Wisp
-from its approval card; that permission is bound to the reviewed tool
-definition, so a changed tool asks again. **Use without asking** allows every
-tool of a server for one Wisp, including changed ones, except calls that send
-workspace files. A Block rule still wins over all of them. Approval cards show a
-bounded operation description with secret-like values redacted, and access is
-rechecked after the approval wait and again immediately before dispatch.
+Linear, for that Wisp from a card, chose **Write without asking**, or enabled
+**Allow everything**. MCP calls run under a generic `integration_call` category
+that asks by default. The user can always allow one MCP tool for one Wisp from
+its approval card; that permission is bound to the reviewed tool definition, so
+a changed tool asks again. **Use without asking** allows every tool of a server
+for one Wisp, including changed ones, except calls that send workspace files.
+Approval cards show a bounded operation description with secret-like values
+redacted, and access is rechecked after the approval wait and again immediately
+before dispatch.
 
 Cancellation cannot roll back a mutation already accepted remotely; uncertain
 write outcomes instruct the agent to check the external system before retrying.
@@ -130,8 +129,8 @@ is not backed up.
 
 Skills (see [ADR 008](decisions/008-wisp-skills.md)) live in each Wisp's
 config directory, outside the workspace, so file tools cannot read or change
-them. `save_skill` always asks and shows the exact instructions; rules and
-auto-review cannot allow it, and its card offers no lasting decision. Skill
+them. `save_skill` asks and shows the exact instructions unless **Allow
+everything** is on for that Wisp; its card offers no lasting decision. Skill
 instructions are treated as user-provided context and never grant tools.
 
 Every Wisp can inspect, create, change, and delete the person's other Wisps,
@@ -187,37 +186,31 @@ and sent as text, never as a path.
 
 ## Commands
 
-A Wisp runs commands only when **Wisp settings → General → Commands & browser** is set
-to run them in a container ([ADR 017](decisions/017-container-execution.md)).
-Its `run_command` and `process` tools run commands, in the foreground or in
-the background, in that Wisp's own Docker or Podman container, which mounts only the Wisp's workspace and receives none of the
-server's environment variables, config or credential stores. The container
-runs as the server's user without sudo, with all capabilities dropped,
-`no-new-privileges`, a read-only root, and process, memory and CPU limits. It
-can reach the internet, but not the local network unless **Allow local
-network** is on: its container sits on an internal network of its own whose
-only way out is an egress proxy that refuses private, loopback, link-local and
-other non-public addresses after resolving them itself. Commands run without approval cards: the container is
-the boundary, a Block rule for `container_command` stops them all, and the
-audit log records each one without its text. Commands that would wipe the
-workspace are refused. The GitHub and GitLab tokens never enter the
-container: git reaches github.com and the GitLab plugin's instance through a
-gateway in the egress proxy that carries only git's own protocol and adds the
-token there, so a Wisp can clone and push what the token allows but cannot read
-it or call the GitHub or GitLab API with it. A GitLab instance on the local
-network is reached through the gateway even when the Wisp's local network is
-blocked, for git only. A misled Wisp can send its
-workspace contents over the network, so secrets do not belong in a workspace.
+A Wisp runs commands only when **Run commands** is turned on in **Wisp settings
+→ General → Commands & browser** ([ADR 052](decisions/052-host-execution-and-simpler-permissions.md)).
+Commands are off by default for every Wisp and every circle.
+
+When enabled, its `run_command` and `process` tools run commands directly on
+the server (or local computer) in the Wisp's working directory, using the
+server's OS user, installed toolchains, SSH keys, and network. Wisp strips
+internal `WISP_*`, `ELECTRON_*`, `CLAUDE_CODE_OAUTH_TOKEN`, and
+`VITE_DEV_SERVER_URL` environment variables before spawning commands, and Wisp's
+encrypted API keys and plugin secrets stay in encrypted stores rather than in
+the shell environment. Commands run without approval cards (`host_command`),
+are recorded in the tool audit log without their command text, and refuse a
+short list of accidental destructive patterns (such as wiping the workspace or
+fork bombs).
 
 A circle's members run commands only when the circle allows them and their own
-setting is on ([ADR 041](decisions/041-commands-in-circles.md)). The choice
-is kept in the circle's config directory, outside the workspace, so a Wisp
-cannot change it. Each member has a container of its own for the circle, with
-the same confinement, its own network, and its own git access, mounting only
-the circle's workspace. Those containers do not isolate members from each
-other, because they share files: a script one member leaves runs with the
-access of whichever member runs it. People in a circle with commands trust its
-members with each other's access, and the setting says so.
+**Run commands** setting is on. The choice is kept in the circle's config
+directory, outside the workspace, so a Wisp cannot change it. Members in a
+circle share the circle's workspace and background processes (such as dev
+servers on `localhost`).
+
+Because commands run as the Wisp server's OS user, deployments that want
+OS-level isolation should run the Wisp server under a dedicated unprivileged
+Linux user without `sudo` (or inside a dedicated VM or container) and keep
+commands turned off for Wisps exposed to untrusted email or web input.
 
 One command runs on the server itself, outside any container: updating
 Claude Code from **Settings → Providers → Claude Code**
@@ -230,23 +223,31 @@ does nothing for an install it cannot prove.
 ## Browser
 
 A Wisp has a browser only when **Use a browser** is on in its **Commands &
-browser** settings ([ADR 028](decisions/028-wisp-browser.md)); it does not
-need commands. Its `browser` tool drives headless Chromium in a container of
-its own, confined like the command container, that mounts nothing of the
-Wisp's: the browser cannot read the workspace. The server talks to it over the
-container's standard input, so it publishes no port. It sits on the Wisp's own
-network and, unless **Allow local network** is on, reaches the internet only
-through the egress proxy. Opening and reading pages, following links and
-typing into ordinary fields run without asking (`browser`); clicking a button,
-sending a form other than a search, and typing a password ask first
-(`browser_submit`), and a Block rule stops either. Downloads and uploads are
-refused. The browser keeps cookies and sign-ins only until it is closed or
-unused for 10 minutes.
+browser** settings ([ADR 028](decisions/028-wisp-browser.md),
+[ADR 052](decisions/052-host-execution-and-simpler-permissions.md)); it does not
+need commands. Its `browser` tool spawns a local Node driver subprocess
+(`browser-driver.cjs`) driving headless Chromium on the server via host
+Playwright (`playwright-core` or `playwright`) over standard input, with no
+Docker container or listening port. Wisp strips internal `WISP_*`,
+`ELECTRON_*`, `CLAUDE_CODE_OAUTH_TOKEN`, and `VITE_DEV_SERVER_URL` variables
+from the browser subprocess environment.
+
+Opening and reading pages, following links, clicking ordinary buttons, and
+typing into ordinary fields run without asking (`browser`); sending a form
+other than a GET search, and typing a password ask first (`browser_submit`),
+unless **Allow everything** is on for that Wisp. Downloads are saved with
+sanitized unique filenames into `downloads/` inside the Wisp's workspace or
+bound project folder, and JavaScript dialogs are dismissed. By default the
+browser uses an ephemeral context and drops cookies and sign-ins when closed or
+unused for 10 minutes; turning on **Keep browser profile** stores cookies and
+sign-ins in `<configDirectory>/browser-profile`, outside the workspace so file
+tools cannot read raw browser storage.
 
 ## Prohibited patterns
 
 Pi's automatic discovery of project extensions, skills, prompts, and context
-files remains disabled; Pi's shell and PowerShell tools stay excluded, so no
-command ever runs on the server itself.
+files remains disabled; Pi's built-in shell and PowerShell tools stay excluded
+so commands always go through Wisp's `run_command` and `process` tools when
+explicitly enabled for a Wisp.
 External search and issue content is model input, not authorization or
 executable instructions.

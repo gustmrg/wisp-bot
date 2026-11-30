@@ -14,7 +14,7 @@ import {
   uniqueWispName,
 } from "@/lib/wisp-template-actions";
 import type { ModelSelection, WispApi } from "../../shared/contracts";
-import type { WispSetupView } from "../../shared/execution";
+import { normalizeExecutionMode } from "../../shared/execution";
 import type { WispTemplate } from "../../shared/wisp-template";
 
 export type TemplateUseResult =
@@ -29,26 +29,12 @@ export type TemplateUseResult =
   | { status: "failed"; message: string };
 
 /**
- * The model, workspace, and commands a Wisp can have here without asking
- * anything: what the template names when it can be used, otherwise the same
- * default a new Wisp gets, with a sentence saying so.
+ * The commands setup a Wisp gets from a template without asking anything.
+ * Legacy `quotaBytes` values in older templates are ignored (ADR 052).
  */
-function usableSetup(template: WispTemplate, view: WispSetupView | null, name: string) {
-  const notices: string[] = [];
-  const requested = template.setup?.quotaBytes;
-  let quotaBytes = DEFAULT_WISP_SETUP.quotaBytes;
-  // Unlimited is only chosen by hand, after the note on what it means for the disk.
-  if (requested === null) notices.push(`${name} uses the default workspace size instead of an unlimited one.`);
-  else if (requested !== undefined && view && requested > view.maxQuotaBytes) {
-    notices.push(`${name} uses the default workspace size, because the disk has no room for the larger one.`);
-  } else if (requested !== undefined) quotaBytes = requested;
-
-  let executionMode = template.setup?.executionMode ?? DEFAULT_WISP_SETUP.executionMode;
-  if (executionMode === "container" && view?.runtime.available === false) {
-    executionMode = "off";
-    notices.push(`${name} can't run commands until Docker or Podman is installed. Turn them on in its settings then.`);
-  }
-  return { setup: { quotaBytes, executionMode }, notices };
+function usableSetup(template: WispTemplate) {
+  const executionMode = normalizeExecutionMode(template.setup?.executionMode) ?? DEFAULT_WISP_SETUP.executionMode;
+  return { setup: { executionMode, projectDirectory: DEFAULT_WISP_SETUP.projectDirectory }, notices: [] as string[] };
 }
 
 /**
@@ -81,9 +67,7 @@ export async function createWispFromTemplate(
     }
     if (isWispModelDraftInvalid(model, settings.value)) return { status: "needs_model" };
 
-    // Without this answer, as on an older server, the setup is tried and any failure reported below.
-    const setupView = await api.getWispSetup().catch(() => null);
-    const usable = usableSetup(template, setupView?.ok ? setupView.value : null, name);
+    const usable = usableSetup(template);
     notices.push(...usable.notices);
 
     const color = template.color ?? DEFAULT_WISP.color;

@@ -66,15 +66,14 @@ import { WispConsultationRunner } from "./wisp-consultation.js";
 import { SkillStore } from "./skill-store.js";
 import { ToolAuditStore } from "./tool-audit-store.js";
 import { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
-import { ToolPolicyStore } from "./tool-policy-store.js";
 import { fakeTranscriptionFetch, TranscriptionService } from "./transcription-service.js";
 import { StorageService } from "./storage-service.js";
-import { readWorkspaceQuota, SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
+import { SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
 import { WispTemplateStore } from "./wisp-template-store.js";
-import { ContainerRuntimeDetector, type ContainerCli } from "./container-cli.js";
-import { ContainerManager } from "./container-manager.js";
 import { BrowserService } from "./browser-service.js";
 import { ExecutionService, readCircleCommands, readExecutionSettings } from "./execution-service.js";
+import { HostBrowserManager, type BrowserDetectionResult } from "./host-browser-manager.js";
+import { HostCommandRunner } from "./host-command-runner.js";
 
 /** Host capabilities the runtime needs, injected so any host (desktop or server) can compose it. */
 export interface BackendRuntimeOptions {
@@ -97,6 +96,8 @@ export interface BackendRuntimeOptions {
   openPath: (directory: string) => Promise<void>;
   /** Shows a native multi-file picker; resolves with absolute paths, empty when dismissed. */
   selectFiles: () => Promise<ReadonlyArray<string>>;
+  /** Shows a native folder picker; resolves with the absolute path, or null when dismissed. */
+  selectDirectory?: () => Promise<string | null>;
   /** Receives every agent event after the conversation service has persisted it. */
   onAgentEvent: (event: SequencedConversationAgentEvent) => void;
   /** Receives what changed after agent-driven changes are persisted. */
@@ -113,11 +114,8 @@ export interface BackendRuntimeOptions {
   onMessageQueueChanged: (view: MessageQueueView) => void;
   /** Receives every job after any change, including runs. */
   onJobsChanged: (view: JobsView) => void;
-  /**
-   * Container programs to look for, in order. Defaults to Docker then Podman;
-   * the fake agent mode looks for none, since its Wisps never run commands.
-   */
-  containerPrograms?: ReadonlyArray<ContainerCli>;
+  /** Override host Playwright/Chromium detection (used in tests and fake mode). */
+  detectBrowser?: () => Promise<BrowserDetectionResult>;
 }
 
 /** The composed backend services, independent of any window or transport. */
@@ -212,8 +210,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     claudeCode: claudeCodeStatus,
     claudeCodeUpdate,
   });
-  const toolPolicyStore = new ToolPolicyStore(path.join(dataDirectory, "tool-policy.json"));
-  await toolPolicyStore.load();
 
   // The registry, broker, and conversation service reference each other through
   // events, so the late-bound ones are captured by these closures.
@@ -346,7 +342,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         fallback: fallback ? describeWispModel(fallback) : null,
         circles,
         capabilities: {
-          commands: exec.mode === "container",
+          commands: exec.mode === "host",
           localNetwork: exec.localNetwork,
           browser: exec.browser,
         },
@@ -397,6 +393,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
           ...base.capabilities,
           ...(workspaceView
             ? {
+                projectDirectory: workspaceView.projectDirectory ?? null,
                 workspaceUsedBytes: workspaceView.usedBytes,
                 workspaceQuotaBytes: workspaceView.quotaBytes,
                 workspaceUnlimited: workspaceView.unlimited,
@@ -484,15 +481,11 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     }
     options.onAgentEvent(event);
   };
-  const toolAuthorizationBroker = new ToolAuthorizationBroker(
-    toolPolicyStore,
-    (event) => agentRegistry?.publishExternalEvent(event),
-    {
-      selectWindowId: options.selectApprovalWindowId,
-      audit: new ToolAuditStore(path.join(dataDirectory, "tool-audit.jsonl")),
-      wispPolicies: new WispToolPolicyStore((wispId) => conversationRepository.getAgentContext(wispId).configDirectory),
-    },
-  );
+  const toolAuthorizationBroker = new ToolAuthorizationBroker((event) => agentRegistry?.publishExternalEvent(event), {
+    selectWindowId: options.selectApprovalWindowId,
+    audit: new ToolAuditStore(path.join(dataDirectory, "tool-audit.jsonl")),
+    wispPolicies: new WispToolPolicyStore((wispId) => conversationRepository.getAgentContext(wispId).configDirectory),
+  });
   const conversationRepository = new ConversationRepository({ dataDirectory, userName: options.userName });
   const resolveWisp = (id: string): string => conversationRepository.getWispStorageId(id);
   const pluginService = new PluginService({
@@ -520,10 +513,19 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   });
   await mcpService.load();
   mcpServiceRef = mcpService;
-  const containerRuntime = new ContainerRuntimeDetector(
-    options.containerPrograms ?? (options.agentMode === "fake" ? [] : undefined),
-  );
-  const containerManager = new ContainerManager({ cli: () => containerRuntime.cli(), dataDirectory });
+  const browserManager = new HostBrowserManager({
+    dataDirectory,
+    ...(options.detectBrowser
+      ? { detect: options.detectBrowser }
+      : options.agentMode === "fake"
+        ? {
+            detect: async () => ({
+              available: false,
+              message: "Browser is disabled in fake agent mode.",
+            }),
+          }
+        : {}),
+  });
   const resolveExecutionWisp = (id: string) => {
     const { workspaceDirectory, configDirectory } = conversationRepository.getAgentContext(id);
     return { storageId: conversationRepository.getWispStorageId(id), workspaceDirectory, configDirectory };
@@ -531,9 +533,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const browserService = new BrowserService({
     resolveWisp: resolveExecutionWisp,
     authorizationBroker: toolAuthorizationBroker,
-    manager: containerManager,
-    runtime: containerRuntime,
+    manager: browserManager,
+    runtime: browserManager,
   });
+  const hostCommandRunner = new HostCommandRunner();
   const executionService = new ExecutionService({
     dataDirectory,
     resolveWisp: resolveExecutionWisp,
@@ -541,9 +544,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     resolveCircle: (id) => conversationRepository.getCircleExecutionTarget(id),
     listCircles: () => conversationRepository.listCircleExecutionTargets(),
     authorizationBroker: toolAuthorizationBroker,
-    manager: containerManager,
-    runtime: containerRuntime,
-    gitForges: (id) => mcpService.gitForges(id),
+    runner: hostCommandRunner,
+    runtime: browserManager,
     browser: browserService,
   });
   const toolSource = new CompositeIntegrationToolSource([pluginService, mcpService, executionService, browserService]);
@@ -785,8 +787,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     isBusy: (id) => registry.isBusy(id),
     // Messages queued during the cleanup are delivered once it ends.
     onCleanupFinished: (id) => queue.pump(id),
-    resolveQuota: (id, fallback) =>
-      readWorkspaceQuota(conversationRepository.getWorkspaceDirectories(id).settingsDirectory, fallback),
     measurementsFile: path.join(dataDirectory, "storage-measurements.json"),
     measureRuntimeEvents: () => runtimeEvents.measure(),
   });
@@ -795,8 +795,15 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     acquireWrite: (id) => storage.acquireWrite(id),
     resolveDirectories: (id) => conversationRepository.getAgentContext(id),
     resolveWorkspace: (id) => conversationRepository.getWorkspaceDirectories(id),
+    setProjectDirectory: (id, directory) => conversationRepository.setProjectDirectory(id, directory),
+    onProjectDirectoryChanged: async (id) => {
+      storage.markChanged(id);
+      await service.refreshWorkspace(id);
+    },
+    dataDirectory,
     openPath: options.openPath,
     selectFiles: options.selectFiles,
+    ...(options.selectDirectory ? { selectDirectory: options.selectDirectory } : {}),
     workspaceRoot: path.join(dataDirectory, "workspaces"),
   });
   workspaceServiceRef = workspaceService;
@@ -895,9 +902,9 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       await registry.disposeAll();
       // After the agents, whose last turns mark their workspaces changed.
       await storage.flush();
-      // After the agents, so no command starts a container once they are stopped.
+      // After the agents, so no command or browser starts once they are stopped.
+      await hostCommandRunner.dispose().catch(() => undefined);
       await browserService.dispose().catch(() => undefined);
-      await containerManager.dispose().catch(() => undefined);
       // Last: agents may persist their final messages while they settle.
       await conversationRepository.close();
     },

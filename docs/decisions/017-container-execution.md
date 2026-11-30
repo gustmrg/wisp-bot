@@ -1,6 +1,6 @@
 # ADR 017: Running commands in per-Wisp containers
 
-- Status: Accepted
+- Status: Superseded by [ADR 052](052-host-execution-and-simpler-permissions.md)
 - Date: 2026-10-10
 - Decision owners: Wisp backend and security boundary
 - Scope: How a Wisp runs shell commands, and where

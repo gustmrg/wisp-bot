@@ -5,6 +5,7 @@ import {
   parseConversationRequest,
   parseImportSkillRequest,
   parseSearchWorkspaceFilesRequest,
+  parseSetWorkspaceProjectDirectoryRequest,
   parseSetWorkspaceQuotaRequest,
   parseSkillRequest,
 } from "../validators.js";
@@ -22,6 +23,17 @@ export function registerWorkspaceHandlers(
         const { conversationId, quotaBytes } = parseSetWorkspaceQuotaRequest(payload);
         return service.setQuota(conversationId, quotaBytes);
       },
+    ],
+    [
+      WISP_IPC_CHANNELS.setWorkspaceProjectDirectory,
+      (payload) => {
+        const { conversationId, projectDirectory } = parseSetWorkspaceProjectDirectoryRequest(payload);
+        return service.setProjectDirectory(conversationId, projectDirectory);
+      },
+    ],
+    [
+      WISP_IPC_CHANNELS.pickWorkspaceProjectDirectory,
+      (payload) => service.pickProjectDirectory(parseConversationRequest(payload).conversationId),
     ],
     [
       WISP_IPC_CHANNELS.openWorkspaceFolder,

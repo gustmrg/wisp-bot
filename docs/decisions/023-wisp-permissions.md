@@ -1,6 +1,6 @@
 # ADR 023: What a Wisp may do without asking
 
-- Status: Accepted
+- Status: Partially superseded by [ADR 052](052-host-execution-and-simpler-permissions.md)
 - Date: 2026-10-15
 - Decision owners: Wisp backend and security boundary
 - Scope: Lasting approvals, per-Wisp permissions, risk mode, and how long a

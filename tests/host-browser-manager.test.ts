@@ -1,0 +1,345 @@
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  BROWSER_DOWNLOADS_DIRECTORY,
+  BROWSER_RUNTIME_DIRECTORY,
+  detectHostBrowser,
+  HostBrowserManager,
+  type BrowserProcess,
+} from "../backend/host-browser-manager.js";
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+/**
+ * Writes a synthetic `playwright-core` package into `moduleDir` so tests can
+ * spawn the real `browser-driver.cjs` subprocess without installing Chromium.
+ */
+async function createFakePlaywright(
+  moduleDir: string,
+  options: { version?: string; bundledExecutablePath?: string; recordFile?: string } = {},
+): Promise<string> {
+  await mkdir(moduleDir, { recursive: true });
+  const version = options.version ?? "1.65.1";
+  await writeFile(path.join(moduleDir, "package.json"), JSON.stringify({ name: "playwright-core", version }));
+
+  const script = `"use strict";
+const fs = require("node:fs");
+const recordFile = ${JSON.stringify(options.recordFile ?? "")};
+const bundledExe = ${JSON.stringify(options.bundledExecutablePath ?? "")};
+
+function record(event) {
+  if (!recordFile) return;
+  fs.appendFileSync(recordFile, JSON.stringify(event) + "\\n");
+}
+
+function makePage(context) {
+  let currentUrl = "about:blank";
+  let closed = false;
+  const listeners = new Map();
+  const page = {
+    on(event, fn) {
+      const list = listeners.get(event) || [];
+      list.push(fn);
+      listeners.set(event, list);
+    },
+    emit(event, arg) {
+      for (const fn of listeners.get(event) || []) fn(arg);
+    },
+    isClosed: () => closed,
+    url: () => currentUrl,
+    title: async () => "Fake Page",
+    goto: async (url) => {
+      currentUrl = url;
+    },
+    waitForLoadState: async () => undefined,
+    ariaSnapshot: async () => '- button "Download report" [ref=e1]',
+    locator: (selector) => ({
+      count: async () => (selector === "aria-ref=e1" ? 1 : 0),
+      click: async () => {
+        page.emit("download", {
+          suggestedFilename: () => "../report:2026?.pdf",
+          saveAs: async (target) => {
+            fs.writeFileSync(target, "PDF-DATA");
+          },
+        });
+      },
+    }),
+  };
+  context._pages.push(page);
+  return page;
+}
+
+function makeContext(mode, extra) {
+  const listeners = new Map();
+  const context = {
+    _pages: [],
+    on(event, fn) {
+      const list = listeners.get(event) || [];
+      list.push(fn);
+      listeners.set(event, list);
+    },
+    pages: () => context._pages,
+    newPage: async () => {
+      const p = makePage(context);
+      for (const fn of listeners.get("page") || []) fn(p);
+      return p;
+    },
+    setDefaultTimeout: () => undefined,
+    setDefaultNavigationTimeout: () => undefined,
+    close: async () => {
+      record({ event: "context.close", mode });
+    },
+  };
+  if (mode === "persistent") {
+    makePage(context);
+  }
+  record({
+    event: "start",
+    mode,
+    ...extra,
+    envKeys: Object.keys(process.env).filter((k) => k.startsWith("WISP_") || k === "CLAUDE_CODE_OAUTH_TOKEN").sort(),
+  });
+  return context;
+}
+
+module.exports = {
+  chromium: {
+    executablePath: () => bundledExe,
+    launch: async (launchOptions) => ({
+      newContext: async (contextOptions) => makeContext("ephemeral", { launchOptions, contextOptions }),
+      close: async () => {
+        record({ event: "browser.close" });
+      },
+    }),
+    launchPersistentContext: async (profileDir, options) => makeContext("persistent", { profileDir, options }),
+  },
+};
+`;
+  await writeFile(path.join(moduleDir, "index.js"), script);
+  return moduleDir;
+}
+
+async function createFakeExecutable(dir: string, name = "fake-chromium"): Promise<string> {
+  const exePath = path.join(dir, name);
+  await writeFile(exePath, "#!/bin/sh\nexit 0\n");
+  if (process.platform !== "win32") await chmod(exePath, 0o755);
+  return exePath;
+}
+
+function createRpc(proc: BrowserProcess, onLine: (handler: (line: string) => void) => void) {
+  const pending = new Map<number, (reply: { id: number; ok: boolean; result?: unknown; error?: string }) => void>();
+  let nextId = 1;
+  onLine((line) => {
+    const msg = JSON.parse(line) as { id?: number; ok: boolean; result?: unknown; error?: string };
+    if (typeof msg.id === "number") {
+      const resolve = pending.get(msg.id);
+      if (resolve) {
+        pending.delete(msg.id);
+        resolve(msg as { id: number; ok: boolean; result?: unknown; error?: string });
+      }
+    }
+  });
+  return (payload: Record<string, unknown>) =>
+    new Promise<{ ok: boolean; result?: unknown; error?: string }>((resolve) => {
+      const id = nextId++;
+      pending.set(id, resolve);
+      proc.write(`${JSON.stringify({ id, ...payload })}\n`);
+    });
+}
+
+describe("detectHostBrowser", () => {
+  it("detects Playwright in <dataDir>/browser/node_modules with an explicit Chromium binary", async () => {
+    const dataDir = await makeTempDir("wisp-browser-detect-");
+    const moduleDir = path.join(dataDir, BROWSER_RUNTIME_DIRECTORY, "node_modules", "playwright-core");
+    await createFakePlaywright(moduleDir, { version: "1.65.1" });
+    const fakeExe = await createFakeExecutable(dataDir);
+
+    const result = await detectHostBrowser(dataDir, { WISP_BROWSER_EXECUTABLE: fakeExe });
+    expect(result).toEqual({
+      available: true,
+      runtime: {
+        playwrightModule: moduleDir,
+        version: "1.65.1",
+        executablePath: fakeExe,
+      },
+    });
+  });
+
+  it("falls back to Playwright's bundled Chromium when no explicit executable is configured", async () => {
+    const dataDir = await makeTempDir("wisp-browser-bundled-");
+    const fakeBundled = await createFakeExecutable(dataDir, "bundled-chromium");
+    const moduleDir = path.join(dataDir, "custom-pw");
+    await createFakePlaywright(moduleDir, { version: "1.99.0", bundledExecutablePath: fakeBundled });
+
+    const result = await detectHostBrowser(dataDir, { WISP_PLAYWRIGHT_PATH: moduleDir });
+    expect(result.available).toBe(true);
+    if (result.available) {
+      expect(result.runtime.playwrightModule).toBe(moduleDir);
+      expect(result.runtime.version).toBe("1.99.0");
+    }
+  });
+
+  it("reports a helpful message when Playwright is not installed", async () => {
+    const dataDir = await makeTempDir("wisp-browser-missing-");
+    const result = await detectHostBrowser(dataDir, {});
+    expect(result.available).toBe(false);
+    if (!result.available) {
+      expect(result.message).toContain("playwright-core");
+    }
+  });
+});
+
+describe("HostBrowserManager", () => {
+  it("runs browser-driver.cjs directly on the host, strips secrets, saves unique downloads, and closes cleanly", async () => {
+    const root = await makeTempDir("wisp-host-browser-");
+    const dataDir = path.join(root, "data");
+    const workspace = path.join(root, "workspace");
+    await mkdir(workspace, { recursive: true });
+    const recordFile = path.join(root, "events.jsonl");
+    const moduleDir = await createFakePlaywright(path.join(root, "pw"), { recordFile });
+    const fakeExe = await createFakeExecutable(root);
+
+    const manager = new HostBrowserManager({
+      dataDirectory: dataDir,
+      env: {
+        ...process.env,
+        WISP_SECRET_TOKEN: "must-be-stripped",
+        CLAUDE_CODE_OAUTH_TOKEN: "must-be-stripped",
+      },
+      detect: async () => ({
+        available: true,
+        runtime: { playwrightModule: moduleDir, version: "1.65.1", executablePath: fakeExe },
+      }),
+    });
+
+    await expect(manager.status()).resolves.toEqual({ available: true, name: "host", version: "1.65.1" });
+
+    let lineHandler: (line: string) => void = () => undefined;
+    let buffer = "";
+    const proc = await manager.startBrowser(
+      { storageId: "s1", workspaceDirectory: workspace },
+      {
+        onStdout: (chunk) => {
+          buffer += chunk.toString("utf8");
+          for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
+            const line = buffer.slice(0, nl).trim();
+            buffer = buffer.slice(nl + 1);
+            if (line) lineHandler(line);
+          }
+        },
+      },
+    );
+
+    const call = createRpc(proc, (fn) => {
+      lineHandler = fn;
+    });
+
+    const opened = await call({ action: "open", url: "https://example.com" });
+    expect(opened.ok).toBe(true);
+
+    // Trigger two downloads with the same dirty filename to verify sanitization and uniqueness.
+    const first = await call({ action: "click", ref: "e1" });
+    expect(first.ok).toBe(true);
+    const firstResult = first.result as { notes: string[] };
+    expect(firstResult.notes[0]).toContain("Downloaded _report_2026_.pdf to downloads/_report_2026_.pdf.");
+
+    const second = await call({ action: "click", ref: "e1" });
+    expect(second.ok).toBe(true);
+    const secondResult = second.result as { notes: string[] };
+    expect(secondResult.notes[0]).toContain("Downloaded _report_2026_ (2).pdf to downloads/_report_2026_ (2).pdf.");
+
+    const downloadsDir = path.join(workspace, BROWSER_DOWNLOADS_DIRECTORY);
+    expect(await readFile(path.join(downloadsDir, "_report_2026_.pdf"), "utf8")).toBe("PDF-DATA");
+    expect(await readFile(path.join(downloadsDir, "_report_2026_ (2).pdf"), "utf8")).toBe("PDF-DATA");
+
+    await manager.closeBrowser("s1", proc);
+    expect(await proc.done).toEqual({ exitCode: 0, signal: null });
+
+    const events = (await readFile(recordFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(events[0]).toMatchObject({
+      event: "start",
+      mode: "ephemeral",
+      launchOptions: expect.objectContaining({ headless: true, executablePath: fakeExe }),
+      contextOptions: expect.objectContaining({ acceptDownloads: true }),
+    });
+    // Secret host env vars must not leak into the browser driver subprocess.
+    const envKeys = events[0]!.envKeys as string[];
+    expect(envKeys).not.toContain("WISP_SECRET_TOKEN");
+    expect(envKeys).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(envKeys).toContain("WISP_BROWSER_PLAYWRIGHT_MODULE");
+    expect(envKeys).toContain("WISP_BROWSER_DOWNLOAD_DIR");
+    expect(events.at(-1)).toEqual({ event: "browser.close" });
+  });
+
+  it("uses launchPersistentContext when profileDirectory is provided and flushes on close", async () => {
+    const root = await makeTempDir("wisp-host-browser-profile-");
+    const dataDir = path.join(root, "data");
+    const workspace = path.join(root, "workspace");
+    const profileDir = path.join(root, "config", "browser-profile");
+    await mkdir(workspace, { recursive: true });
+    const recordFile = path.join(root, "events.jsonl");
+    const moduleDir = await createFakePlaywright(path.join(root, "pw"), { recordFile });
+
+    const manager = new HostBrowserManager({
+      dataDirectory: dataDir,
+      detect: async () => ({
+        available: true,
+        runtime: { playwrightModule: moduleDir, version: "1.65.1" },
+      }),
+    });
+
+    let lineHandler: (line: string) => void = () => undefined;
+    let buffer = "";
+    const proc = await manager.startBrowser(
+      { storageId: "s2", workspaceDirectory: workspace, profileDirectory: profileDir },
+      {
+        onStdout: (chunk) => {
+          buffer += chunk.toString("utf8");
+          for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
+            const line = buffer.slice(0, nl).trim();
+            buffer = buffer.slice(nl + 1);
+            if (line) lineHandler(line);
+          }
+        },
+      },
+    );
+
+    const call = createRpc(proc, (fn) => {
+      lineHandler = fn;
+    });
+
+    const opened = await call({ action: "open", url: "https://example.com" });
+    expect(opened.ok).toBe(true);
+
+    await manager.closeBrowser("s2", proc);
+    expect(await proc.done).toEqual({ exitCode: 0, signal: null });
+
+    const events = (await readFile(recordFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(events[0]).toMatchObject({
+      event: "start",
+      mode: "persistent",
+      profileDir,
+    });
+    expect(events.at(-1)).toEqual({ event: "context.close", mode: "persistent" });
+  });
+});

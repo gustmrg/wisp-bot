@@ -16,7 +16,7 @@ import type { ConversationRecord, WispRecord } from "./workspace-actions.js";
 // to an older release means restoring the backup made before the upgrade.
 // Beta releases share this database with stable ones, so once a beta ships an
 // upgrade it is never edited: a fix is a new upgrade with a new version.
-const STORE_VERSION = 16;
+const STORE_VERSION = 17;
 const MIN_READER_VERSION = 12;
 /**
  * The oldest layout this build opens: the one v0.25.3 wrote. Older data is opened
@@ -156,6 +156,10 @@ const RECORD_SCHEMA = `
   CREATE TABLE IF NOT EXISTS circle_responders (
     conversation_id TEXT PRIMARY KEY REFERENCES conversations (id) ON DELETE CASCADE,
     responder TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS conversation_project_directories (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations (id) ON DELETE CASCADE,
+    project_directory TEXT NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS participant_sessions (
     conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
@@ -673,6 +677,12 @@ export class ConversationStore {
         circle.responder,
       );
     }
+    this.statement("DELETE FROM conversation_project_directories WHERE conversation_id = ?").run(chat.id);
+    if (record.projectDirectory) {
+      this.statement(
+        "INSERT INTO conversation_project_directories (conversation_id, project_directory) VALUES (?, ?)",
+      ).run(chat.id, record.projectDirectory);
+    }
     this.statement("DELETE FROM participant_sessions WHERE conversation_id = ?").run(chat.id);
     const session = this.statement(
       "INSERT INTO participant_sessions (conversation_id, wisp_id, session_id, pi_session_id, pi_session_file) VALUES (?, ?, ?, ?, ?)",
@@ -885,6 +895,12 @@ export class ConversationStore {
     for (const row of this.db.prepare("SELECT conversation_id, responder FROM circle_responders").iterate()) {
       const record = conversations[String(row.conversation_id)];
       if (record) (record.chat as { responder?: unknown }).responder = row.responder;
+    }
+    for (const row of this.db
+      .prepare("SELECT conversation_id, project_directory FROM conversation_project_directories")
+      .iterate()) {
+      const record = conversations[String(row.conversation_id)];
+      if (record) record.projectDirectory = row.project_directory;
     }
     for (const row of this.db.prepare("SELECT * FROM participant_sessions ORDER BY rowid").iterate()) {
       const record = conversations[String(row.conversation_id)];

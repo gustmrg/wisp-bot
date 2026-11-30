@@ -89,6 +89,8 @@ export const RUNTIME_OPERATIONS = [
   "saveWispToolPolicy",
   "getWorkspace",
   "setWorkspaceQuota",
+  "setWorkspaceProjectDirectory",
+  "pickWorkspaceProjectDirectory",
   "getWispExecution",
   "saveWispExecution",
   "getWispSetup",

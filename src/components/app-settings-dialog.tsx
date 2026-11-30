@@ -26,7 +26,6 @@ import {
   RefreshCwIcon,
   ServerIcon,
   SettingsIcon,
-  ShieldCheckIcon,
   SmartphoneIcon,
   UserIcon,
   type LucideIcon,
@@ -38,7 +37,6 @@ import { StorageSettingsSection } from "@/components/storage-settings-section";
 import { TemplateSettingsSection } from "@/components/template-settings-section";
 import { UsageSettingsSection } from "@/components/usage-settings-section";
 import { JobsSettingsSection } from "@/components/jobs-settings-section";
-import { PermissionSettingsSection } from "@/components/permission-settings-section";
 import { ModelSettingsSection } from "@/components/model-settings-section";
 import { ProviderSettingsSection } from "@/components/provider-settings-section";
 import { PluginSettingsSection } from "@/components/plugin-settings-section";
@@ -101,7 +99,6 @@ type SettingsSection =
   | "voice"
   | "plugins"
   | "mcp"
-  | "permissions"
   | "templates"
   | "jobs"
   | "storage"
@@ -214,13 +211,6 @@ const NAV_ITEMS: ReadonlyArray<
     icon: ServerIcon,
   },
   {
-    section: "permissions",
-    panelId: "permission-settings-panel",
-    label: "Permissions",
-    description: "What Wisps can do without asking",
-    icon: ShieldCheckIcon,
-  },
-  {
     section: "templates",
     panelId: "template-settings-panel",
     label: "Templates",
@@ -255,19 +245,7 @@ const NAV_GROUPS: ReadonlyArray<{ label: string; sections: ReadonlyArray<Setting
   { label: "App", sections: ["general", "notifications", "shortcuts", "connections", "remote-access", "about"] },
   {
     label: "Environment",
-    sections: [
-      "profile",
-      "model",
-      "providers",
-      "voice",
-      "plugins",
-      "mcp",
-      "permissions",
-      "templates",
-      "jobs",
-      "storage",
-      "usage",
-    ],
+    sections: ["profile", "model", "providers", "voice", "plugins", "mcp", "templates", "jobs", "storage", "usage"],
   },
 ];
 
@@ -467,7 +445,6 @@ function AppSettingsDialog({
     voice: "Voice input",
     plugins: "Plugins",
     mcp: "MCP servers",
-    permissions: "Permissions",
     templates: "Templates",
     jobs: "Jobs",
     storage: "Storage",
@@ -749,18 +726,6 @@ function AppSettingsDialog({
                 "mcp-settings-title",
                 "MCP servers",
                 <McpSettingsSection wisps={envData.wisps} />,
-              )
-            : null}
-          {section === "permissions" && open && !showOverview
-            ? renderEnvironmentPanel(
-                "permission-settings-panel",
-                "permission-settings-title",
-                "Permissions",
-                isActiveEnvironment ? (
-                  <PermissionSettingsSection preferences={preferences} onPreferencesChange={onPreferencesChange} />
-                ) : (
-                  <PermissionSettingsSection />
-                ),
               )
             : null}
           {section === "model" && open && !showOverview

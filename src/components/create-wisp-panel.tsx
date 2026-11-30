@@ -119,8 +119,8 @@ function CreateWispPanel({
   const [importError, setImportError] = useState("");
   const [imported, setImported] = useState(false);
   const [setupDraft, setSetupDraft] = useState<WispSetupDraft>(() => ({
-    quotaBytes: template?.setup?.quotaBytes ?? DEFAULT_WISP_SETUP.quotaBytes,
     executionMode: template?.setup?.executionMode ?? DEFAULT_WISP_SETUP.executionMode,
+    projectDirectory: DEFAULT_WISP_SETUP.projectDirectory,
   }));
   const [setupView, setSetupView] = useState<WispSetupView | null>(null);
   const [setupLoadError, setSetupLoadError] = useState("");

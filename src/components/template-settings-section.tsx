@@ -32,7 +32,6 @@ import { WISP_NAME_MAX_LENGTH } from "../../shared/conversations";
 import { pluginCatalogEntry } from "../../shared/plugins";
 import { parseSkillFile } from "../../shared/skills";
 import { serializeWispTemplate, type WispTemplate, type WispTemplateEntry } from "../../shared/wisp-template";
-import { formatBytes } from "../../shared/workspace";
 
 type TemplateFilter = "all" | "builtin" | "saved";
 
@@ -677,13 +676,8 @@ function TemplatePreview({
               : "Your default model"}
           </p>
           <p className="m-0">
-            <span className="text-dim">Workspace: </span>
-            {template.setup?.quotaBytes === null
-              ? "Unlimited"
-              : template.setup?.quotaBytes
-                ? formatBytes(template.setup.quotaBytes)
-                : "The default size"}
-            {template.setup?.executionMode === "container" ? " · runs commands in a container" : ""}
+            <span className="text-dim">Commands: </span>
+            {template.setup?.executionMode === "host" ? "Enabled (runs on the server)" : "Off"}
           </p>
         </SettingsCard>
       </SettingsGroup>

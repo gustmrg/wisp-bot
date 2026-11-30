@@ -398,7 +398,6 @@ describe("AppSettingsDialog navigation", () => {
       "Voice input",
       "Plugins",
       "MCP servers",
-      "Permissions",
       "Templates",
       "Jobs",
       "Storage",
@@ -440,8 +439,9 @@ describe("AppSettingsDialog environment selector", () => {
             },
           };
         }
-        if (operation === "getToolPolicy") return { ok: true, value: { autoReview: false, rules: [] } };
-        if (operation === "saveToolPolicy") return { ok: true, value: payload };
+        if (operation === "getMcpSettings") {
+          return { ok: true, value: { secureStorageAvailable: true, servers: [] } };
+        }
         return { ok: true, value: {} };
       },
     );
@@ -501,16 +501,13 @@ describe("AppSettingsDialog environment selector", () => {
       payload: { preferredName: "Prod Grace" },
     });
 
-    // Navigating to Permissions keeps Prod server selected and edits its tool policy without touching local preferences.
-    await user.click(screen.getByRole("button", { name: "Permissions" }));
+    // Navigating to MCP servers keeps Prod server selected and loads its servers without touching local preferences.
+    await user.click(screen.getByRole("button", { name: "MCP servers" }));
     expect(screen.getByRole("combobox", { name: "Environment" })).toHaveTextContent("Prod server");
-    const autoReviewSwitch = await screen.findByRole("switch", { name: "Auto-review file changes" });
-    expect(autoReviewSwitch).not.toBeChecked();
-    await user.click(autoReviewSwitch);
+    expect(await screen.findByRole("heading", { name: "MCP servers" })).toBeVisible();
     expect(invokeConnectionOperation).toHaveBeenCalledWith({
       connectionId: "prod",
-      operation: "saveToolPolicy",
-      payload: { autoReview: true, rules: [] },
+      operation: "getMcpSettings",
     });
     expect(onPreferencesChange).not.toHaveBeenCalled();
 
@@ -665,7 +662,6 @@ describe("AppSettingsDialog on mobile", () => {
       "Voice input",
       "Plugins",
       "MCP servers",
-      "Permissions",
       "Templates",
       "Jobs",
       "Storage",

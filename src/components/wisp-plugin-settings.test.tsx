@@ -285,7 +285,7 @@ describe("WispPluginSettings", () => {
     );
   });
 
-  it("saves risk mode and a Wisp's own file rules", async () => {
+  it("saves autonomous mode and a Wisp's own file rules", async () => {
     const api = setup();
     const user = userEvent.setup();
     render(<WispPluginSettings conversationId="researcher" />);
@@ -293,7 +293,7 @@ describe("WispPluginSettings", () => {
     await openSelect(user, screen.getByRole("combobox", { name: "Edit files access" }));
     await user.click(screen.getByRole("option", { name: "Allow" }));
     await user.click(screen.getByRole("switch", { name: "Allow everything" }));
-    expect(screen.getByText(/Risk mode: this Wisp creates and edits files/)).toBeVisible();
+    expect(screen.getByText(/Autonomous mode: this Wisp writes to connected apps/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save access" }));
     expect(api.saveWispToolPolicy).toHaveBeenCalledWith({
       conversationId: "researcher",

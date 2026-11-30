@@ -61,24 +61,24 @@ export function CircleExecutionSettings({
   const able = members.filter(({ id }) => view.memberIdsWithCommands.includes(id)).map(({ name }) => name);
   return (
     <FieldGroup className="gap-3">
-      {view.runtime.available ? null : <FieldError>{view.runtime.message}</FieldError>}
       <Field orientation="horizontal">
         <FieldContent>
           <FieldTitle>Run commands</FieldTitle>
           <FieldDescription>
-            Lets members run commands such as git, builds and tests in this workspace, each in a container of its own.
+            Lets members run shell commands such as git, builds, and tests directly on the server in this circle's
+            shared workspace.
           </FieldDescription>
         </FieldContent>
         <ToggleSwitch
           label="Run commands in this circle"
           checked={view.commands}
-          disabled={saving || (!view.runtime.available && !view.commands)}
+          disabled={saving}
           onChange={() => void toggle(view)}
         />
       </Field>
       <FieldDescription>
-        Turn this on only for Wisps you trust together. They share these files, so a script one of them leaves here runs
-        with the git and network access of whichever member runs it.
+        Turn this on only for Wisps you trust together. Members share the same files and background processes (such as
+        dev servers on localhost) on the server.
       </FieldDescription>
       {view.commands ? (
         <FieldDescription>

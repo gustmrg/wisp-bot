@@ -49,6 +49,8 @@ export interface HostActions {
   openPath: (directory: string) => Promise<void>;
   /** Shows a native multi-file picker; resolves with absolute paths, empty when dismissed. */
   selectFiles: () => Promise<ReadonlyArray<string>>;
+  /** Shows a native folder picker; resolves with the absolute path, or null when dismissed. */
+  selectDirectory?: () => Promise<string | null>;
 }
 
 /** Electron-specific capabilities, injected so the desktop backend can be composed and tested without Electron. */
@@ -300,6 +302,11 @@ async function runHostAction(
       return { ok: true };
     case "selectFiles":
       return { ok: true, value: await actions.selectFiles() };
+    case "selectDirectory": {
+      if (!actions.selectDirectory) return { ok: false, message: "Folder picking is not available on this device." };
+      const chosen = await actions.selectDirectory();
+      return { ok: true, value: chosen ? [chosen] : [] };
+    }
     case "oauthListen":
       return { ok: true, value: await relay.listen() };
     case "oauthRedirect":

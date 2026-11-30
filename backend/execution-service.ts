@@ -1,18 +1,14 @@
 import type { BashOperations, ToolDefinition } from "@earendil-works/pi-coding-agent" with {
   "resolution-mode": "import",
 };
-import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
 import {
-  CONTAINER_WORKSPACE,
-  EXECUTION_MODES,
   isContainerImage,
-  isGitToken,
-  isGitUpstream,
   MAX_COMMAND_DESCRIPTION_LENGTH,
+  normalizeExecutionMode,
   type CircleExecutionView,
   type CommandResultDetails,
   type ContainerRuntimeStatus,
@@ -21,7 +17,6 @@ import {
   type SaveWispExecutionRequest,
   type WispExecutionView,
 } from "../shared/execution.js";
-import { formatBytes } from "../shared/workspace.js";
 import { writeFileAtomically } from "./atomic-file.js";
 import { WispBackendError } from "./backend-error.js";
 import {
@@ -32,17 +27,7 @@ import {
   withoutTemporaryOutputFile,
   type MovedOutput,
 } from "./command-output.js";
-import type { ContainerCli } from "./container-cli.js";
-import {
-  circleContainerKey,
-  containerHome,
-  MAX_BACKGROUND_PROCESSES,
-  SANDBOX_IMAGE,
-  type ContainerManager,
-  type ContainerSpec,
-  type ProcessAction,
-} from "./container-manager.js";
-import type { GitForges } from "./egress-proxy.js";
+import { MAX_BACKGROUND_PROCESSES, type HostCommandRunner } from "./host-command-runner.js";
 import {
   snapshotRevision,
   type AgentScope,
@@ -51,7 +36,7 @@ import {
 } from "./integration-tool-source.js";
 import type { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
 import { defineWispTool } from "./tool-schema.js";
-import { assertDiskReserve, freeDiskBytes, measureTree, readWorkspaceQuota } from "./workspace-service.js";
+import { assertDiskReserve, freeDiskBytes } from "./workspace-service.js";
 
 export const RUN_COMMAND_TOOL = "run_command";
 export const PROCESS_TOOL = "process";
@@ -60,53 +45,57 @@ export const EXECUTION_SETTINGS_FILE = "execution-settings.json";
 /** File inside a circle's config directory, out of its members' reach, that says whether they may run commands. */
 export const CIRCLE_EXECUTION_FILE = "circle-execution.json";
 
-function runCommandDescription(localNetwork: boolean, shared: boolean): string {
+const OUTPUT_HOME = ".home";
+
+function runCommandDescription(shared: boolean): string {
   return [
     ...RUN_COMMAND_DESCRIPTION,
     ...(shared
       ? [
-          "This workspace is the circle's: other members who run commands see the same files, each from a container of its own, so they cannot reach this container's processes.",
+          "This workspace is the circle's: other members who run commands share the same files, git repositories, and background processes (such as dev servers on localhost).",
         ]
       : []),
-    localNetwork
-      ? "The internet and the local network are reachable."
-      : "The internet is reachable through an HTTP proxy that tools find in HTTP_PROXY and HTTPS_PROXY (curl, git over HTTPS, npm, pip). Local and private network addresses are blocked, and connections that do not use the proxy, such as git over SSH, cannot leave the container.",
   ].join(" ");
 }
 
 const RUN_COMMAND_DESCRIPTION: ReadonlyArray<string> = [
-  "Run a bash command in this Wisp's own Linux container (Debian) and return its output.",
-  `The working directory is ${CONTAINER_WORKSPACE}, which holds the same files as the workspace file tools; paths in commands use ${CONTAINER_WORKSPACE}, and the file tools take paths relative to the workspace root, such as repo/src/index.ts.`,
-  "Use it for git, builds, tests, package installs and other command-line work. git, curl, python3, node, npm, build-essential, ripgrep and jq are installed when the default image is used.",
-  "Commands run as a regular user without sudo, so system packages cannot be installed; install tools into the home folder (pip --user, npm -g, downloads into ~/.local/bin). The home folder is inside the workspace and is kept; anything outside the workspace can disappear when the container is recreated.",
-  "git over HTTPS to github.com, and to the GitLab plugin's instance when this Wisp has access to it, goes through a gateway on the server, which adds the plugin's token; the token is not in the container, and the gateway carries only git, so use the GitHub and GitLab tools for issues, pull and merge requests and other API calls.",
-  "Each call starts a fresh shell in the working directory; use cd within the command. Processes left running in the background are stopped when the command ends; start servers, watchers and other long-running commands with the process tool instead. Output is truncated to the last lines; the result then names a file in the home folder with the full output (up to 1 MiB), which read and grep can open. Optionally give a timeout in seconds.",
+  "Run a shell command directly on the server in this Wisp's working directory and return its output.",
+  "Use it for git, builds, tests, package installs, and other command-line work using the host's native tools, SSH keys, and network.",
+  "Each call starts a fresh shell in the working directory; use cd within the command. Processes left running in the background are stopped when the command ends; start servers, watchers, and other long-running commands with the process tool instead.",
+  "Output is truncated to the last lines; the result then names a file in .home/command-output/ inside the workspace with the full output (up to 1 MiB), which read and grep can open. Optionally give a timeout in seconds.",
 ];
 
 /**
- * Commands refused before they reach the container. They would only damage
- * the Wisp's own container and workspace, but nothing good comes from them.
- * This guards against mistakes, not against a determined command: the
- * container is the boundary.
+ * Commands refused before they run. This guards against accidental workspace
+ * wipes and fork bombs, not against a determined command (ADR 052).
  */
 const REFUSED_COMMANDS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   {
     pattern:
       /\brm\s+(?:-{1,2}[\w-]+\s+)*(?:\/|\/\*|~\/?|\$HOME\/?|\/workspace\/?|\/workspace\/\*|\.\/?|\*)(?=\s|$|[;&|)])/,
-    reason: "deletes the whole workspace or container",
+    reason: "deletes the whole workspace or system root",
   },
   { pattern: /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/, reason: "is a fork bomb" },
 ];
 
 export interface ExecutionSettings {
   mode: ExecutionMode;
+  /** Kept only for backward compatibility with older settings files; unused for host execution. */
   image: string | null;
-  /** Applies to the browser too. */
+  /** Kept only for backward compatibility with older settings files; host browser uses the host network directly. */
   localNetwork: boolean;
   browser: boolean;
+  /** Keeps cookies and sign-ins in `<configDirectory>/browser-profile` across browser sessions (ADR 052). */
+  browserPersistentProfile: boolean;
 }
 
-const DEFAULT_SETTINGS: ExecutionSettings = { mode: "off", image: null, localNetwork: false, browser: false };
+const DEFAULT_SETTINGS: ExecutionSettings = {
+  mode: "off",
+  image: null,
+  localNetwork: false,
+  browser: false,
+  browserPersistentProfile: false,
+};
 
 export interface ExecutionWisp {
   storageId: string;
@@ -114,7 +103,7 @@ export interface ExecutionWisp {
   configDirectory: string;
 }
 
-/** A circle as commands need it: its workspace, the folder keeping its settings, and who is in it (ADR 041). */
+/** A circle as commands need it: its workspace, the folder keeping its settings, and who is in it. */
 export interface CircleExecutionTarget {
   conversationId: string;
   storageId: string;
@@ -123,16 +112,22 @@ export interface CircleExecutionTarget {
   members: ReadonlyArray<{ wispId: string; storageId: string }>;
 }
 
-/** Whose commands run, and where: the Wisp's settings and git access, in this workspace. */
+/** Whose commands run, and where: the Wisp's settings, scope key, and workspace. */
 interface ExecutionTarget {
   wispId: string;
-  containerKey: string;
+  /** Identifies background processes: a Wisp's storageId, or `circle:<circleStorageId>` shared by circle members. */
+  scopeKey: string;
   workspaceDirectory: string;
   /** Keeps the workspace's size. */
   settingsDirectory: string;
-  /** Set in a circle: the settings that say whether its members may run commands, and this member. */
-  circle?: { settingsDirectory: string; memberStorageId: string };
+  /** Set in a circle: the settings that say whether its members may run commands. */
+  circle?: { settingsDirectory: string };
 }
+
+export type HostRunner = Pick<
+  HostCommandRunner,
+  "exec" | "start" | "list" | "log" | "wait" | "kill" | "stopScope" | "reconcile"
+>;
 
 export interface ExecutionServiceOptions {
   dataDirectory: string;
@@ -143,76 +138,87 @@ export interface ExecutionServiceOptions {
   resolveCircle?: (conversationId: string) => CircleExecutionTarget;
   listCircles?: () => ReadonlyArray<CircleExecutionTarget>;
   authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">;
-  manager: ContainerManager;
-  runtime: { status(): Promise<ContainerRuntimeStatus>; cli(): Promise<ContainerCli | null> };
-  /** The forges git can use through the gateway, with the tokens of the plugins the Wisp has access to. */
-  gitForges?: (wispId: string) => Promise<GitForges>;
-  /** Closes a Wisp's browser, when it is turned off. */
+  /** Runs commands and manages background processes directly on the host (ADR 052). */
+  runner: HostRunner;
+  /** Host browser runtime status (Playwright/Chromium; ADR 052). */
+  runtime?: { status(): Promise<ContainerRuntimeStatus> };
+  /** Closes a Wisp's browser when browser settings change. */
   browser?: { close(storageId: string): Promise<void> };
   /** Free space on the disk holding a folder; defaults to asking the operating system. */
   freeDiskBytes?: (directory: string) => Promise<number>;
 }
 
+const NO_BROWSER_RUNTIME: ContainerRuntimeStatus = {
+  available: false,
+  message: "Install playwright-core and Chromium on the server to use the browser.",
+};
+
+/** Names the shared background-process scope for a circle's members. */
+export function circleScopeKey(circleStorageId: string): string {
+  return `circle:${circleStorageId}`;
+}
+
 /**
- * Decides where each Wisp's commands run and supplies the `run_command` tool
- * to Wisps whose commands run in a container. Pi's own shell tools stay
- * excluded: commands never run on the server itself.
+ * Decides whether each Wisp or circle may run commands and supplies
+ * `run_command` and `process` running directly on the host (ADR 052).
  */
 export class ExecutionService implements IntegrationToolSource {
   constructor(private readonly options: ExecutionServiceOptions) {}
 
   async getView(conversationId: string): Promise<WispExecutionView> {
     const wisp = this.options.resolveWisp(conversationId);
-    const [settings, runtime, container, git] = await Promise.all([
-      readExecutionSettings(wisp.configDirectory),
-      this.options.runtime.status(),
-      this.options.manager.state(wisp.storageId),
-      this.gitForges(conversationId),
-    ]);
+    const [settings, runtime] = await Promise.all([readExecutionSettings(wisp.configDirectory), this.runtimeStatus()]);
     return {
-      ...settings,
-      defaultImage: SANDBOX_IMAGE,
-      gitHubPlugin: Boolean(git.github),
-      gitLabInstance: git.gitlab?.upstream ?? null,
+      mode: settings.mode,
+      image: null,
+      localNetwork: settings.localNetwork,
+      browser: settings.browser,
+      browserPersistentProfile: settings.browserPersistentProfile,
+      defaultImage: "",
+      gitHubPlugin: false,
+      gitLabInstance: null,
       runtime,
-      container,
+      container: "absent",
     };
   }
 
-  /** Whether the server can run commands at all, before any Wisp is involved. */
+  /** Host browser runtime availability (Playwright/Chromium; ADR 052). */
   runtimeStatus(): Promise<ContainerRuntimeStatus> {
-    return this.options.runtime.status();
+    return this.options.runtime ? this.options.runtime.status() : Promise.resolve(NO_BROWSER_RUNTIME);
   }
 
   async save(request: SaveWispExecutionRequest): Promise<WispExecutionView> {
-    if (!EXECUTION_MODES.includes(request.mode)) throw invalid();
+    const normalizedMode = normalizeExecutionMode(request.mode);
+    if (!normalizedMode) throw invalid();
     if (request.image !== null && !isContainerImage(request.image)) {
       throw new WispBackendError("invalid_request", "Enter an image name such as node:22 or ghcr.io/owner/image:tag.");
     }
     const wisp = this.options.resolveWisp(request.conversationId);
     const previous = await readExecutionSettings(wisp.configDirectory);
     const next: ExecutionSettings = {
-      mode: request.mode,
-      image: request.image,
+      mode: normalizedMode,
+      image: null,
       localNetwork: request.localNetwork,
       browser: request.browser ?? previous.browser,
+      browserPersistentProfile: request.browserPersistentProfile ?? previous.browserPersistentProfile,
     };
-    const containerChanged =
-      previous.mode !== next.mode || previous.image !== next.image || previous.localNetwork !== next.localNetwork;
-    if (containerChanged || previous.browser !== next.browser) {
+    const changed =
+      previous.mode !== next.mode ||
+      previous.localNetwork !== next.localNetwork ||
+      previous.browser !== next.browser ||
+      previous.browserPersistentProfile !== next.browserPersistentProfile;
+    if (changed) {
       await writeFileAtomically(
         path.join(wisp.configDirectory, EXECUTION_SETTINGS_FILE),
         `${JSON.stringify(next, null, 2)}\n`,
       );
     }
-    // Containers from the old settings must not keep running, the browser's included: each is created again when next used.
-    if (containerChanged) {
-      await this.options.manager.remove(wisp.storageId);
-      for (const circle of this.options.listCircles?.() ?? []) {
-        if (!circle.members.some(({ storageId }) => storageId === wisp.storageId)) continue;
-        await this.options.manager.remove(circleContainerKey(circle.storageId, wisp.storageId));
-      }
-    } else if (previous.browser && !next.browser) await this.options.browser?.close(wisp.storageId);
+    if (previous.mode === "host" && next.mode === "off") {
+      await this.options.runner.stopScope(wisp.storageId);
+    }
+    if ((previous.browser && !next.browser) || previous.browserPersistentProfile !== next.browserPersistentProfile) {
+      await this.options.browser?.close(wisp.storageId);
+    }
     return this.getView(request.conversationId);
   }
 
@@ -220,20 +226,20 @@ export class ExecutionService implements IntegrationToolSource {
     const circle = this.requireCircle(conversationId);
     const [commands, runtime, memberIdsWithCommands] = await Promise.all([
       readCircleCommands(circle.settingsDirectory),
-      this.options.runtime.status(),
+      this.runtimeStatus(),
       this.membersWithCommands(circle),
     ]);
     return { commands, memberIdsWithCommands, runtime };
   }
 
-  /** Lets a circle's members run commands, or takes that back, with the containers they have there. */
+  /** Lets a circle's members run commands, or turns commands off and stops its background processes. */
   async saveCircle(request: SaveCircleExecutionRequest): Promise<CircleExecutionView> {
     const circle = this.requireCircle(request.conversationId);
     await writeFileAtomically(
       path.join(circle.settingsDirectory, CIRCLE_EXECUTION_FILE),
       `${JSON.stringify({ commands: request.commands }, null, 2)}\n`,
     );
-    if (!request.commands) await this.reconcile();
+    if (!request.commands) await this.options.runner.stopScope(circleScopeKey(circle.storageId));
     return this.getCircleView(request.conversationId);
   }
 
@@ -247,7 +253,7 @@ export class ExecutionService implements IntegrationToolSource {
       circle.members.map(async ({ wispId }) => {
         try {
           const { configDirectory } = this.options.resolveWisp(wispId);
-          return (await readExecutionSettings(configDirectory)).mode === "container" ? [wispId] : [];
+          return (await readExecutionSettings(configDirectory)).mode === "host" ? [wispId] : [];
         } catch {
           return [];
         }
@@ -258,15 +264,13 @@ export class ExecutionService implements IntegrationToolSource {
 
   /**
    * Where a Wisp's commands run in a conversation: its own workspace, or a
-   * circle's when the circle allows them; null when they do not run there. A
-   * Wisp's own container serves only its own conversation, so a circle's
-   * member has another, which never sees the Wisp's own workspace (ADR 041).
+   * circle's shared workspace when the circle allows commands; null otherwise.
    */
   private async targetOf({ conversationId, wispId }: AgentScope, wisp: ExecutionWisp): Promise<ExecutionTarget | null> {
     if (conversationId === wispId) {
       return {
         wispId,
-        containerKey: wisp.storageId,
+        scopeKey: wisp.storageId,
         workspaceDirectory: wisp.workspaceDirectory,
         settingsDirectory: wisp.configDirectory,
       };
@@ -281,10 +285,10 @@ export class ExecutionService implements IntegrationToolSource {
     if (!(await readCircleCommands(circle.settingsDirectory))) return null;
     return {
       wispId,
-      containerKey: circleContainerKey(circle.storageId, wisp.storageId),
+      scopeKey: circleScopeKey(circle.storageId),
       workspaceDirectory: circle.workspaceDirectory,
       settingsDirectory: circle.settingsDirectory,
-      circle: { settingsDirectory: circle.settingsDirectory, memberStorageId: wisp.storageId },
+      circle: { settingsDirectory: circle.settingsDirectory },
     };
   }
 
@@ -300,67 +304,37 @@ export class ExecutionService implements IntegrationToolSource {
     if (!target) return emptySnapshot();
     // Unreadable settings leave commands off rather than preventing the Wisp from starting.
     const settings = await readExecutionSettings(wisp.configDirectory).catch(() => DEFAULT_SETTINGS);
-    if (settings.mode !== "container") return emptySnapshot();
-    const runtime = await this.options.runtime.status();
-    if (!runtime.available) return emptySnapshot();
+    if (settings.mode !== "host") return emptySnapshot();
     return {
       definitions: [
-        await this.createRunCommandTool(conversationId, target, settings),
-        this.createProcessTool(conversationId, target, settings),
+        await this.createRunCommandTool(conversationId, target),
+        this.createProcessTool(conversationId, target),
       ],
       metadata: [],
       activeNames: [RUN_COMMAND_TOOL, PROCESS_TOOL],
-      revision: snapshotRevision([
-        RUN_COMMAND_TOOL,
-        settings.image ?? SANDBOX_IMAGE,
-        runtime.name,
-        settings.localNetwork ? "local-network" : "internet-only",
-      ]),
+      revision: snapshotRevision([RUN_COMMAND_TOOL, "host"]),
     };
   }
 
-  /** Removes containers whose Wisp was deleted, or whose member left a circle or may no longer run commands there. */
+  /** Stops background processes for deleted Wisps and circles. */
   async reconcile(): Promise<void> {
-    const keys = new Set(this.options.listWispStorageIds());
+    const wispIds = this.options.listWispStorageIds();
+    const activeScopes = new Set<string>(wispIds);
     for (const circle of this.options.listCircles?.() ?? []) {
-      if (!(await readCircleCommands(circle.settingsDirectory))) continue;
-      for (const { storageId } of circle.members) keys.add(circleContainerKey(circle.storageId, storageId));
+      if (await readCircleCommands(circle.settingsDirectory)) activeScopes.add(circleScopeKey(circle.storageId));
     }
-    await this.options.manager.reconcile(keys);
+    await this.options.runner.reconcile(activeScopes);
   }
 
-  /** The plugins' tokens, which the git gateway adds for this Wisp; a forge without a usable token is left out. */
-  private async gitForges(wispId: string): Promise<GitForges> {
-    const forges = await this.options.gitForges?.(wispId).catch(() => undefined);
-    const { github, gitlab } = forges ?? {};
-    return {
-      ...(github && isGitToken(github.token) ? { github: { token: github.token } } : {}),
-      ...(gitlab && isGitToken(gitlab.token) && isGitUpstream(gitlab.upstream)
-        ? { gitlab: { upstream: gitlab.upstream, token: gitlab.token } }
-        : {}),
-    };
-  }
-
-  private async createRunCommandTool(
-    conversationId: string,
-    target: ExecutionTarget,
-    settings: ExecutionSettings,
-  ): Promise<ToolDefinition> {
+  private async createRunCommandTool(conversationId: string, target: ExecutionTarget): Promise<ToolDefinition> {
     const { createBashToolDefinition } = await import("@earendil-works/pi-coding-agent");
     const operations: BashOperations = {
-      // The environment Pi offers is the server's own; none of it is passed to the container.
       exec: async (command, cwd, { onData, signal, timeout }) =>
-        this.options.manager.exec(
-          containerSpec(target, settings),
-          command,
-          containerPath(target.workspaceDirectory, cwd),
-          {
-            onData,
-            ...(signal ? { signal } : {}),
-            ...(timeout === undefined ? {} : { timeout }),
-            git: await this.gitForges(target.wispId),
-          },
-        ),
+        this.options.runner.exec(command, cwd, {
+          onData,
+          ...(signal ? { signal } : {}),
+          ...(timeout === undefined ? {} : { timeout }),
+        }),
     };
     const base = createBashToolDefinition(target.workspaceDirectory, { operations, exposeSessionEnvironment: false });
     const execute: typeof base.execute = async (toolCallId, params, signal, onUpdate, ctx) => {
@@ -371,16 +345,14 @@ export class ExecutionService implements IntegrationToolSource {
         target.wispId,
         toolCallId,
         RUN_COMMAND_TOOL,
-        "Run a command in the Wisp's container",
+        "Run a command on the server",
         signal,
       );
       await assertRoomToRun(target, this.options.freeDiskBytes);
       const startedAt = performance.now();
       let temporaryFile: string | undefined;
       const moveOutput = async (): Promise<MovedOutput | undefined> =>
-        temporaryFile === undefined
-          ? undefined
-          : keepFullOutput(temporaryFile, target.workspaceDirectory, containerHome(containerSpec(target, settings)));
+        temporaryFile === undefined ? undefined : keepFullOutput(temporaryFile, target.workspaceDirectory, OUTPUT_HOME);
       // A command that is stopped or times out names the file holding its full output only in its progress updates.
       const watch: NonNullable<typeof onUpdate> = (update) => {
         temporaryFile = temporaryOutputFile(update.details) ?? temporaryFile;
@@ -416,9 +388,9 @@ export class ExecutionService implements IntegrationToolSource {
       ...base,
       name: RUN_COMMAND_TOOL,
       label: "Run command",
-      description: runCommandDescription(settings.localNetwork, Boolean(target.circle)),
+      description: runCommandDescription(Boolean(target.circle)),
       parameters,
-      promptSnippet: "Run bash commands in this Wisp's Linux container",
+      promptSnippet: "Run shell commands directly on the server in this Wisp's working directory",
       promptGuidelines: undefined,
       execute,
     } as unknown as ToolDefinition;
@@ -438,27 +410,15 @@ export class ExecutionService implements IntegrationToolSource {
         wispId,
         toolCallId,
         toolName,
-        category: "container_command",
+        category: "host_command",
         summary,
-        scope: { kind: "container", value: "Wisp container" },
+        scope: { kind: "host", value: "Wisp host" },
       },
       signal,
     );
   }
 
-  private createProcessTool(
-    conversationId: string,
-    target: ExecutionTarget,
-    settings: ExecutionSettings,
-  ): ToolDefinition {
-    const spec = containerSpec(target, settings);
-    const run = async (action: ProcessAction, args: ReadonlyArray<string>, signal: AbortSignal | undefined) => {
-      const git = action === "start" ? await this.gitForges(target.wispId) : undefined;
-      return this.options.manager.processScript(spec, action, args, {
-        ...(signal ? { signal } : {}),
-        ...(git ? { git } : {}),
-      });
-    };
+  private createProcessTool(conversationId: string, target: ExecutionTarget): ToolDefinition {
     return defineWispTool({
       name: PROCESS_TOOL,
       label: "Background process",
@@ -477,7 +437,10 @@ export class ExecutionService implements IntegrationToolSource {
         );
         return {
           content: [
-            { type: "text", text: await processResult(request, run, signal, target, this.options.freeDiskBytes) },
+            {
+              type: "text",
+              text: await processResult(request, this.options.runner, signal, target, this.options.freeDiskBytes),
+            },
           ],
           details: {},
         };
@@ -493,19 +456,20 @@ const DEFAULT_PROCESS_LOG_LINES = 50;
 const DEFAULT_PROCESS_WAIT_SECONDS = 30;
 
 const PROCESS_DESCRIPTION = [
-  "Run long-running commands in the background of this Wisp's container, such as dev servers, watchers and long builds, and check on them.",
-  "action=start runs `command` from /workspace in its own process and returns an id with its first output; action=list shows every process with its state;",
+  "Run long-running commands in the background on the server, such as dev servers, watchers, and long builds, and check on them.",
+  "action=start runs `command` from the working directory in its own process and returns an id with its first output; action=list shows every process with its state;",
   "action=log returns the last `lines` lines of a process's output; action=wait waits up to `timeout` seconds for it to end and returns its state and output; action=kill stops it and everything it started.",
-  `At most ${MAX_BACKGROUND_PROCESSES} processes run at once. They can be reached from run_command (for example curl http://localhost:3000), not from the user's browser.`,
-  "They stop with the container, which stops after 30 minutes without a command or process call; their output is lost then.",
+  `At most ${MAX_BACKGROUND_PROCESSES} processes run at once per Wisp or circle. Servers started here are reachable on localhost from run_command, other circle members, and the host network.`,
 ].join(" ");
 
+type ProcessAction = "start" | "list" | "log" | "wait" | "kill";
+
 const PROCESS_SUMMARIES: Record<ProcessAction, string> = {
-  start: "Start a background process in the Wisp's container",
-  list: "List background processes in the Wisp's container",
+  start: "Start a background process on the server",
+  list: "List background processes on the server",
   log: "Read a background process's output",
   wait: "Wait for a background process to end",
-  kill: "Stop a background process in the Wisp's container",
+  kill: "Stop a background process on the server",
 };
 
 const PROCESS_ID_MESSAGE = "Give the id of a process, as returned by action=start or action=list.";
@@ -559,18 +523,9 @@ function parseProcessParams(params: z.output<typeof PROCESS_PARAMETERS>): Proces
   }
 }
 
-type ProcessRunner = (
-  action: ProcessAction,
-  args: ReadonlyArray<string>,
-  signal: AbortSignal | undefined,
-) => Promise<{ exitCode: number; stdout: string } | null>;
-
-const STOPPED_CONTAINER =
-  "The container is not running, so no background processes are running and their output is gone.";
-
 async function processResult(
   request: ProcessRequest,
-  run: ProcessRunner,
+  runner: HostRunner,
   signal: AbortSignal | undefined,
   target: ExecutionTarget,
   measureFreeDisk: ((directory: string) => Promise<number>) | undefined,
@@ -579,50 +534,38 @@ async function processResult(
   switch (request.action) {
     case "start": {
       await assertRoomToRun(target, measureFreeDisk);
-      const id = randomUUID().replace(/-/g, "").slice(0, 8);
-      const result = (await run("start", [id, request.command, String(MAX_BACKGROUND_PROCESSES)], signal))!;
-      if (result.exitCode === 3) {
-        throw new Error(
-          `${MAX_BACKGROUND_PROCESSES} background processes are already running. Stop one with action=kill first.`,
-        );
-      }
-      if (result.exitCode !== 0) throw new Error("The process could not be started.");
-      const output = result.stdout.trim();
+      const { id, output } = await runner.start(target.scopeKey, target.workspaceDirectory, request.command, signal);
       return `Started process ${id}.\n${output ? `First output:\n${output}` : "No output yet."}`;
     }
     case "list": {
-      const result = await run("list", [], signal);
-      if (!result) return STOPPED_CONTAINER;
+      const entries = runner.list(target.scopeKey);
+      if (!entries.length) return "No background processes.";
       const now = Math.floor(Date.now() / 1000);
-      const rows = result.stdout
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => {
-          const [id, state, started, command] = line.split("\t");
-          const minutes = Math.max(0, Math.round((now - Number(started)) / 60));
-          return `${id}  ${state}  started ${minutes} min ago  ${command ?? ""}`;
-        });
-      return rows.length ? rows.join("\n") : "No background processes.";
+      return entries
+        .map(({ id, state, exitCode, startedAt, command }) => {
+          const minutes = Math.max(0, Math.round((now - startedAt) / 60));
+          const label = state === "exited" ? `exited ${exitCode ?? 1}` : state;
+          return `${id}  ${label}  started ${minutes} min ago  ${command.replaceAll("\n", " ").slice(0, 200)}`;
+        })
+        .join("\n");
     }
     case "log": {
-      const result = await run("log", [request.id, String(request.lines)], signal);
-      if (!result) return STOPPED_CONTAINER;
-      if (result.exitCode === 4) return unknown(request.id);
-      return result.stdout.trim() || "No output yet.";
+      const output = await runner.log(target.scopeKey, request.id, request.lines);
+      if (output === null) return unknown(request.id);
+      return output || "No output yet.";
     }
     case "wait": {
-      const result = await run("wait", [request.id, String(request.timeout), String(request.lines)], signal);
-      if (!result) return STOPPED_CONTAINER;
-      if (result.exitCode === 4) return unknown(request.id);
-      const [state = "unknown", ...output] = result.stdout.split("\n");
-      const status = state === "running" ? `Still running after ${request.timeout} seconds.` : `Process ${state}.`;
-      const text = output.join("\n").trim();
-      return `${status}\n${text ? `Last output:\n${text}` : "No output."}`;
+      const result = await runner.wait(target.scopeKey, request.id, request.timeout, request.lines, signal);
+      if (!result) return unknown(request.id);
+      const status =
+        result.state === "running"
+          ? `Still running after ${request.timeout} seconds.`
+          : `Process exited ${result.exitCode ?? 1}.`;
+      return `${status}\n${result.output ? `Last output:\n${result.output}` : "No output."}`;
     }
     case "kill": {
-      const result = await run("kill", [request.id], signal);
-      if (!result) return STOPPED_CONTAINER;
-      if (result.exitCode === 4) return unknown(request.id);
+      const stopped = await runner.kill(target.scopeKey, request.id);
+      if (!stopped) return unknown(request.id);
       return `Process ${request.id} stopped.`;
     }
   }
@@ -640,45 +583,15 @@ async function assertCircleAllows(target: ExecutionTarget): Promise<void> {
   }
 }
 
-function containerSpec(target: ExecutionTarget, settings: ExecutionSettings): ContainerSpec {
-  return {
-    storageId: target.containerKey,
-    image: settings.image ?? SANDBOX_IMAGE,
-    workspaceDirectory: target.workspaceDirectory,
-    localNetwork: settings.localNetwork,
-    ...(target.circle ? { circleMember: target.circle.memberStorageId } : {}),
-  };
-}
-
 /**
- * Commands are refused while the workspace holds more than its size, or,
- * without one, while its disk is down to the reserve. The container cannot be
- * stopped from writing past either mid-command, so this is checked between commands.
+ * Commands are refused only when the disk holding the workspace is down to the
+ * reserve (O(1) statfs check; ADR 052).
  */
 async function assertRoomToRun(
   target: ExecutionTarget,
   measureFreeDisk: (directory: string) => Promise<number> = freeDiskBytes,
 ): Promise<void> {
-  const quota = await readWorkspaceQuota(target.settingsDirectory);
-  if (quota === null) {
-    await assertDiskReserve(target.workspaceDirectory, 0, "before running more commands", measureFreeDisk);
-    return;
-  }
-  const tree = await measureTree(target.workspaceDirectory);
-  if (tree.bytes >= quota) {
-    throw new WispBackendError(
-      "invalid_request",
-      `This workspace is full (${formatBytes(tree.bytes)} of ${formatBytes(quota)} used). Free some space or give the workspace a larger size before running more commands.`,
-    );
-  }
-}
-
-/** The container path for a folder in the workspace; anything else maps to the workspace itself. */
-export function containerPath(workspaceDirectory: string, directory: string): string {
-  const relative = path.relative(workspaceDirectory, directory);
-  if (!relative) return CONTAINER_WORKSPACE;
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return CONTAINER_WORKSPACE;
-  return path.posix.join(CONTAINER_WORKSPACE, ...relative.split(path.sep));
+  await assertDiskReserve(target.workspaceDirectory, 0, "before running more commands", measureFreeDisk);
 }
 
 /** Where a Wisp's commands run, and whether it has a browser. */
@@ -691,20 +604,28 @@ export async function readExecutionSettings(configDirectory: string): Promise<Ex
     throw new WispBackendError("internal_error", "The command settings could not be read.", true);
   }
   try {
-    const { mode, image, localNetwork, browser } = JSON.parse(contents) as {
+    const { mode, image, localNetwork, browser, browserPersistentProfile } = JSON.parse(contents) as {
       mode?: unknown;
       image?: unknown;
       localNetwork?: unknown;
       browser?: unknown;
+      browserPersistentProfile?: unknown;
     };
+    const normalizedMode = normalizeExecutionMode(mode);
     if (
-      typeof mode === "string" &&
-      EXECUTION_MODES.includes(mode as ExecutionMode) &&
-      (image === null || (typeof image === "string" && isContainerImage(image))) &&
+      normalizedMode &&
+      (image === undefined || image === null || (typeof image === "string" && isContainerImage(image))) &&
       (localNetwork === undefined || typeof localNetwork === "boolean") &&
-      (browser === undefined || typeof browser === "boolean")
+      (browser === undefined || typeof browser === "boolean") &&
+      (browserPersistentProfile === undefined || typeof browserPersistentProfile === "boolean")
     ) {
-      return { mode: mode as ExecutionMode, image, localNetwork: localNetwork ?? false, browser: browser ?? false };
+      return {
+        mode: normalizedMode,
+        image: null,
+        localNetwork: localNetwork ?? false,
+        browser: browser ?? false,
+        browserPersistentProfile: browserPersistentProfile ?? false,
+      };
     }
   } catch {
     // Falls through: a damaged file is reported like an unreadable one.

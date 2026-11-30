@@ -437,11 +437,16 @@ describe("ConversationRepository", () => {
     expect(repository.getWorkspaceDirectories("atlas")).toEqual({
       workspaceDirectory: repository.getAgentContext("atlas").workspaceDirectory,
       settingsDirectory: repository.getAgentContext("atlas").configDirectory,
+      projectDirectory: null,
     });
     expect(nova!.workspaceDirectory).not.toBe(repository.getAgentContext("nova").workspaceDirectory);
     // Commands in the circle use its folders, and know each member by its own storage ID (ADR 041).
     const target = repository.getCircleExecutionTarget("crew");
-    expect(target).toMatchObject({ conversationId: "crew", ...circleFolders });
+    expect(target).toMatchObject({
+      conversationId: "crew",
+      workspaceDirectory: circleFolders.workspaceDirectory,
+      settingsDirectory: circleFolders.settingsDirectory,
+    });
     expect(target.members).toEqual([
       { wispId: "atlas", storageId: repository.getWispStorageId("atlas") },
       { wispId: "nova", storageId: repository.getWispStorageId("nova") },
@@ -824,5 +829,57 @@ describe("ConversationRepository", () => {
 
     await expect(repository.getMessage("first", "request-1")).resolves.toMatchObject({ status: "complete" });
     await expect(repository.getMessage("first", "first:message:0")).resolves.toMatchObject({ status: "complete" });
+  });
+
+  it("binds a Wisp and circle to a project directory, omits them from managed storage, and never deletes the folder", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-project-dir-repo-"));
+    const wispProject = await mkdtemp(path.join(os.tmpdir(), "wisp-external-wisp-"));
+    const circleProject = await mkdtemp(path.join(os.tmpdir(), "wisp-external-circle-"));
+    await writeFile(path.join(wispProject, "README.md"), "keep wisp repo");
+    await writeFile(path.join(circleProject, "README.md"), "keep circle repo");
+
+    const repository = new ConversationRepository({ dataDirectory: directory });
+    await repository.load();
+    await repository.createWisp(newWisp("atlas"), { notifyOnUpdatesEnabled: true });
+    await repository.createWisp(newWisp("nova"), { notifyOnUpdatesEnabled: true });
+    await repository.create({
+      id: "crew",
+      kind: "circle",
+      name: "Crew",
+      label: "Circle",
+      description: "Build",
+      memberIds: ["atlas", "nova"],
+      notifyOnUpdatesEnabled: true,
+      preview: "",
+      messages: [],
+    });
+
+    await repository.setProjectDirectory("atlas", wispProject);
+    await repository.setProjectDirectory("crew", circleProject);
+
+    expect(repository.getWorkspaceDirectory("atlas")).toBe(wispProject);
+    expect(repository.getAgentContext("atlas")).toMatchObject({
+      workspaceDirectory: wispProject,
+      projectDirectory: wispProject,
+    });
+    expect(repository.getCircleAgentContext("crew").members.map((m) => m.workspaceDirectory)).toEqual([
+      circleProject,
+      circleProject,
+    ]);
+    expect(repository.getCircleExecutionTarget("crew").workspaceDirectory).toBe(circleProject);
+    // Only Nova still uses its managed workspace, so Storage lists only Nova.
+    expect(repository.listWorkspaceFolders().map((entry) => entry.conversationId)).toEqual(["nova"]);
+
+    // Survives reload from SQLite.
+    const reloaded = new ConversationRepository({ dataDirectory: directory });
+    await reloaded.load();
+    expect(reloaded.getWorkspaceDirectory("atlas")).toBe(wispProject);
+    expect(reloaded.getWorkspaceDirectory("crew")).toBe(circleProject);
+
+    // Deleting the circle and the Wisp must leave both external project folders untouched.
+    await reloaded.delete("crew");
+    await reloaded.deleteWisp("atlas");
+    await expect(readFile(path.join(wispProject, "README.md"), "utf8")).resolves.toBe("keep wisp repo");
+    await expect(readFile(path.join(circleProject, "README.md"), "utf8")).resolves.toBe("keep circle repo");
   });
 });

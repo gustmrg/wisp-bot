@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, symlink, truncate, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,7 +13,6 @@ import { snapshotRevision } from "../backend/integration-tool-source.js";
 import type { ModelRuntimeLike } from "../backend/model-service.js";
 import type { PluginToolSource } from "../backend/plugin-types.js";
 import { WORKSPACE_SETTINGS_FILE } from "../backend/workspace-service.js";
-import { WORKSPACE_QUOTA_BYTES } from "../shared/workspace.js";
 import { buildPdf } from "../server/sample-pdf.js";
 
 const sdk = vi.hoisted(() => {
@@ -243,7 +242,7 @@ describe("SdkPiSessionFactory", () => {
     expect(prompt).toContain("without confusing access limits with a lack of expertise");
     expect(prompt).toContain("must not weaken or override any rule in this section");
     expect(prompt).not.toContain("Description:");
-    expect(prompt).toContain("subject to app policy and user approval");
+    expect(prompt).toContain("You can read, create, and edit files inside this Wisp's workspace.");
     expect(prompt).toContain("must not execute shell commands");
     expect(prompt).toContain("first write one short sentence in the user's language");
     expect(prompt).toContain("Apart from that sentence, return only the final answer");
@@ -315,16 +314,6 @@ describe("SdkPiSessionFactory", () => {
     await expect(
       write.execute("tool-6", { path: "broken-escape/new.txt", content: "blocked" }, undefined, undefined, {}),
     ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(sdk.toolExecute).toHaveBeenCalledTimes(3);
-    // A sparse file reports its full size without using the disk space.
-    const fullFile = path.join(context.workspaceDirectory, "full.bin");
-    await writeFile(fullFile, "");
-    await truncate(fullFile, WORKSPACE_QUOTA_BYTES);
-    authorize.mockClear();
-    await expect(
-      write.execute("tool-full", { path: "more.txt", content: "no room" }, undefined, undefined, {}),
-    ).rejects.toMatchObject({ code: "invalid_request", message: expect.stringContaining("workspace is full") });
-    expect(authorize).not.toHaveBeenCalled();
     expect(sdk.toolExecute).toHaveBeenCalledTimes(3);
   });
 
@@ -466,7 +455,7 @@ describe("SdkPiSessionFactory", () => {
     expect(sdk.toolExecute).toHaveBeenCalledTimes(1);
   });
 
-  it("holds a Wisp in a circle to the circle's workspace size, not its own", async () => {
+  it("ignores legacy workspace-settings.json quotas when writing files in a circle", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-pi-circle-quota-"));
     const runtime = {
       hasConfiguredAuth: vi.fn(() => true),
@@ -490,11 +479,9 @@ describe("SdkPiSessionFactory", () => {
     await mkdir(context.workspaceDirectory, { recursive: true });
     await mkdir(context.configDirectory);
     await mkdir(context.workspaceSettingsDirectory!);
-    // The Wisp's own workspace is large; the circle's holds 100 bytes.
-    await writeFile(path.join(context.configDirectory, WORKSPACE_SETTINGS_FILE), JSON.stringify({ quotaBytes: 1e9 }));
     await writeFile(
       path.join(context.workspaceSettingsDirectory!, WORKSPACE_SETTINGS_FILE),
-      JSON.stringify({ quotaBytes: 100 }),
+      JSON.stringify({ quotaBytes: 10 }),
     );
     const authorize = vi.fn(async () => undefined);
     await new SdkPiSessionFactory(runtime, { authorize }).create(context, { providerId: "provider", modelId: "model" });
@@ -503,13 +490,10 @@ describe("SdkPiSessionFactory", () => {
     };
     const write = options.customTools.find(({ name }) => name === "write")!;
 
-    await expect(
-      write.execute("fits", { path: "a.txt", content: "safe" }, undefined, undefined, {}),
-    ).resolves.toBeDefined();
     await writeFile(path.join(context.workspaceDirectory, "filler.bin"), Buffer.alloc(90));
     await expect(
-      write.execute("too-big", { path: "b.txt", content: "no room" }, undefined, undefined, {}),
-    ).rejects.toMatchObject({ code: "invalid_request", message: expect.stringContaining("This workspace is full") });
+      write.execute("fits", { path: "b.txt", content: "allowed past legacy quota" }, undefined, undefined, {}),
+    ).resolves.toBeDefined();
     expect(authorize).toHaveBeenCalledTimes(1);
   });
 

@@ -1,26 +1,27 @@
 /**
- * "browser" is the Wisp's browser reading and moving around the web; it is
- * allowed unless a Block rule matches. "browser_submit" is a browser action
- * that can send something on the user's behalf: a button, a form sent with
- * POST, or a password. It asks, unless risk mode covers it.
+ * "browser" is the Wisp's browser reading and moving around the web (including
+ * clicking ordinary buttons); it is allowed by default. "browser_submit" is a
+ * browser action that sends data on the user's behalf: submitting a non-GET
+ * form or typing a password. It asks, unless autonomous mode covers it.
  *
  * "integration_call" is the generic category for dynamically discovered MCP
  * tools. Server-supplied annotations are untrusted, so these calls never map to
- * "read" or "write". They ask unless the user always allowed that exact tool
- * for that Wisp; policy rules can block them but never allow them.
+ * "read" or "write". They ask unless the user always allowed that exact tool or
+ * server for that Wisp, or enabled autonomous mode.
  *
- * "save_skill" creates or updates one of the Wisp's own skills. It always asks:
- * policy rules can neither allow nor block it.
+ * "save_skill" creates or updates one of the Wisp's own skills. It asks unless
+ * autonomous mode is enabled for that Wisp.
  *
  * "save_memory" adds, changes or removes entries in the Wisp's memory, or in
- * the person's, which every Wisp sees (ADR 029). It always asks, like skills.
+ * the person's, which every Wisp sees (ADR 029). It asks unless autonomous mode
+ * is enabled for that Wisp.
  *
  * "schedule_job" creates a job, or changes what one does (ADR 019). It always
- * asks, like skills: approving the card authorizes the job's tools for its runs.
+ * asks: approving the card authorizes the job's tools for its runs.
  *
- * "manage_wisp" creates, changes or deletes another Wisp (ADR 024). It always
- * asks, like skills: a soul becomes another agent's standing instructions, and
- * deleting a Wisp removes its conversation.
+ * "manage_wisp" creates, changes or deletes another Wisp or circle (ADR 024,
+ * ADR 049). It always asks: a soul becomes another agent's standing
+ * instructions, and deleting a Wisp removes its conversation.
  */
 export type ToolActionCategory =
   | "read"
@@ -33,6 +34,7 @@ export type ToolActionCategory =
   | "save_memory"
   | "schedule_job"
   | "manage_wisp"
+  | "host_command"
   | "container_command"
   | "browser"
   | "browser_submit"
@@ -79,7 +81,7 @@ export function ruleMatchesCategory(action: string, category: ToolActionCategory
   return false;
 }
 
-/** Effective workspace rule for a file category: block wins over ask, ask over allow; no rule means ask. */
+/** Effective workspace rule for a file category: block wins over ask, ask over allow; no rule means allow. */
 export function workspaceFileBehavior(
   rules: ReadonlyArray<ToolPolicyRule>,
   category: WorkspaceFileCategory,
@@ -90,12 +92,12 @@ export function workspaceFileBehavior(
   if (matches.includes("block")) return "block";
   if (matches.includes("ask")) return "ask";
   if (matches.includes("allow")) return "allow";
-  return "ask";
+  return "allow";
 }
 
 /**
  * Rewrites the workspace rules for one file category as a single explicit rule.
- * "Ask" is the default when no rule matches, so it needs no rule of its own.
+ * "Allow" is the default when no rule matches, so it needs no rule of its own.
  * The other category keeps its effective behavior, including one that came
  * from a shared rule such as "all file changes".
  */
@@ -113,37 +115,39 @@ export function withWorkspaceFileBehavior<Rule extends ToolPolicyRule>(
   const rewritten: ToolPolicyRule[] = [];
   for (const value of WORKSPACE_FILE_CATEGORIES) {
     const next = value === category ? behavior : workspaceFileBehavior(rules, value);
-    if (next !== "ask") rewritten.push({ id: createId(), action: value, behavior: next, scope: "workspace" });
+    if (next !== "allow") rewritten.push({ id: createId(), action: value, behavior: next, scope: "workspace" });
   }
   return [...untouched, ...rewritten];
 }
 
 /**
- * A Wisp's own permissions, kept in its config folder (ADR 023). Block rules
- * in the app-wide policy still win over everything here.
+ * A Wisp's own permissions, kept in its config folder (ADR 023, ADR 052).
  */
 export interface WispToolPolicy {
-  /** File changes in the Wisp's workspace; a category left out follows the app-wide setting. */
+  /** File changes in the Wisp's workspace; a category left out defaults to allow. */
   files: Partial<Record<WorkspaceFileCategory, ToolPolicyBehavior>>;
   /**
-   * Risk mode: every action in ALLOW_EVERYTHING_CATEGORIES runs without
-   * asking. Skills, jobs and commands outside a container are never covered.
+   * Autonomous mode ("Allow everything"): every action in
+   * ALLOW_EVERYTHING_CATEGORIES runs without asking. Scheduled jobs, Wisp and
+   * circle management, and commands outside a container are never covered.
    */
   allowEverything: boolean;
 }
 
-/** What risk mode allows without asking. */
+/** What autonomous mode ("Allow everything") allows without asking. */
 export const ALLOW_EVERYTHING_CATEGORIES: ReadonlyArray<ToolActionCategory> = [
   "create_file",
   "modify_file",
   "external_write",
   "integration_call",
   "browser_submit",
+  "save_memory",
+  "save_skill",
 ];
 
 export interface WispToolPolicyView extends WispToolPolicy {
   conversationId: string;
-  /** The app-wide behavior a file category follows when the Wisp sets none. */
+  /** Default behavior a file category follows when the Wisp sets none. */
   defaults: Record<WorkspaceFileCategory, ToolPolicyBehavior>;
 }
 
@@ -162,7 +166,7 @@ export interface ToolApprovalRequest {
   toolLabel?: string;
   category: ToolActionCategory;
   scope: {
-    kind: "workspace_path" | "integration" | "skill" | "memory" | "container" | "browser" | "job" | "wisp";
+    kind: "workspace_path" | "integration" | "skill" | "memory" | "host" | "container" | "browser" | "job" | "wisp";
     display: string;
   };
   summary: string;

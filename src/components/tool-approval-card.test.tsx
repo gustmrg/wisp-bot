@@ -241,6 +241,7 @@ describe("ToolApprovalCard", () => {
     expect(screen.getByText(/This action can change data in the connected service/)).toBeVisible();
     expect(screen.queryByText(/No file content/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Always allow/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /block/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Deny" }));
     expect(onResolve).toHaveBeenCalledWith("deny");
   });

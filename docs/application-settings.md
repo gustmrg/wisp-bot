@@ -5,7 +5,7 @@ environment-scoped settings into two groups, the same way on the desktop and on
 a phone:
 
 - **App**: **General**, **Notifications**, **Shortcuts**, **Connections**, **Remote access**, **About**
-- **Environment**: **Profile & memory**, **AI Model**, **Providers**, **Voice input**, **Plugins**, **MCP servers**, **Permissions**, **Templates**, **Jobs**, **Storage**, **Token usage**
+- **Environment**: **Profile & memory**, **AI Model**, **Providers**, **Voice input**, **Plugins**, **MCP servers**, **Templates**, **Jobs**, **Storage**, **Token usage**
 
 Where they are covered elsewhere:
 
@@ -49,7 +49,6 @@ environment, or in the browser app, no selector is shown.
 | **Voice input** | API key | Environment |
 | **Plugins** | Connections and their keys, **Default web providers**, which Wisps can use each one | Environment |
 | **MCP servers** | Servers, their credentials, which Wisps can use each one | Environment |
-| **Permissions** | **Auto-review file changes**, **Create files**, **Modify files**, **Integration blocks** | Environment |
 | **Templates** | Saved templates | Environment |
 | **Jobs** | Every Wisp's jobs | Environment |
 | **Storage** | Workspace size limits, and removing files and archives | Environment |
@@ -65,8 +64,9 @@ same value:
 - A provider's API key, in **Providers** and in **Voice input**.
 
 **Wisp settings** holds what applies to one Wisp, and some of it overrides a
-default here: **Wisp settings → Model** overrides **AI Model**, and **Wisp
-settings → Access → Without asking** overrides **Permissions**.
+default here: **Wisp settings → Model** overrides **AI Model**, while **Wisp
+settings → Access** controls each Wisp's own file permissions, autonomous mode
+(**Allow everything**), and integration access.
 
 ## First-run setup
 
@@ -117,18 +117,6 @@ inline confirmation first.
 
 Preferences are stored locally in the renderer.
 
-## Permissions
-
-**Settings → Permissions** holds what Wisps can do without asking. Auto-review
-shows one Allow / Ask / Block choice for **Create files** and one for **Modify
-files**; turning auto-review off makes Wisp ask before every file change and
-disables the choices. These are the defaults for every Wisp: **Always allow**
-and **Always block** on an approval card, and the choices under **Without
-asking** in a Wisp's **Access** tab, apply to that Wisp only, as do MCP tools
-and plugins always allowed from a card. Integration blocks added from approval
-prompts are listed below them (see [security](security.md) for how rules are
-applied).
-
 ## Voice input
 
 The composer's main button records a message while there is nothing to send
@@ -178,19 +166,18 @@ closing the app drops it, and **Esc** discards a recording in progress.
 
 ## Storage
 
-**Storage** measures the space each Wisp's and circle's workspace takes,
+**Storage** measures the space each Wisp's and circle's managed workspace takes,
 largest first, with its largest folders and files, and lets you browse a
-workspace folder by folder. Selected files and folders can be removed after a
-preview of what will go; a removal from `inbox/` warns that messages may refer
-to those attachments. The same panel changes a workspace's size limit (as in
-the Wisp's or circle's **Workspace** settings) and lists the archives of
-deleted Wisps and circles, which can be deleted permanently. A workspace set
-to **Unlimited** shows what it holds and the free space on its disk instead of
-a share of its size, and the summary counts it apart from the allotted space;
-see [security](security.md#tool-authorization) for how its disk limits it. The summary
-also shows what [recorded runtime events](token-usage.md#runtime-events) take,
-when there are any. Sizes are the files' logical lengths, not the space
-allocated on disk.
+managed workspace folder by folder. Selected files and folders can be removed
+after a preview of what will go; a removal from `inbox/` warns that messages
+may refer to those attachments. External project folders bound to a Wisp or
+circle are excluded from **Storage** so user repositories are never scanned or
+offered for cleanup. Workspaces have no per-Wisp size limit and stop accepting
+new files only when the disk drops to its 1 GiB reserve; see
+[security](security.md#tool-authorization). The same panel lists the archives of
+deleted Wisps and circles, which can be deleted permanently, and shows what
+[recorded runtime events](token-usage.md#runtime-events) take when there are
+any. Sizes are the files' logical lengths, not the space allocated on disk.
 
 Storage keeps each workspace's last measurement, also across restarts in
 `backend/storage-measurements.json`, so opening it measures only what changed:
@@ -207,7 +194,7 @@ again.
 lists ready-made Wisps: eight built in, **Chief** and one per starting soul,
 and the ones saved on the connected server, as cards with a search and an
 **All**, **Built in** and **Yours** filter. A template holds a Wisp's name,
-role, soul, look, model, skills, workspace size and commands, and the access
+role, soul, look, model, skills, commands setting, and the access
 it asks for ([ADR 040](decisions/040-wisp-templates.md)).
 
 - Opening a card previews everything the template sets up.
@@ -217,8 +204,7 @@ it asks for ([ADR 040](decisions/040-wisp-templates.md)).
 - A saved template with skills opens its preview first, and **Use template** or
   **Customize** there continues.
 - Anything the template names that cannot be used here falls back to the
-  default, and a notice says so: a model without a key, a workspace too large
-  for the disk or unlimited, and commands without Docker or Podman.
+  default, and a notice says so (for example, a model without a configured key).
 - Access the template asks for is never given by **Use**. The Wisp is created
   without it, and a notice points to its **Access** tab.
 - **Customize** opens the creation dialog filled in, to choose a model or change

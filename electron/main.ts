@@ -303,6 +303,15 @@ async function bootstrap(): Promise<void> {
         const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
         return result.canceled ? [] : result.filePaths;
       },
+      selectDirectory: async () => {
+        const options: Electron.OpenDialogOptions = {
+          title: "Choose project folder",
+          properties: ["openDirectory"],
+        };
+        const window = BrowserWindow.getFocusedWindow();
+        const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+      },
     },
     localServer: new ChildProcessLocalServer({
       scriptPath: path.join(__dirname, "../server/main.js"),

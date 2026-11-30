@@ -53,15 +53,10 @@ it("says so when no member has its own setting on", async () => {
   expect(await screen.findByText(/No member can run commands yet/)).toBeInTheDocument();
 });
 
-it("cannot be turned on without Docker or Podman, but can be turned off", async () => {
+it("can be turned on without Docker or Podman", async () => {
   const runtime = { available: false as const, message: "Docker or Podman is not available." };
   install({ ...VIEW, runtime });
-  const { unmount } = render(<CircleExecutionSettings conversationId="crew" members={MEMBERS} />);
-  expect(await screen.findByRole("switch", { name: "Run commands in this circle" })).toBeDisabled();
-  expect(screen.getByText("Docker or Podman is not available.")).toBeInTheDocument();
-  unmount();
-
-  install({ ...VIEW, commands: true, runtime });
   render(<CircleExecutionSettings conversationId="crew" members={MEMBERS} />);
   expect(await screen.findByRole("switch", { name: "Run commands in this circle" })).toBeEnabled();
+  expect(screen.queryByText("Docker or Podman is not available.")).not.toBeInTheDocument();
 });

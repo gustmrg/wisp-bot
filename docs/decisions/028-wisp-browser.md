@@ -1,11 +1,11 @@
 # ADR 028: A browser for Wisps
 
-- Status: Accepted
+- Status: Partially superseded by [ADR 052](052-host-execution-and-simpler-permissions.md) (container isolation, egress proxy, refused downloads, and ephemeral-only profiles replaced by host Playwright/Chromium execution, workspace `downloads/`, and optional persistent profiles; browser tool actions, snapshot refs, and `browser_submit` approvals remain active)
 - Date: 2026-10-21
 - Decision owners: Wisp backend and security boundary
 - Scope: How a Wisp opens and uses web pages, and where the browser runs
 - Related: [ADR 004](004-wisp-plugins.md), [ADR 017](017-container-execution.md),
-  [ADR 023](023-wisp-permissions.md), [security](../security.md); Linear SWE-190
+  [ADR 023](023-wisp-permissions.md), [ADR 052](052-host-execution-and-simpler-permissions.md), [security](../security.md); Linear SWE-190
 
 ## Context
 

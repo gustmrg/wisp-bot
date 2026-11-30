@@ -1,22 +1,15 @@
-import { mkdtemp } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-
 import { describe, expect, it, vi } from "vitest";
 
 import { ToolAuthorizationBroker } from "../backend/tool-authorization-broker.js";
-import { ToolPolicyStore } from "../backend/tool-policy-store.js";
 import { registerToolPolicyHandlers } from "../backend/handlers/register-tool-policy-handlers.js";
 import { WISP_IPC_CHANNELS } from "../shared/contracts.js";
 
 describe("tool policy IPC", () => {
-  it("validates settings and forwards only a bound approval response", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-ipc-"));
-    const broker = new ToolAuthorizationBroker(
-      new ToolPolicyStore(path.join(directory, "policy.json")),
-      () => undefined,
-      { createId: () => "approval-1", selectWindowId: () => 10 },
-    );
+  it("validates legacy policy payloads and forwards only a bound approval response", async () => {
+    const broker = new ToolAuthorizationBroker(() => undefined, {
+      createId: () => "approval-1",
+      selectWindowId: () => 10,
+    });
     const handlers = new Map<string, (...args: any[]) => unknown>();
     const ipcMain = {
       handle: vi.fn((channel: string, handler: (...args: any[]) => unknown) => handlers.set(channel, handler)),
@@ -32,7 +25,7 @@ describe("tool policy IPC", () => {
           rules: [{ id: "rule-1", action: "create_file", behavior: "allow" }],
         },
       ),
-    ).resolves.toMatchObject({ ok: true });
+    ).resolves.toMatchObject({ ok: true, value: { autoReview: true, rules: [] } });
     await expect(
       save(
         { sender: { id: 10 } },
@@ -43,15 +36,14 @@ describe("tool policy IPC", () => {
       ),
     ).resolves.toMatchObject({ ok: false, error: { code: "invalid_request" } });
 
-    await broker.savePolicy({ autoReview: true, rules: [] });
     const authorization = broker.authorize({
       conversationId: "one",
       wispId: "one",
       toolCallId: "tool-1",
-      toolName: "write",
-      category: "create_file",
-      scope: { kind: "workspace_path", value: "notes.txt" },
-      summary: "Create notes.txt",
+      toolName: "linear_update_issue",
+      category: "external_write",
+      scope: { kind: "integration", value: "Linear" },
+      summary: "Update issue ENG-1",
     });
     const resolve = handlers.get(WISP_IPC_CHANNELS.resolveToolApproval)!;
     await expect(

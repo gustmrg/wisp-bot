@@ -259,7 +259,18 @@ function completeBridge(): WispApi {
         container: "absent",
       },
     }),
-    setWorkspaceQuota: async () => ({ ok: true, value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024 } }),
+    setWorkspaceQuota: async () => ({
+      ok: true,
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+    }),
+    setWorkspaceProjectDirectory: async () => ({
+      ok: true,
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+    }),
+    pickWorkspaceProjectDirectory: async () => ({
+      ok: true,
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+    }),
     getCircleExecution: async () => ({
       ok: true,
       value: { commands: false, memberIdsWithCommands: [], runtime: { available: false, message: "None" } },

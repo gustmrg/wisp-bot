@@ -1,7 +1,23 @@
-/** Where a Wisp's commands run: nowhere, or in its own container. */
-export type ExecutionMode = "off" | "container";
+/** Where a Wisp's commands run: nowhere, or directly on the host (ADR 052). */
+export type ExecutionMode = "off" | "host";
 
-export const EXECUTION_MODES: ReadonlyArray<ExecutionMode> = ["off", "container"];
+export const EXECUTION_MODES: ReadonlyArray<ExecutionMode> = ["off", "host"];
+
+/**
+ * Normalizes a saved or incoming execution mode. Legacy `"container"` values
+ * migrate to `"host"` so existing Wisps, templates, and older clients keep
+ * working without manual edits (ADR 052).
+ */
+export function normalizeExecutionMode(value: unknown): ExecutionMode | null {
+  if (value === "off") return "off";
+  if (value === "host" || value === "container") return "host";
+  return null;
+}
+
+/** Whether a Wisp's execution mode enables running commands. */
+export function commandsEnabled(mode: ExecutionMode | string | undefined): boolean {
+  return mode === "host" || mode === "container";
+}
 
 /** A Wisp's browser closes after this long without being used; its pages and sign-ins go with it. */
 export const BROWSER_IDLE_MS = 10 * 60 * 1000;
@@ -17,21 +33,23 @@ export const CONTAINER_CIRCLE_CACHE = `${CONTAINER_WORKSPACE}/.cache`;
 export const MAX_CONTAINER_IMAGE_LENGTH = 255;
 export const MAX_GIT_TOKEN_LENGTH = 512;
 
-/** The container program found on the server, or why none can be used. */
+/** Browser runtime availability on the server (host Playwright/Chromium; ADR 052). */
 export type ContainerRuntimeStatus =
-  | { available: true; name: "docker" | "podman"; version: string }
+  | { available: true; name: "host" | "docker" | "podman"; version: string }
   | { available: false; message: string };
 
 export type ContainerState = "absent" | "stopped" | "running";
 
 export interface WispExecutionView {
   mode: ExecutionMode;
-  /** An image the person chose; null uses the Wisp sandbox image built on the server. */
+  /** Kept for compatibility with older clients; unused for host execution. */
   image: string | null;
-  /** Whether commands and the browser may reach local and private network addresses; the internet is always reachable. */
+  /** Kept for compatibility with older clients; host commands and host browser use the server's network directly. */
   localNetwork: boolean;
-  /** Whether the Wisp has a browser, in a container of its own; it does not need commands. */
+  /** Whether the Wisp has a headless browser on the server; it does not need commands. */
   browser: boolean;
+  /** Whether the Wisp keeps a persistent browser profile (cookies and sign-ins) across sessions (ADR 052). */
+  browserPersistentProfile?: boolean;
   defaultImage: string;
   /** Whether git can use the GitHub plugin's token: the Wisp has access to an enabled GitHub plugin. */
   gitHubPlugin: boolean;
@@ -55,6 +73,8 @@ export interface SaveWispExecutionRequest {
   localNetwork: boolean;
   /** Left out keeps the current setting. */
   browser?: boolean;
+  /** Left out keeps the current setting. */
+  browserPersistentProfile?: boolean;
 }
 
 /** Whether a circle's members may run commands in its workspace (ADR 041). */

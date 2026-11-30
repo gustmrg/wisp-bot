@@ -92,13 +92,7 @@ export function UsageBar({
 
 export function StorageOverview({ summary }: { summary: StorageSummary }) {
   const { workspaces } = summary;
-  // Workspaces without a size have nothing to allot; they are counted apart.
-  const sized = workspaces.filter(({ unlimited }) => !unlimited);
-  const unlimited = workspaces.length - sized.length;
-  const allotted = sized.reduce((sum, { quotaBytes }) => sum + quotaBytes, 0);
-  const sizedBytes = sized.reduce((sum, { usedBytes }) => sum + usedBytes, 0);
   const full = workspaces.filter((workspace) => workspaceUsage(workspace).full).length;
-  const percent = allotted ? Math.round((sizedBytes / allotted) * 100) : 0;
   return (
     <SettingsGroup label="Summary">
       <SettingsCard className="space-y-4 p-4">
@@ -106,16 +100,10 @@ export function StorageOverview({ summary }: { summary: StorageSummary }) {
           <div className="space-y-0.5">
             <p className="m-0 text-xl font-semibold tabular-nums">
               {formatBytes(summary.workspaceBytes)}
-              {summary.partial ? "+" : ""}{" "}
-              <span className="text-sm font-normal text-dim">
-                {unlimited ? "used" : `of ${formatBytes(allotted)} allotted`}
-              </span>
+              {summary.partial ? "+" : ""} <span className="text-sm font-normal text-dim">used</span>
             </p>
             <p className="m-0 text-xs text-dim">
-              {workspaces.length} {workspaces.length === 1 ? "workspace" : "workspaces"} ·{" "}
-              {unlimited ? `${unlimited} without a size limit · ` : ""}
-              {sized.length ? `${percent}% of ${unlimited ? "the others'" : "their"} combined sizes · ` : ""}a circle
-              counts once
+              {workspaces.length} managed {workspaces.length === 1 ? "workspace" : "workspaces"} · a circle counts once
             </p>
           </div>
           <dl className="m-0 flex gap-5 text-right">
@@ -129,12 +117,14 @@ export function StorageOverview({ summary }: { summary: StorageSummary }) {
                 <dd className="m-0 text-sm font-medium tabular-nums">{formatBytes(summary.runtimeEventBytes)}</dd>
               </div>
             ) : null}
-            <div>
-              <dt className="text-xs text-dim">Full</dt>
-              <dd className={cn("m-0 text-sm font-medium", full ? "text-destructive" : undefined)}>
-                {full} {full === 1 ? "workspace" : "workspaces"}
-              </dd>
-            </div>
+            {full ? (
+              <div>
+                <dt className="text-xs text-dim">Disk full</dt>
+                <dd className="m-0 text-sm font-medium text-destructive">
+                  {full} {full === 1 ? "workspace" : "workspaces"}
+                </dd>
+              </div>
+            ) : null}
           </dl>
         </div>
         {summary.workspaceBytes > 0 ? (

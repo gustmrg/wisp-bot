@@ -5,10 +5,10 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   stat,
   symlink,
-  truncate,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -17,18 +17,15 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  assertWorkspaceCapacity,
+  assertDiskReserve,
   largestQuota,
   listWorkspaceFiles,
   measureDirectory,
-  readWorkspaceQuota,
-  readWorkspaceSizeSetting,
   safeFileName,
-  WORKSPACE_SETTINGS_FILE,
+  validateProjectDirectory,
   WorkspaceService,
 } from "../backend/workspace-service.js";
 import {
-  formatBytes,
   messagePreview,
   messageWithAttachments,
   splitMessageAttachments,
@@ -47,27 +44,54 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-async function setup(selected: string[] = [], quotaBytes?: number) {
+async function setup(selected: string[] = [], freeDiskBytes?: (directory: string) => Promise<number>) {
   const root = await mkdtemp(path.join(os.tmpdir(), "wisp-workspace-"));
   directories.push(root);
-  const workspaceDirectory = path.join(root, "workspaces", "session");
-  const configDirectory = path.join(root, "wisp-config", "session");
+  const dataDirectory = path.join(root, "data");
+  const workspaceDirectory = path.join(dataDirectory, "workspaces", "session");
+  const configDirectory = path.join(dataDirectory, "wisp-config", "session");
   const picks = path.join(root, "picks");
   await mkdir(workspaceDirectory, { recursive: true });
   await mkdir(picks);
+  let boundProject: string | null = null;
   const openPath = vi.fn(async (_directory: string) => undefined);
   const selectFiles = vi.fn(async () => selected.map((name) => path.join(picks, name)));
+  const selectDirectory = vi.fn(async (): Promise<string | null> => null);
+  const onProjectDirectoryChanged = vi.fn(async () => undefined);
   const resolveDirectories = vi.fn((id: string) => {
     if (id !== "atlas") throw new Error("unknown");
-    return { workspaceDirectory, configDirectory };
+    return {
+      workspaceDirectory: boundProject ?? workspaceDirectory,
+      configDirectory,
+      projectDirectory: boundProject,
+    };
   });
   const service = new WorkspaceService({
     resolveDirectories,
     openPath,
     selectFiles,
-    ...(quotaBytes === undefined ? {} : { quotaBytes }),
+    selectDirectory,
+    setProjectDirectory: async (id, dir) => {
+      if (id !== "atlas") throw new Error("unknown");
+      boundProject = dir;
+    },
+    onProjectDirectoryChanged,
+    dataDirectory,
+    workspaceRoot: path.join(dataDirectory, "workspaces"),
+    ...(freeDiskBytes ? { freeDiskBytes } : {}),
   });
-  return { root, workspaceDirectory, configDirectory, picks, openPath, selectFiles, service };
+  return {
+    root,
+    dataDirectory,
+    workspaceDirectory,
+    configDirectory,
+    picks,
+    openPath,
+    selectFiles,
+    selectDirectory,
+    onProjectDirectoryChanged,
+    service,
+  };
 }
 
 describe("WorkspaceService", () => {
@@ -88,7 +112,6 @@ describe("WorkspaceService", () => {
     const { root, openPath } = await setup();
     const circleWorkspace = path.join(root, "workspaces", "crew");
     const service = new WorkspaceService({
-      // Circles have no agent context, so the Wisp-only resolver throws for them.
       resolveDirectories: () => {
         throw new Error("not a Wisp");
       },
@@ -106,41 +129,80 @@ describe("WorkspaceService", () => {
     expect((await stat(circleWorkspace)).isDirectory()).toBe(true);
   });
 
-  it("measures, resizes and fills a circle's workspace by the circle's own size", async () => {
-    const { root, picks } = await setup(["big.bin"]);
-    const workspaceDirectory = path.join(root, "workspaces", "crew");
-    const settingsDirectory = path.join(root, "circle-config", "crew");
-    await mkdir(workspaceDirectory, { recursive: true });
-    const [smallest] = WORKSPACE_QUOTA_PRESETS as [number];
-    const larger = WORKSPACE_QUOTA_PRESETS[WORKSPACE_QUOTA_PRESETS.indexOf(WORKSPACE_QUOTA_BYTES) + 1]!;
-    const service = new WorkspaceService({
-      resolveDirectories: () => {
-        throw new Error("not a Wisp");
-      },
-      resolveWorkspace: (id) => {
-        if (id !== "crew") throw new Error("unknown");
-        return { workspaceDirectory, settingsDirectory };
-      },
-      openPath: async () => undefined,
-      selectFiles: async () => [path.join(picks, "big.bin")],
-      freeDiskBytes: async () => larger,
-    });
+  it("reports unlimited disk room without walking workspace files, and keeps setQuota as a compatibility no-op", async () => {
+    const { service } = await setup([], async () => 5 * GIB);
 
-    await expect(service.getView("crew")).resolves.toMatchObject({
+    await expect(service.getView("atlas")).resolves.toEqual({
       usedBytes: 0,
-      quotaBytes: WORKSPACE_QUOTA_BYTES,
-      maxQuotaBytes: larger,
+      quotaBytes: 4 * GIB,
+      maxQuotaBytes: largestQuota(5 * GIB),
+      unlimited: true,
+      freeDiskBytes: 5 * GIB,
+      projectDirectory: null,
     });
-    // The circle's settings folder does not exist until its first resize.
-    await expect(service.setQuota("crew", larger)).resolves.toMatchObject({ quotaBytes: larger });
-    expect(await readWorkspaceQuota(settingsDirectory)).toBe(larger);
 
-    await service.setQuota("crew", smallest);
-    await writeFile(path.join(picks, "big.bin"), Buffer.alloc(0));
-    await truncate(path.join(picks, "big.bin"), smallest + 1);
-    await expect(service.attach("crew")).rejects.toMatchObject({
+    const preset = WORKSPACE_QUOTA_PRESETS[0]!;
+    await expect(service.setQuota("atlas", preset)).resolves.toMatchObject({ unlimited: true, freeDiskBytes: 5 * GIB });
+    await expect(service.setQuota("atlas", null)).resolves.toMatchObject({ unlimited: true, freeDiskBytes: 5 * GIB });
+    await expect(service.setQuota("atlas", preset + 1)).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(service.setQuota("other", preset)).rejects.toThrow();
+    await expect(service.newWorkspaceRoom()).resolves.toBe(largestQuota(5 * GIB));
+  });
+
+  it("binds and clears a project directory with validation and notifies listeners", async () => {
+    const { root, dataDirectory, service, selectDirectory, onProjectDirectoryChanged, openPath } = await setup(
+      [],
+      async () => 10 * GIB,
+    );
+    const project = path.join(root, "my-repo");
+    await mkdir(project);
+    const canonicalProject = await realpath(project);
+
+    // Bind via setProjectDirectory.
+    await expect(service.setProjectDirectory("atlas", project)).resolves.toMatchObject({
+      projectDirectory: canonicalProject,
+      unlimited: true,
+    });
+    expect(onProjectDirectoryChanged).toHaveBeenCalledWith("atlas");
+
+    // openWorkspace opens the bound project directory.
+    await service.openWorkspace("atlas");
+    expect(openPath).toHaveBeenLastCalledWith(canonicalProject);
+
+    // Clear back to managed workspace.
+    await expect(service.setProjectDirectory("atlas", null)).resolves.toMatchObject({ projectDirectory: null });
+
+    // Bind via native picker; cancel leaves it unchanged.
+    selectDirectory.mockResolvedValueOnce(null);
+    await expect(service.pickProjectDirectory("atlas")).resolves.toMatchObject({ projectDirectory: null });
+    selectDirectory.mockResolvedValueOnce(project);
+    await expect(service.pickProjectDirectory("atlas")).resolves.toMatchObject({ projectDirectory: canonicalProject });
+
+    // Rejects invalid project directories.
+    const filePath = path.join(root, "not-a-dir.txt");
+    await writeFile(filePath, "hi");
+    await expect(service.setProjectDirectory("atlas", "relative/path")).rejects.toMatchObject({
       code: "invalid_request",
-      message: expect.stringContaining("This workspace is full"),
+    });
+    await expect(service.setProjectDirectory("atlas", path.join(root, "missing"))).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(service.setProjectDirectory("atlas", filePath)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(service.setProjectDirectory("atlas", dataDirectory)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(service.setProjectDirectory("atlas", path.join(dataDirectory, "workspaces"))).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    // An ancestor containing dataDirectory is also rejected.
+    await expect(service.setProjectDirectory("atlas", root)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    // Filesystem root is rejected.
+    await expect(validateProjectDirectory(path.parse(project).root)).rejects.toMatchObject({
+      code: "invalid_request",
     });
   });
 
@@ -167,7 +229,7 @@ describe("WorkspaceService", () => {
   });
 
   it("copies picked files into the inbox without replacing existing ones", async () => {
-    const { service, picks, workspaceDirectory } = await setup(["notes.txt", "data.csv"]);
+    const { service, picks, workspaceDirectory } = await setup(["notes.txt", "data.csv"], async () => 5 * GIB);
     await writeFile(path.join(picks, "notes.txt"), "hello", "utf8");
     await writeFile(path.join(picks, "data.csv"), "a,b", "utf8");
     await mkdir(path.join(workspaceDirectory, "inbox"));
@@ -181,242 +243,44 @@ describe("WorkspaceService", () => {
     ]);
     expect(await readFile(path.join(workspaceDirectory, "inbox", "notes.txt"), "utf8")).toBe("older");
     expect(await readFile(path.join(workspaceDirectory, "inbox", "notes (2).txt"), "utf8")).toBe("hello");
-    expect(result.workspace.usedBytes).toBe(13);
+    expect(result.workspace.unlimited).toBe(true);
   });
 
-  it("resizes a Wisp's workspace and keeps the size in its config directory", async () => {
-    const { service, configDirectory } = await setup();
-    const larger = WORKSPACE_QUOTA_PRESETS[WORKSPACE_QUOTA_PRESETS.indexOf(WORKSPACE_QUOTA_BYTES) + 1]!;
+  it("stops new attachments and uploads once the disk is down to the reserve, without measuring workspace files", async () => {
+    let free = WORKSPACE_DISK_RESERVE_BYTES + 10;
+    const { service, picks, workspaceDirectory } = await setup(["big.bin"], async () => free);
+    await writeFile(path.join(picks, "big.bin"), "x".repeat(20), "utf8");
 
-    const before = await service.getView("atlas");
-    expect(before).toMatchObject({ usedBytes: 0, quotaBytes: WORKSPACE_QUOTA_BYTES });
-    expect(before.maxQuotaBytes).toBeGreaterThanOrEqual(WORKSPACE_QUOTA_BYTES);
-
-    await expect(service.setQuota("atlas", larger)).resolves.toMatchObject({ quotaBytes: larger });
-    expect(await readWorkspaceQuota(configDirectory)).toBe(larger);
-    await expect(service.getView("atlas")).resolves.toMatchObject({ quotaBytes: larger });
-
-    await expect(service.setQuota("atlas", larger + 1)).rejects.toMatchObject({ code: "invalid_request" });
-    await expect(service.setQuota("other", larger)).rejects.toThrow();
-  });
-
-  it("refuses to grow past the free disk space but always allows shrinking", async () => {
-    const { configDirectory, workspaceDirectory } = await setup();
-    // Sizes above the default, which a new workspace starts with.
-    const [second, third] = WORKSPACE_QUOTA_PRESETS.filter((size) => size > WORKSPACE_QUOTA_BYTES) as [number, number];
-    const [smallest] = WORKSPACE_QUOTA_PRESETS as [number];
-    const service = new WorkspaceService({
-      resolveDirectories: () => ({ workspaceDirectory, configDirectory }),
-      openPath: async () => undefined,
-      selectFiles: async () => [],
-      freeDiskBytes: async () => second,
-    });
-
-    await expect(service.getView("atlas")).resolves.toMatchObject({ maxQuotaBytes: second });
-    await expect(service.setQuota("atlas", third)).rejects.toMatchObject({
-      code: "invalid_request",
-      message: expect.stringContaining("does not have room"),
-    });
-    await expect(service.setQuota("atlas", second)).resolves.toMatchObject({ quotaBytes: second });
-    await expect(service.setQuota("atlas", smallest)).resolves.toMatchObject({ quotaBytes: smallest });
-  });
-
-  it("offers sizes below the default and measures room for a Wisp not created yet", async () => {
-    const { configDirectory, workspaceDirectory, root } = await setup();
-    const [smallest] = WORKSPACE_QUOTA_PRESETS as [number];
-    expect(smallest).toBeLessThan(WORKSPACE_QUOTA_BYTES);
-    const measured: string[] = [];
-    const service = new WorkspaceService({
-      resolveDirectories: () => ({ workspaceDirectory, configDirectory }),
-      openPath: async () => undefined,
-      selectFiles: async () => [],
-      freeDiskBytes: async (directory) => {
-        measured.push(directory);
-        return WORKSPACE_QUOTA_BYTES;
-      },
-      workspaceRoot: path.join(root, "workspaces"),
-    });
-
-    await expect(service.newWorkspaceRoom()).resolves.toBe(WORKSPACE_QUOTA_BYTES);
-    expect(measured).toEqual([path.join(root, "workspaces")]);
-    await expect(service.setQuota("atlas", smallest)).resolves.toMatchObject({ quotaBytes: smallest });
-    expect(await readWorkspaceQuota(configDirectory)).toBe(smallest);
-  });
-
-  it("reports a resize only once it is saved", async () => {
-    const { configDirectory, workspaceDirectory } = await setup();
-    const [second, third] = WORKSPACE_QUOTA_PRESETS.filter((size) => size > WORKSPACE_QUOTA_BYTES) as [number, number];
-    const onQuotaChanged = vi.fn();
-    const service = new WorkspaceService({
-      resolveDirectories: () => ({ workspaceDirectory, configDirectory }),
-      openPath: async () => undefined,
-      selectFiles: async () => [],
-      freeDiskBytes: async () => second,
-      onQuotaChanged,
-    });
-
-    await expect(service.setQuota("atlas", third)).rejects.toBeTruthy();
-    expect(onQuotaChanged).not.toHaveBeenCalled();
-    await service.setQuota("atlas", second);
-    expect(onQuotaChanged).toHaveBeenCalledWith("atlas");
-  });
-
-  it("enforces a resized workspace's size on attachments", async () => {
-    const { service, picks, configDirectory } = await setup(["big.bin"], 1024);
-    await writeFile(path.join(picks, "big.bin"), "x".repeat(10), "utf8");
-    // A saved size wins over the default the service was given.
-    await mkdir(configDirectory, { recursive: true });
-    await writeFile(path.join(configDirectory, WORKSPACE_SETTINGS_FILE), JSON.stringify({ quotaBytes: 8 }), "utf8");
-
-    await expect(service.attach("atlas")).rejects.toMatchObject({ message: expect.stringContaining("of 8 B used") });
-  });
-
-  it("offers 1 GiB between 512 MiB and 2 GiB", async () => {
-    const { configDirectory, workspaceDirectory } = await setup();
-    expect(WORKSPACE_QUOTA_PRESETS.slice(WORKSPACE_QUOTA_PRESETS.indexOf(WORKSPACE_QUOTA_BYTES), -3)).toEqual([
-      512 * MIB,
-      GIB,
-      2 * GIB,
-    ]);
-    expect(formatBytes(GIB)).toBe("1.0 GiB");
-    expect(largestQuota(1.5 * GIB)).toBe(GIB);
-    const service = new WorkspaceService({
-      resolveDirectories: () => ({ workspaceDirectory, configDirectory }),
-      openPath: async () => undefined,
-      selectFiles: async () => [],
-      freeDiskBytes: async () => 1.5 * GIB,
-    });
-
-    await expect(service.getView("atlas")).resolves.toMatchObject({ maxQuotaBytes: GIB });
-    await expect(service.setQuota("atlas", GIB)).resolves.toMatchObject({ quotaBytes: GIB, unlimited: false });
-    await expect(service.setQuota("atlas", 2 * GIB)).rejects.toMatchObject({
-      message: expect.stringContaining("does not have room"),
-    });
-  });
-
-  it("gives a workspace no size, keeping the last one for older builds and still measuring it", async () => {
-    const { configDirectory, workspaceDirectory, picks } = await setup();
-    await writeFile(path.join(picks, "notes.txt"), "0123456789");
-    const service = new WorkspaceService({
-      resolveDirectories: () => ({ workspaceDirectory, configDirectory }),
-      openPath: async () => undefined,
-      selectFiles: async () => [path.join(picks, "notes.txt")],
-      quotaBytes: 8,
-      freeDiskBytes: async () => 10 * GIB,
-    });
-    await expect(service.attach("atlas")).rejects.toMatchObject({ message: expect.stringContaining("of 8 B used") });
-
-    await expect(service.setQuota("atlas", null)).resolves.toMatchObject({
-      unlimited: true,
-      freeDiskBytes: 10 * GIB,
-      quotaBytes: 10 * GIB - WORKSPACE_DISK_RESERVE_BYTES,
-    });
-    expect(JSON.parse(await readFile(path.join(configDirectory, WORKSPACE_SETTINGS_FILE), "utf8"))).toEqual({
-      quotaBytes: 8,
-      unlimited: true,
-    });
-    expect(await readWorkspaceQuota(configDirectory)).toBeNull();
-
-    // Past the size it had, files still fit, and what the workspace holds is still measured.
-    const { workspace } = await service.attach("atlas");
-    expect(workspace).toMatchObject({ usedBytes: 10, unlimited: true, quotaBytes: 10 + 10 * GIB - GIB });
-    expect(workspaceUsage(workspace)).toEqual({ share: null, percent: null, nearlyFull: false, full: false });
-  });
-
-  it("stops new files in a workspace without a size once its disk is down to the reserve", async () => {
-    const { configDirectory, workspaceDirectory, picks } = await setup();
-    await writeFile(path.join(picks, "notes.txt"), "0123456789");
-    let free = WORKSPACE_DISK_RESERVE_BYTES + 100;
-    const service = new WorkspaceService({
-      resolveDirectories: () => ({ workspaceDirectory, configDirectory }),
-      openPath: async () => undefined,
-      selectFiles: async () => [path.join(picks, "notes.txt")],
-      freeDiskBytes: async () => free,
-    });
-    await service.setQuota("atlas", null);
-
-    await expect(service.attach("atlas")).resolves.toMatchObject({ files: [expect.objectContaining({ size: 10 })] });
-    free = WORKSPACE_DISK_RESERVE_BYTES + 5;
     await expect(service.attach("atlas")).rejects.toMatchObject({
       code: "invalid_request",
-      message: expect.stringContaining("its disk is almost full"),
+      message: expect.stringContaining("disk is almost full"),
     });
-    await expect(
-      service.receive("atlas", { name: "more.txt", size: 10 }, (async function* () {})()),
-    ).rejects.toMatchObject({ message: expect.stringContaining("Wisp keeps 1.0 GiB free") });
-    await expect(service.getView("atlas")).resolves.toMatchObject({ usedBytes: 10, unlimited: true });
-    expect(workspaceUsage(await service.getView("atlas"))).toMatchObject({ full: false, percent: null });
-    free = WORKSPACE_DISK_RESERVE_BYTES;
-    expect(workspaceUsage(await service.getView("atlas"))).toMatchObject({ full: true, nearlyFull: true });
-  });
-
-  it("checks a workspace without a size against the disk only, without measuring it", async () => {
-    const { workspaceDirectory } = await setup();
-    await chmod(workspaceDirectory, 0o000);
-    try {
-      // Measuring the unreadable folder would throw; the disk check never reads it.
-      await expect(assertWorkspaceCapacity(workspaceDirectory, 10, null, async () => 2 * GIB)).resolves.toBeUndefined();
-      await expect(assertWorkspaceCapacity(workspaceDirectory, 10, null, async () => GIB)).rejects.toMatchObject({
+    await expect(service.receive("atlas", { name: "big.bin", size: 20 }, chunks("x".repeat(20)))).rejects.toMatchObject(
+      {
         code: "invalid_request",
-      });
-    } finally {
-      await chmod(workspaceDirectory, 0o700);
-    }
-  });
-
-  it("gives a workspace without a size a size again, needing disk room only to grow past what it holds", async () => {
-    const { configDirectory, workspaceDirectory } = await setup();
-    const [smallest] = WORKSPACE_QUOTA_PRESETS as [number];
-    const service = new WorkspaceService({
-      resolveDirectories: () => ({ workspaceDirectory, configDirectory }),
-      openPath: async () => undefined,
-      selectFiles: async () => [],
-      freeDiskBytes: async () => 3 * GIB,
-    });
-    await service.setQuota("atlas", null);
-
-    await expect(service.setQuota("atlas", 10 * GIB)).rejects.toMatchObject({
-      message: expect.stringContaining("does not have room"),
-    });
-    await expect(service.setQuota("atlas", smallest)).resolves.toMatchObject({
-      quotaBytes: smallest,
-      unlimited: false,
-    });
-    expect(JSON.parse(await readFile(path.join(configDirectory, WORKSPACE_SETTINGS_FILE), "utf8"))).toEqual({
-      quotaBytes: smallest,
-    });
-    await expect(readWorkspaceSizeSetting(configDirectory)).resolves.toEqual({
-      quotaBytes: smallest,
-      unlimited: false,
-    });
-  });
-
-  it("reports a damaged size setting instead of falling back to the default", async () => {
-    const { configDirectory } = await setup();
-    await expect(readWorkspaceQuota(configDirectory)).resolves.toBe(WORKSPACE_QUOTA_BYTES);
-    await mkdir(configDirectory, { recursive: true });
-    await writeFile(path.join(configDirectory, WORKSPACE_SETTINGS_FILE), "{", "utf8");
-    await expect(readWorkspaceQuota(configDirectory)).rejects.toMatchObject({ code: "internal_error" });
-    await writeFile(
-      path.join(configDirectory, WORKSPACE_SETTINGS_FILE),
-      JSON.stringify({ quotaBytes: WORKSPACE_QUOTA_BYTES, unlimited: "yes" }),
-      "utf8",
+        message: expect.stringContaining("disk is almost full"),
+      },
     );
-    await expect(readWorkspaceQuota(configDirectory)).rejects.toMatchObject({ code: "internal_error" });
-    // Without the size older builds apply, the setting is damaged even when it asks for none.
-    await writeFile(path.join(configDirectory, WORKSPACE_SETTINGS_FILE), JSON.stringify({ unlimited: true }), "utf8");
-    await expect(readWorkspaceQuota(configDirectory)).rejects.toMatchObject({ code: "internal_error" });
+    await expect(
+      assertDiskReserve(workspaceDirectory, 20, "before adding more files", async () => free),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("disk is almost full"),
+    });
+
+    free = WORKSPACE_DISK_RESERVE_BYTES + 100;
+    await expect(service.attach("atlas")).resolves.toMatchObject({ files: [{ name: "big.bin", size: 20 }] });
   });
 
-  it("finds workspace files by name first, then by path, shallowest first", async () => {
+  it("searches workspace files shallowest first, case-insensitively", async () => {
     const { service, workspaceDirectory } = await setup();
     await mkdir(path.join(workspaceDirectory, "docs", "plans"), { recursive: true });
-    await writeFile(path.join(workspaceDirectory, "notes.md"), "");
-    await writeFile(path.join(workspaceDirectory, "docs", "plans", "launch.md"), "");
+    await writeFile(path.join(workspaceDirectory, "README.md"), "");
     await writeFile(path.join(workspaceDirectory, "docs", "plan.md"), "");
+    await writeFile(path.join(workspaceDirectory, "docs", "plans", "launch.md"), "");
 
     expect(await service.searchFiles({ conversationId: "atlas", query: "" })).toEqual({
-      paths: ["notes.md", "docs/plan.md", "docs/plans/launch.md"],
+      paths: ["README.md", "docs/plan.md", "docs/plans/launch.md"],
       empty: false,
     });
     expect((await service.searchFiles({ conversationId: "atlas", query: "PLAN" })).paths).toEqual([
@@ -443,7 +307,7 @@ describe("WorkspaceService", () => {
     await writeFile(path.join(workspaceDirectory, "server.log"), "");
     await writeFile(path.join(workspaceDirectory, "node_modules", "left-pad", "index.js"), "");
     await writeFile(path.join(root, "outside.txt"), "");
-    await symlink(path.join(root, "outside.txt"), path.join(workspaceDirectory, "outside.txt"));
+    await symlink(path.join(root, "outside.txt"), path.join(workspaceDirectory, "outside.txt")).catch(() => undefined);
 
     expect(await listWorkspaceFiles(workspaceDirectory)).toEqual([
       ".gitignore",
@@ -477,28 +341,19 @@ describe("WorkspaceService", () => {
   });
 
   it("returns no files when the picker is dismissed", async () => {
-    const { service } = await setup();
-    await expect(service.attach("atlas")).resolves.toMatchObject({ files: [], workspace: { usedBytes: 0 } });
-  });
-
-  it("rejects attachments that would exceed the quota and copies nothing", async () => {
-    const { service, picks, workspaceDirectory } = await setup(["big.bin"], 10);
-    await writeFile(path.join(picks, "big.bin"), "x".repeat(8), "utf8");
-    await writeFile(path.join(workspaceDirectory, "existing.txt"), "1234", "utf8");
-
-    await expect(service.attach("atlas")).rejects.toMatchObject({
-      code: "invalid_request",
-      message: expect.stringContaining("workspace is full"),
-    });
-    expect(await measureDirectory(workspaceDirectory)).toBe(4);
+    const { service } = await setup([], async () => 5 * GIB);
+    await expect(service.attach("atlas")).resolves.toMatchObject({ files: [], workspace: { unlimited: true } });
   });
 
   it("rejects folders and too many files", async () => {
-    const folder = await setup(["folder"]);
+    const folder = await setup(["folder"], async () => 5 * GIB);
     await mkdir(path.join(folder.picks, "folder"));
     await expect(folder.service.attach("atlas")).rejects.toMatchObject({ code: "invalid_request" });
 
-    const many = await setup(Array.from({ length: 21 }, (_, index) => `${index}.txt`));
+    const many = await setup(
+      Array.from({ length: 21 }, (_, index) => `${index}.txt`),
+      async () => 5 * GIB,
+    );
     await expect(many.service.attach("atlas")).rejects.toMatchObject({
       message: expect.stringContaining("at most 20"),
     });
@@ -511,7 +366,7 @@ async function* chunks(...parts: string[]): AsyncIterable<Uint8Array> {
 
 describe("WorkspaceService.receive", () => {
   it("stores a streamed file in the inbox without replacing existing ones", async () => {
-    const { service, workspaceDirectory } = await setup();
+    const { service, workspaceDirectory } = await setup([], async () => 5 * GIB);
     await mkdir(path.join(workspaceDirectory, "inbox"));
     await writeFile(path.join(workspaceDirectory, "inbox", "notes.txt"), "older", "utf8");
 
@@ -530,7 +385,7 @@ describe("WorkspaceService.receive", () => {
   });
 
   it("keeps nothing from a file that arrived shorter or longer than declared", async () => {
-    const { service, workspaceDirectory } = await setup();
+    const { service, workspaceDirectory } = await setup([], async () => 5 * GIB);
     for (const [size, parts] of [
       [10, ["short"]],
       [3, ["too", " long"]],
@@ -541,15 +396,6 @@ describe("WorkspaceService.receive", () => {
       });
     }
     expect(await readdir(path.join(workspaceDirectory, "inbox"))).toEqual([]);
-  });
-
-  it("refuses a file that would exceed the quota before reading it", async () => {
-    const { service, workspaceDirectory } = await setup([], 10);
-    await writeFile(path.join(workspaceDirectory, "existing.txt"), "1234", "utf8");
-    await expect(service.receive("atlas", { name: "big.bin", size: 8 }, chunks("x".repeat(8)))).rejects.toMatchObject({
-      message: expect.stringContaining("workspace is full"),
-    });
-    expect(await measureDirectory(workspaceDirectory)).toBe(4);
   });
 });
 
@@ -562,7 +408,7 @@ describe("measureDirectory", () => {
     await mkdir(path.join(workspace, "nested"), { recursive: true });
     await writeFile(outside, "x".repeat(100), "utf8");
     await writeFile(path.join(workspace, "nested", "a.txt"), "abc", "utf8");
-    await symlink(outside, path.join(workspace, "link.txt"));
+    await symlink(outside, path.join(workspace, "link.txt")).catch(() => undefined);
 
     expect(await measureDirectory(workspace)).toBe(3);
     expect(await measureDirectory(path.join(root, "missing"))).toBe(0);
@@ -584,7 +430,7 @@ describe("measureDirectory", () => {
   });
 
   it("refuses to report a lower bound when part of the folder cannot be read", async () => {
-    if (process.getuid?.() === 0) return;
+    if (process.getuid?.() === 0 || process.platform === "win32") return;
     const root = await mkdtemp(path.join(os.tmpdir(), "wisp-measure-"));
     directories.push(root);
     const locked = path.join(root, "locked");
@@ -601,14 +447,17 @@ describe("measureDirectory", () => {
 
 describe("workspaceUsage", () => {
   it("shows a sized workspace's share, nearly full from 90% and full at its size", () => {
-    expect(workspaceUsage({ usedBytes: 0, quotaBytes: GIB })).toEqual({
+    expect(workspaceUsage({ usedBytes: 0, quotaBytes: GIB, unlimited: false })).toEqual({
       share: 0,
       percent: 0,
       nearlyFull: false,
       full: false,
     });
-    expect(workspaceUsage({ usedBytes: 0.9 * GIB, quotaBytes: GIB })).toMatchObject({ percent: 90, nearlyFull: true });
-    expect(workspaceUsage({ usedBytes: 2 * GIB, quotaBytes: GIB })).toEqual({
+    expect(workspaceUsage({ usedBytes: 0.9 * GIB, quotaBytes: GIB, unlimited: false })).toMatchObject({
+      percent: 90,
+      nearlyFull: true,
+    });
+    expect(workspaceUsage({ usedBytes: 2 * GIB, quotaBytes: GIB, unlimited: false })).toEqual({
       share: 200,
       percent: 100,
       nearlyFull: true,
@@ -679,5 +528,12 @@ describe("attachment helpers", () => {
     ]) {
       expect(splitMessageAttachments(message)).toEqual({ text: message, attachments: [] });
     }
+  });
+});
+
+describe("largestQuota", () => {
+  it("picks the largest preset fitting the available room", () => {
+    expect(largestQuota(WORKSPACE_QUOTA_BYTES)).toBe(WORKSPACE_QUOTA_BYTES);
+    expect(largestQuota(0)).toBe(WORKSPACE_QUOTA_PRESETS[0]);
   });
 });

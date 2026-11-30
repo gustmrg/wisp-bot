@@ -5,7 +5,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BROWSER_TOOL, BrowserService, sensitiveAction } from "../backend/browser-service.js";
-import type { AttachedContainerProcess } from "../backend/container-cli.js";
+import {
+  BROWSER_PROFILE_DIRECTORY,
+  type BrowserProcess,
+  type HostBrowserSpec,
+} from "../backend/host-browser-manager.js";
 import { ownConversation } from "../backend/integration-tool-source.js";
 import { evaluateToolPolicy } from "../backend/tool-authorization-broker.js";
 import { BROWSER_IDLE_MS, type ContainerRuntimeStatus } from "../shared/execution.js";
@@ -27,19 +31,20 @@ const PAGE = {
   snapshot: '- button "Place order" [ref=e5]',
 };
 
-/** A driver that answers from `answer`, the way the one in the browser container does, and records what it was asked. */
+/** A driver that answers from `answer`, the way the host browser driver does, and records what it was asked. */
 function fakeDriver(answer: (request: Request) => Answer | undefined) {
   const requests: Request[] = [];
-  const processes: Array<{ ended: boolean; killed: boolean; finish: (code: number | null) => void }> = [];
+  const processes: Array<{
+    ended: boolean;
+    killed: boolean;
+    finish: (code: number | null) => void;
+  }> = [];
   const manager = {
     startBrowser: vi.fn(
-      async (
-        _spec: { storageId: string; localNetwork: boolean },
-        handlers: { onStdout: (data: Buffer) => void },
-      ): Promise<AttachedContainerProcess> => {
+      async (_spec: HostBrowserSpec, handlers: { onStdout: (data: Buffer) => void }): Promise<BrowserProcess> => {
         let finish!: (code: number | null) => void;
-        const done = new Promise<number | null>((resolve) => {
-          finish = resolve;
+        const done = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+          finish = (exitCode) => resolve({ exitCode, signal: null });
         });
         const state = { ended: false, killed: false, finish };
         processes.push(state);
@@ -52,7 +57,7 @@ function fakeDriver(answer: (request: Request) => Answer | undefined) {
             if (reply)
               queueMicrotask(() => handlers.onStdout(Buffer.from(`${JSON.stringify({ id: request.id, ...reply })}\n`)));
           },
-          end: () => {
+          close: () => {
             state.ended = true;
             finish(0);
           },
@@ -63,7 +68,7 @@ function fakeDriver(answer: (request: Request) => Answer | undefined) {
         };
       },
     ),
-    closeBrowser: vi.fn(async (_storageId: string, browser: AttachedContainerProcess) => browser.end()),
+    closeBrowser: vi.fn(async (_storageId: string, browser: BrowserProcess) => browser.close?.()),
   };
   return { manager, requests, processes };
 }
@@ -71,6 +76,7 @@ function fakeDriver(answer: (request: Request) => Answer | undefined) {
 async function setup(
   options: {
     browser?: boolean;
+    browserPersistentProfile?: boolean;
     runtime?: ContainerRuntimeStatus;
     answer?: (request: Request) => Answer | undefined;
   } = {},
@@ -85,7 +91,13 @@ async function setup(
   await mkdir(wisp.configDirectory, { recursive: true });
   await writeFile(
     path.join(wisp.configDirectory, "execution-settings.json"),
-    JSON.stringify({ mode: "off", image: null, localNetwork: false, browser: options.browser ?? true }),
+    JSON.stringify({
+      mode: "off",
+      image: null,
+      localNetwork: false,
+      browser: options.browser ?? true,
+      browserPersistentProfile: options.browserPersistentProfile ?? false,
+    }),
   );
   const driver = fakeDriver(options.answer ?? (() => ({ ok: true, result: PAGE })));
   const authorize = vi.fn(async (_request: { category: string; summary: string; scope: unknown }) => undefined);
@@ -96,9 +108,9 @@ async function setup(
     },
     authorizationBroker: { authorize },
     manager: driver.manager,
-    runtime: { status: async () => options.runtime ?? { available: true, name: "docker", version: "29.0.0" } },
+    runtime: { status: async () => options.runtime ?? { available: true, name: "host", version: "1.65.1" } },
   });
-  return { service, authorize, ...driver };
+  return { service, authorize, wisp, ...driver };
 }
 
 type BrowserTool = {
@@ -117,7 +129,7 @@ async function browserTool(service: BrowserService): Promise<BrowserTool> {
 }
 
 describe("BrowserService", () => {
-  it("offers the browser only to a Wisp that has one, in its own conversation, with a container program", async () => {
+  it("offers the browser only to a Wisp that has one, in its own conversation, when the host browser is available", async () => {
     expect((await (await setup()).service.getSnapshot(ownConversation("atlas"))).activeNames).toEqual([BROWSER_TOOL]);
     expect((await (await setup({ browser: false })).service.getSnapshot(ownConversation("atlas"))).activeNames).toEqual(
       [],
@@ -128,7 +140,7 @@ describe("BrowserService", () => {
   });
 
   it("opens a page without asking and returns its snapshot as untrusted data", async () => {
-    const { service, authorize, manager, requests } = await setup();
+    const { service, authorize, manager, requests, wisp } = await setup();
     const tool = await browserTool(service);
 
     const result = await tool.execute("call-1", { action: "open", url: "https://shop.example.com/cart" });
@@ -143,7 +155,7 @@ describe("BrowserService", () => {
       undefined,
     );
     expect(manager.startBrowser).toHaveBeenCalledWith(
-      { storageId: "s1", localNetwork: false },
+      { storageId: "s1", workspaceDirectory: wisp.workspaceDirectory, profileDirectory: undefined },
       expect.anything(),
       undefined,
     );
@@ -158,6 +170,23 @@ describe("BrowserService", () => {
     expect(manager.startBrowser).toHaveBeenCalledTimes(1);
   });
 
+  it("passes a persistent profile directory inside configDirectory when Keep browser profile is enabled", async () => {
+    const { service, manager, wisp } = await setup({ browserPersistentProfile: true });
+    const tool = await browserTool(service);
+
+    await tool.execute("call-1", { action: "open", url: "https://shop.example.com/cart" });
+
+    expect(manager.startBrowser).toHaveBeenCalledWith(
+      {
+        storageId: "s1",
+        workspaceDirectory: wisp.workspaceDirectory,
+        profileDirectory: path.join(wisp.configDirectory, BROWSER_PROFILE_DIRECTORY),
+      },
+      expect.anything(),
+      undefined,
+    );
+  });
+
   it("refuses addresses that are not http or https before starting a browser", async () => {
     const { service, manager } = await setup();
     const tool = await browserTool(service);
@@ -168,13 +197,15 @@ describe("BrowserService", () => {
     expect(manager.startBrowser).not.toHaveBeenCalled();
   });
 
-  it("asks before clicking a button, and not before following a link", async () => {
-    let kind = "button";
+  it("asks before submitting a data-sending form, and not before clicking ordinary buttons or following links", async () => {
+    let info: { kind: string; label: string; form: { method: string; password: boolean } | null } = {
+      kind: "submit",
+      label: "Place order",
+      form: { method: "post", password: false },
+    };
     const { service, authorize, requests } = await setup({
       answer: (request) =>
-        request.action === "describe"
-          ? { ok: true, result: { kind, label: "Place order", form: null, url: PAGE.url } }
-          : { ok: true, result: PAGE },
+        request.action === "describe" ? { ok: true, result: { ...info, url: PAGE.url } } : { ok: true, result: PAGE },
     });
     const tool = await browserTool(service);
 
@@ -182,15 +213,19 @@ describe("BrowserService", () => {
     expect(authorize).toHaveBeenLastCalledWith(
       expect.objectContaining({
         category: "browser_submit",
-        summary: "Click the button “Place order” on shop.example.com",
+        summary: "Send a form with “Place order” on shop.example.com",
         scope: { kind: "browser", value: "shop.example.com" },
       }),
       undefined,
     );
     expect(requests.map(({ action }) => action)).toEqual(["describe", "click"]);
 
-    kind = "link";
+    info = { kind: "button", label: "Next page", form: null };
     await tool.execute("call-2", { action: "click", ref: "e6" });
+    expect(authorize).toHaveBeenLastCalledWith(expect.objectContaining({ category: "browser" }), undefined);
+
+    info = { kind: "link", label: "Docs", form: null };
+    await tool.execute("call-3", { action: "click", ref: "e7" });
     expect(authorize).toHaveBeenLastCalledWith(expect.objectContaining({ category: "browser" }), undefined);
   });
 
@@ -198,7 +233,10 @@ describe("BrowserService", () => {
     const { service, authorize, requests } = await setup({
       answer: (request) =>
         request.action === "describe"
-          ? { ok: true, result: { kind: "button", label: "Buy", form: null, url: PAGE.url } }
+          ? {
+              ok: true,
+              result: { kind: "submit", label: "Buy", form: { method: "post", password: false }, url: PAGE.url },
+            }
           : { ok: true, result: PAGE },
     });
     authorize.mockRejectedValueOnce(new Error("The tool action was denied."));
@@ -208,19 +246,17 @@ describe("BrowserService", () => {
     expect(requests.map(({ action }) => action)).toEqual(["describe"]);
   });
 
-  it("tells what asks: buttons, forms sent with POST or a password, and typed passwords", () => {
+  it("tells what asks: forms sent with POST or a password, and typed passwords, not ordinary buttons", () => {
     const at = { url: "https://example.com/login" };
     const get = { method: "get", password: false };
     const post = { method: "post", password: false };
     const click = { action: "click" } as const;
     expect(sensitiveAction(click, { kind: "link", label: "Docs", form: null, ...at })).toBeUndefined();
     expect(sensitiveAction(click, { kind: "other", label: "", form: null, ...at })).toBeUndefined();
+    expect(sensitiveAction(click, { kind: "button", label: "Menu", form: null, ...at })).toBeUndefined();
     expect(sensitiveAction(click, { kind: "submit", label: "Search", form: get, ...at })).toBeUndefined();
     expect(sensitiveAction(click, { kind: "submit", label: "Sign in", form: post, ...at })).toBe(
       "Send a form with “Sign in” on example.com",
-    );
-    expect(sensitiveAction(click, { kind: "button", label: "", form: null, ...at })).toBe(
-      "Click a button on example.com",
     );
     expect(
       sensitiveAction(click, { kind: "submit", label: "Go", form: { method: "get", password: true }, ...at }),
@@ -323,16 +359,10 @@ describe("BrowserService", () => {
 });
 
 describe("browser policy", () => {
-  it("allows reading, asks before sending, and lets a Block rule stop either", () => {
-    const settings = { autoReview: true, rules: [] };
-    expect(evaluateToolPolicy(settings, "browser", "browser")).toBe("allow");
-    expect(evaluateToolPolicy(settings, "browser_submit", "browser")).toBe("ask");
-    expect(evaluateToolPolicy(settings, "browser", "workspace_path")).toBe("block");
-    const blocked = { autoReview: true, rules: [{ id: "b", action: "browser_submit", behavior: "block" as const }] };
-    expect(evaluateToolPolicy(blocked, "browser_submit", "browser")).toBe("block");
-    expect(evaluateToolPolicy(blocked, "browser", "browser")).toBe("allow");
-    const allowed = { autoReview: true, rules: [{ id: "a", action: "browser_submit", behavior: "allow" as const }] };
-    // Sending something always asks; only risk mode answers for the user.
-    expect(evaluateToolPolicy(allowed, "browser_submit", "browser")).toBe("ask");
+  it("allows reading and navigation, asks before submitting forms or passwords, and requires browser scope", () => {
+    expect(evaluateToolPolicy("browser", "browser")).toBe("allow");
+    expect(evaluateToolPolicy("browser_submit", "browser")).toBe("ask");
+    expect(evaluateToolPolicy("browser", "workspace_path")).toBe("block");
+    expect(evaluateToolPolicy("browser_submit", "workspace_path")).toBe("block");
   });
 });

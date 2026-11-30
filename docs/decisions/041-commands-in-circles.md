@@ -1,6 +1,6 @@
 # ADR 041: Commands in circles
 
-- Status: Accepted
+- Status: Superseded by [ADR 052](052-host-execution-and-simpler-permissions.md)
 - Date: 2026-11-01
 - Decision owners: Wisp maintainer, backend and security boundary
 - Scope: How a circle's members run commands in its shared workspace

@@ -622,8 +622,8 @@ function WispAccessForm({
                 </div>
                 <p className={policy.allowEverything ? "leading-relaxed text-warning" : "leading-relaxed text-dim"}>
                   {policy.allowEverything
-                    ? "Risk mode: this Wisp creates and edits files, writes to connected apps and calls MCP tools, including ones that send workspace files, without asking you first. Block rules still apply, and skills and jobs still need your review."
-                    : "Turn on to let this Wisp act on its own: no approval cards for files, apps or MCP tools. Skills and jobs still need your review."}
+                    ? "Autonomous mode: this Wisp writes to connected apps, calls MCP tools (including ones that send workspace files), submits browser forms, and saves memory and skills without asking you first. Scheduled jobs and Wisp or circle changes still ask for review."
+                    : "Turn on to let this Wisp act on its own: no approval cards for apps, MCP tools, browser form submissions, memory, or skills. Scheduled jobs and Wisp or circle changes still ask for review."}
                 </p>
               </div>
               {FILE_CATEGORIES.map((category) => {
@@ -660,7 +660,7 @@ function WispAccessForm({
                       policy.allowEverything && own !== "block"
                         ? "Allowed by Allow everything."
                         : own === undefined
-                          ? "Follows Settings → General → Auto-review."
+                          ? "Allowed by default."
                           : undefined
                     }
                   />

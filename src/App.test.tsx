@@ -344,7 +344,15 @@ function createApi(initialState: ConversationStateView): WispApi {
     })),
     setWorkspaceQuota: vi.fn(async () => ({
       ok: true as const,
-      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: false },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+    })),
+    setWorkspaceProjectDirectory: vi.fn(async () => ({
+      ok: true as const,
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+    })),
+    pickWorkspaceProjectDirectory: vi.fn(async () => ({
+      ok: true as const,
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
     })),
     getWispSetup: vi.fn(async () => ({
       ok: true as const,

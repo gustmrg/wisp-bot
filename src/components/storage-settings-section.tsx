@@ -4,7 +4,6 @@ import { RefreshCwIcon, SearchIcon } from "lucide-react";
 import { ChatAvatar } from "@/components/chat-avatar";
 import { StorageInspector } from "@/components/storage-inspector";
 import { LargestConsumers, StorageOverview, type InspectTarget } from "@/components/storage-overview";
-import { WorkspaceSizeSelect } from "@/components/workspace-size-select";
 import {
   ConfirmAction,
   SettingsCard,
@@ -24,7 +23,7 @@ import { ActiveConnectionContext } from "@/features/connections/active-connectio
 import { Wisp } from "@/components/wisp";
 import type { ChatView } from "@/chat-data";
 import type { StorageArchive, StorageSummary, StorageWorkspace } from "../../shared/storage";
-import { formatBytes, workspaceUsage, type WorkspaceView } from "../../shared/workspace";
+import { formatBytes, workspaceUsage } from "../../shared/workspace";
 
 export function StorageSettingsSection({
   initialConversationId,
@@ -86,31 +85,6 @@ export function StorageSettingsSection({
   );
   const inspected = summary?.workspaces.find((workspace) => workspace.conversationId === inspecting?.conversationId);
 
-  // A resize changes only the size; usage stays as measured, so every number on the page agrees.
-  function applyResize(conversationId: string, view: WorkspaceView) {
-    setState((current) =>
-      current.summary
-        ? {
-            ...current,
-            summary: {
-              ...current.summary,
-              workspaces: current.summary.workspaces.map((workspace) =>
-                workspace.conversationId === conversationId
-                  ? {
-                      ...workspace,
-                      quotaBytes: view.quotaBytes,
-                      maxQuotaBytes: view.maxQuotaBytes,
-                      unlimited: view.unlimited,
-                      ...(view.freeDiskBytes === undefined ? {} : { freeDiskBytes: view.freeDiskBytes }),
-                    }
-                  : workspace,
-              ),
-            },
-          }
-        : current,
-    );
-  }
-
   return (
     <section
       id="storage-settings-panel"
@@ -121,8 +95,8 @@ export function StorageSettingsSection({
         Storage
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        Files in workspaces on <strong className="font-medium text-foreground">{connectionName}</strong>. Conversations,
-        settings, and sessions aren't counted.
+        Files in managed workspaces on <strong className="font-medium text-foreground">{connectionName}</strong>.
+        External project folders, conversations, settings, and sessions aren't counted.
       </p>
 
       {inspected && inspecting ? (
@@ -133,7 +107,6 @@ export function StorageSettingsSection({
           initialSelection={inspecting.select}
           onClose={() => setInspecting(null)}
           onChanged={() => setRefreshCount((count) => count + 1)}
-          onResized={(view) => applyResize(inspected.conversationId, view)}
         />
       ) : (
         <>
@@ -199,7 +172,6 @@ export function StorageSettingsSection({
                         workspace={workspace}
                         conversation={conversationsById.get(workspace.conversationId)}
                         onInspect={(conversationId) => setInspecting({ conversationId })}
-                        onResized={(view) => applyResize(workspace.conversationId, view)}
                       />
                     ))}
                   </SettingsCard>
@@ -253,16 +225,13 @@ function WorkspaceRow({
   workspace,
   conversation,
   onInspect,
-  onResized,
 }: {
   workspace: StorageWorkspace;
   /** The Wisp's or circle's conversation, for its picture. */
   conversation?: ChatView;
   onInspect: (conversationId: string) => void;
-  onResized: (view: WorkspaceView) => void;
 }) {
-  // The text tells how far past its size a workspace is; the bar stops at full.
-  const { share, percent, nearlyFull, full } = workspaceUsage(workspace);
+  const { full } = workspaceUsage(workspace);
   return (
     <SettingsRow className="flex-wrap">
       <WorkspaceAvatar workspace={workspace} conversation={conversation} />
@@ -271,46 +240,18 @@ function WorkspaceRow({
           <SettingsRowTitle className="truncate">{workspace.name}</SettingsRowTitle>
           {full ? (
             <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-px text-2xs font-medium text-destructive">
-              {workspace.unlimited ? "Disk full" : "Full"}
+              Disk full
             </span>
           ) : null}
         </span>
         <SettingsRowDescription>
           {workspace.kind === "circle" ? "Circle · " : ""}
           {workspace.fileCount.toLocaleString("en-US")} {workspace.fileCount === 1 ? "file" : "files"} ·{" "}
-          {share === null
-            ? `${formatBytes(workspace.usedBytes)} · no size limit`
-            : `${formatBytes(workspace.usedBytes)} of ${formatBytes(workspace.quotaBytes)} (${share}%)`}
+          {formatBytes(workspace.usedBytes)}
           {workspace.partial ? " · partial" : ""}
         </SettingsRowDescription>
-        {percent === null ? null : (
-          <div
-            className="mt-1 h-1 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-label={`${workspace.name} usage`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-          >
-            <div
-              className={nearlyFull ? "h-full bg-destructive" : "h-full bg-primary"}
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-        )}
       </SettingsRowCopy>
       <div className="flex items-start gap-2">
-        <WorkspaceSizeSelect
-          conversationId={workspace.conversationId}
-          name={workspace.name}
-          usedBytes={workspace.usedBytes}
-          quotaBytes={workspace.quotaBytes}
-          maxQuotaBytes={workspace.maxQuotaBytes}
-          unlimited={workspace.unlimited}
-          freeDiskBytes={workspace.freeDiskBytes}
-          className="w-28"
-          onResized={onResized}
-        />
         <Button
           size="sm"
           variant="outline"

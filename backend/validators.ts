@@ -79,14 +79,15 @@ import type {
 } from "../shared/scheduled-messages.js";
 import { MAX_FILE_MENTION_QUERY_LENGTH } from "../shared/file-mentions.js";
 import {
+  MAX_PROJECT_DIRECTORY_LENGTH,
   WORKSPACE_QUOTA_PRESETS,
   type SearchWorkspaceFilesRequest,
+  type SetWorkspaceProjectDirectoryRequest,
   type SetWorkspaceQuotaRequest,
 } from "../shared/workspace.js";
 import {
-  EXECUTION_MODES,
   isContainerImage,
-  type ExecutionMode,
+  normalizeExecutionMode,
   type SaveCircleExecutionRequest,
   type SaveWispExecutionRequest,
 } from "../shared/execution.js";
@@ -207,19 +208,34 @@ export function parseSetWorkspaceQuotaRequest(value: unknown): SetWorkspaceQuota
   return { conversationId: parseId(request.conversationId), quotaBytes };
 }
 
+export function parseSetWorkspaceProjectDirectoryRequest(value: unknown): SetWorkspaceProjectDirectoryRequest {
+  const request = asRecord(value);
+  const raw = request.projectDirectory;
+  if (raw !== null) {
+    if (typeof raw !== "string" || raw.length > MAX_PROJECT_DIRECTORY_LENGTH || /[\u0000-\u001f\u007f]/.test(raw)) {
+      throw invalidRequest();
+    }
+  }
+  const trimmed = raw === null ? null : raw.trim() || null;
+  return { conversationId: parseId(request.conversationId), projectDirectory: trimmed };
+}
+
 export function parseSaveWispExecutionRequest(value: unknown): SaveWispExecutionRequest {
   const request = asRecord(value);
-  const { mode, image, localNetwork, browser } = request;
+  const { mode, image, localNetwork, browser, browserPersistentProfile } = request;
   if (typeof localNetwork !== "boolean") throw invalidRequest();
   if (browser !== undefined && typeof browser !== "boolean") throw invalidRequest();
-  if (typeof mode !== "string" || !EXECUTION_MODES.includes(mode as ExecutionMode)) throw invalidRequest();
+  if (browserPersistentProfile !== undefined && typeof browserPersistentProfile !== "boolean") throw invalidRequest();
+  const normalizedMode = normalizeExecutionMode(mode);
+  if (!normalizedMode) throw invalidRequest();
   if (image !== null && (typeof image !== "string" || !isContainerImage(image))) throw invalidRequest();
   return {
     conversationId: parseId(request.conversationId),
-    mode: mode as ExecutionMode,
+    mode: normalizedMode,
     image,
     localNetwork,
     ...(browser === undefined ? {} : { browser }),
+    ...(browserPersistentProfile === undefined ? {} : { browserPersistentProfile }),
   };
 }
 

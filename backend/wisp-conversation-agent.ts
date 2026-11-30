@@ -218,6 +218,9 @@ export class WispConversationAgent implements ConversationAgent {
       ) {
         throw new WispBackendError("invalid_request", "The agent context does not match this conversation.");
       }
+      const workspaceChanged =
+        this.context.workspaceDirectory !== context.workspaceDirectory ||
+        (this.context.projectDirectory ?? null) !== (context.projectDirectory ?? null);
       this.context.name = context.name;
       this.context.role = context.role;
       this.context.soul = context.soul;
@@ -226,9 +229,16 @@ export class WispConversationAgent implements ConversationAgent {
       this.context.memoryOff = context.memoryOff;
       this.context.userTimeZone = context.userTimeZone;
       this.context.circle = context.circle;
+      this.context.workspaceDirectory = context.workspaceDirectory;
+      this.context.projectDirectory = context.projectDirectory;
       if (!this.session) return;
       if (!this.session.isIdle) await this.session.waitForIdle();
-      await this.session.reload();
+      if (workspaceChanged) {
+        // Pi and Claude Code bind cwd and workspace file tools at session creation, so reopen on the next turn.
+        this.closeSession();
+      } else {
+        await this.session.reload();
+      }
     });
   }
 

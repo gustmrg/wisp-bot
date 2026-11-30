@@ -2,7 +2,6 @@ import { CHIEF_WISP } from "./chief-wisp.js";
 import { SOUL_TEMPLATES, type SoulTemplate } from "./soul-templates.js";
 import { DEFAULT_WISP_APPEARANCE, type WispAppearance } from "./wisp-appearance.js";
 import type { WispTemplate } from "./wisp-template.js";
-import { COMMAND_WORKSPACE_QUOTA_BYTES } from "./workspace.js";
 
 /** Built-in template IDs start with this, so they can never collide with the IDs of saved ones. */
 export const BUILTIN_WISP_TEMPLATE_PREFIX = "builtin-";
@@ -46,7 +45,7 @@ const EXTRAS: Readonly<Record<string, BuiltInExtras>> = {
         "Run the test, then the whole suite, and report both results.",
       ]),
     ],
-    setup: { quotaBytes: COMMAND_WORKSPACE_QUOTA_BYTES, executionMode: "container" },
+    setup: { executionMode: "host" },
   },
   writing: {
     name: "Quill",

@@ -160,20 +160,38 @@ describe("IPC request validators", () => {
     expect(
       parseSaveWispExecutionRequest({
         conversationId: "wisp:one",
+        mode: "host",
+        image: null,
+        localNetwork: false,
+      }),
+    ).toEqual({ conversationId: "wisp:one", mode: "host", image: null, localNetwork: false });
+    // Legacy "container" mode migrates to "host".
+    expect(
+      parseSaveWispExecutionRequest({
+        conversationId: "wisp:one",
         mode: "container",
         image: null,
         localNetwork: false,
       }),
-    ).toEqual({ conversationId: "wisp:one", mode: "container", image: null, localNetwork: false });
+    ).toEqual({ conversationId: "wisp:one", mode: "host", image: null, localNetwork: false });
     expect(
       parseSaveWispExecutionRequest({
         conversationId: "wisp:one",
         mode: "off",
         image: "node:22",
         localNetwork: true,
+        browser: true,
+        browserPersistentProfile: true,
         gitToken: "dropped",
       }),
-    ).toEqual({ conversationId: "wisp:one", mode: "off", image: "node:22", localNetwork: true });
+    ).toEqual({
+      conversationId: "wisp:one",
+      mode: "off",
+      image: "node:22",
+      localNetwork: true,
+      browser: true,
+      browserPersistentProfile: true,
+    });
     for (const payload of [
       { conversationId: "wisp:one", mode: "local", image: null, localNetwork: false },
       { conversationId: "wisp:one", mode: "container", image: "--privileged", localNetwork: false },
@@ -181,6 +199,7 @@ describe("IPC request validators", () => {
       { conversationId: "wisp:one", mode: "container", localNetwork: false },
       { conversationId: "wisp:one", mode: "container", image: null },
       { conversationId: "wisp:one", mode: "container", image: null, localNetwork: "yes" },
+      { conversationId: "wisp:one", mode: "off", image: null, localNetwork: false, browserPersistentProfile: "yes" },
     ]) {
       expect(() => parseSaveWispExecutionRequest(payload)).toThrow(WispBackendError);
     }

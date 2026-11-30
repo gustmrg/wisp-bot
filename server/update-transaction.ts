@@ -187,7 +187,6 @@ export async function prepareServerData(options: {
     logger: options.logger,
     agentMode: "pi",
     appVersion: options.appVersion,
-    containerPrograms: [],
     selectApprovalWindowId: () => null,
     openExternal: unavailable,
     openPath: unavailable,

@@ -172,7 +172,12 @@ describe("browser WispApi", () => {
         { signal: cancel.signal, onProgress: (step) => step.phase === "checking" && cancel.abort() },
       ),
     ).toMatchObject({ ok: false, error: { code: "aborted" } });
-    expect(await api.getWorkspace({ conversationId: "atlas" })).toMatchObject({ ok: true, value: { usedBytes: 8 } });
+    expect(await api.getWorkspace({ conversationId: "atlas" })).toMatchObject({
+      ok: true,
+      value: { unlimited: true, projectDirectory: null },
+    });
+    const uploaded = await api.searchWorkspaceFiles({ conversationId: "atlas", query: "" });
+    expect(uploaded.ok && [...uploaded.value.paths].sort()).toEqual(["inbox/notes (2).txt", "inbox/notes.txt"]);
     // A cookie alone cannot send files: a cross-site form could.
     const forged = await browser.fetch(`${server.url}/api/v1/workspace-files?conversationId=atlas&name=x.txt`, {
       method: "POST",

@@ -460,13 +460,14 @@ describe("StorageService cleanup", () => {
     );
   });
 
-  it("blocks uploads during a cleanup and frees quota afterwards", async () => {
-    const { atlas, service } = await setup({ quotaBytes: 100 });
+  it("frees disk space after cleanup so uploads fit above the reserve again", async () => {
+    const { atlas, service } = await setup();
+    let free = 1024 * 1024 * 1024 + 100;
     const workspace = new WorkspaceService({
       resolveDirectories: () => ({ workspaceDirectory: atlas, configDirectory: path.join(atlas, "..", "cfg") }),
       openPath: async () => undefined,
       selectFiles: async () => [],
-      quotaBytes: 100,
+      freeDiskBytes: async () => free,
       acquireWrite: (id) => service.acquireWrite(id),
     });
     const upload = (size: number) =>
@@ -478,10 +479,12 @@ describe("StorageService cleanup", () => {
         })(),
       );
     await upload(80);
+    free -= 80;
     await expect(upload(80)).rejects.toMatchObject({ code: "invalid_request" });
     const request = { conversationId: "atlas", paths: ["inbox/f.bin"] };
     const { fingerprint } = await service.prepareCleanup(request);
     await service.cleanup({ ...request, fingerprint });
+    free += 80;
     await expect(upload(80)).resolves.toMatchObject({ size: 80 });
   });
 
