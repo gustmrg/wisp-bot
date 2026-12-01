@@ -200,6 +200,10 @@ export class RemoteClient {
       let response = await open(await this.authHeaders());
       if (response.status === 401) response = await open(await this.authHeaders(true));
       if (!response.ok || !response.body) throw await this.failure(response);
+      if (controller.signal.aborted || this.options.signal?.aborted) {
+        await response.body.cancel().catch(() => undefined);
+        return;
+      }
       resetIdle();
       handlers.onOpen();
       await readServerSentEvents(
@@ -212,6 +216,7 @@ export class RemoteClient {
           handlers.onActivity?.();
         },
         handlers.onCursor,
+        controller.signal,
       );
     } catch (error) {
       if (error instanceof RemoteError) throw error;

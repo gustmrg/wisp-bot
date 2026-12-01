@@ -45,7 +45,7 @@ import {
 } from "../../shared/remote-protocol.js";
 import { isRuntimeOperation, type RuntimeOperation } from "../../shared/runtime-operations.js";
 import { type ServerUpdateRecord, UNFINISHED_UPDATE_STATES } from "../../shared/server-update.js";
-import type { LocalServer, LocalServerExposure } from "../local-server/local-server.js";
+import type { LocalServer, LocalServerExposure, RunningLocalServer } from "../local-server/local-server.js";
 import { LOCAL_PROFILE, type ConnectionStore } from "./connection-store.js";
 import { type InstallOutcome, type InstallStep, SetupOutcomeUnknownError } from "./ssh-install.js";
 
@@ -156,6 +156,8 @@ export class ConnectionManager {
   private update: { profileId: string; view: ServerUpdateView } | undefined;
   /** Profiles whose pending update is being checked, so one check runs at a time. */
   private checkingUpdates = new Set<string>();
+  /** Local servers whose one-time bootstrap pairing code has already been handed out. */
+  private readonly usedLocalCodes = new WeakSet<RunningLocalServer>();
 
   constructor(private readonly options: ConnectionManagerOptions) {}
 
@@ -732,7 +734,11 @@ export class ConnectionManager {
         if (previousId === LOCAL_CONNECTION_ID && !this.shouldKeepLocalRunning()) {
           await this.closeSession(LOCAL_CONNECTION_ID);
           await this.options.localServer.stop();
-        } else if (!previous.connected && (previous.phase !== "reconnecting" || !this.isPaired(previous.profile))) {
+        } else if (
+          previousId !== LOCAL_CONNECTION_ID &&
+          !previous.connected &&
+          (previous.phase !== "reconnecting" || !this.isPaired(previous.profile))
+        ) {
           // Do not leave an unfinished interactive attempt or unpaired session running in background.
           await this.closeSession(previousId);
         }
@@ -746,12 +752,20 @@ export class ConnectionManager {
     if (this.disposed) return;
 
     const existing = this.sessions.get(profile.id);
-    if (existing && existing.connected && !setup && pairingCode === undefined) {
-      // Already connected in the pool: promote instantaneously without reopening transport.
+    if (
+      existing &&
+      !setup &&
+      pairingCode === undefined &&
+      (existing.connected ||
+        (profile.id === LOCAL_CONNECTION_ID && (existing.phase === "connecting" || existing.phase === "reconnecting")))
+    ) {
+      // Already connected (or local still starting) in the pool: promote without reopening transport or interrupting pairing.
       existing.interactive = true;
       this.activeId = profile.id;
-      this.progress = undefined;
-      this.retrying = undefined;
+      if (existing.connected) {
+        this.progress = undefined;
+        this.retrying = undefined;
+      }
       this.setStatus(
         {
           profileId: profile.id,
@@ -838,7 +852,15 @@ export class ConnectionManager {
           closed: running.exited,
           // The server outlives a dropped connection; `stop` ends it.
           close: () => undefined,
-          requestPairingCode: async () => running.localPairingCode,
+          requestPairingCode: async () => {
+            if (!this.usedLocalCodes.has(running)) {
+              this.usedLocalCodes.add(running);
+              return running.localPairingCode;
+            }
+            const reply = (await localServer.admin({ command: "pair" })) as { code?: unknown };
+            if (typeof reply.code === "string" && reply.code) return reply.code;
+            return running.localPairingCode;
+          },
         };
       },
       credentials: {

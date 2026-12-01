@@ -242,7 +242,7 @@ export async function installRemoteServer(
   options.signal?.addEventListener("abort", stop, { once: true });
   let spawnError: Error | undefined;
   const code = await new Promise<number | null>((resolve) => {
-    child.once("exit", resolve);
+    child.once("close", resolve);
     child.once("error", (error) => {
       spawnError = error;
       resolve(null);

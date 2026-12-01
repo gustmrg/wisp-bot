@@ -189,7 +189,7 @@ function output(command: string, args: string[]): Promise<string> {
       clearTimeout(timer);
       resolve("");
     });
-    child.once("exit", (code) => {
+    child.once("close", (code) => {
       clearTimeout(timer);
       resolve(code === 0 ? text : "");
     });

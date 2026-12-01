@@ -8,7 +8,7 @@ import type { IpcMainInvokeEvent } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StructuredLogger } from "../../backend/structured-logger.js";
-import type { RemoteTransport } from "../../client/remote-session.js";
+import { FatalTransportError, type RemoteTransport } from "../../client/remote-session.js";
 import { LaunchAtLoginService } from "../../electron/backend/launch-at-login-service.js";
 import { UpdateService } from "../../electron/backend/update-service.js";
 import type { SshInteraction } from "../../electron/connections/ssh-auth.js";
@@ -465,5 +465,27 @@ describe("multi-environment session pool", () => {
     // Disposing cleanly stops the local server too.
     await app.dispose();
     expect(app.localServer.server).toBeUndefined();
+  });
+
+  it("switches away from a still-starting local session to a failing SSH connection and back without hanging", async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const app = await desktop(undefined, undefined, {
+        openSshTunnel: async () => {
+          throw new FatalTransportError("The SSH host key of test-host.invalid is not trusted yet.", "host_key");
+        },
+      });
+      const { profiles } = await app.invoke<ConnectionsView>(WISP_IPC_CHANNELS.saveConnection, {
+        kind: "ssh",
+        name: "Pi",
+        host: "test-host.invalid",
+        serverPort: 8787,
+      });
+      const ssh = profiles.find((profile) => profile.kind === "ssh")!;
+      await app.invoke(WISP_IPC_CHANNELS.activateConnection, { id: ssh.id });
+      await vi.waitFor(async () => expect((await app.view()).status.phase).toBe("error"), { timeout: 2_000 });
+      await app.invoke(WISP_IPC_CHANNELS.removeConnection, { id: ssh.id });
+      await vi.waitFor(async () => expect((await app.view()).status.phase).toBe("local"), { timeout: 2_000 });
+      await app.dispose();
+    }
   });
 });
