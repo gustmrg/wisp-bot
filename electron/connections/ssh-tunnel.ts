@@ -104,8 +104,9 @@ export async function openSshTunnel(
   child.once("error", (error) => {
     spawnError = error;
   });
+  // Wait for "close" rather than "exit" so buffered stderr finishes flushing before sshFailure classifies it.
   const exited = new Promise<void>((resolve) => {
-    child.once("exit", () => resolve());
+    child.once("close", () => resolve());
     child.once("error", () => resolve());
   });
   const stop = (): void => {
@@ -270,7 +271,7 @@ export async function runWispctl(
   let timer = setTimeout(expire, PAIR_TIMEOUT_MS);
   let spawnError: Error | undefined;
   const exitCode = await new Promise<number | null>((resolve) => {
-    child.once("exit", resolve);
+    child.once("close", resolve);
     child.once("error", (error) => {
       spawnError = error;
       resolve(null);
@@ -324,7 +325,7 @@ export async function authorizeKeys(
   const timer = setTimeout(() => child.kill("SIGTERM"), AUTHORIZE_TIMEOUT_MS);
   let spawnError: Error | undefined;
   const code = await new Promise<number | null>((resolve) => {
-    child.once("exit", resolve);
+    child.once("close", resolve);
     child.once("error", (error) => {
       spawnError = error;
       resolve(null);
