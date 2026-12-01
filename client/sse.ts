@@ -14,9 +14,18 @@ export async function readServerSentEvents(
   onMessage: (message: SseMessage) => void,
   onActivity: () => void = () => undefined,
   onLastEventId: (id: string) => void = () => undefined,
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) {
+    await body.cancel().catch(() => undefined);
+    return;
+  }
   const decoder = new TextDecoder();
   const reader = body.getReader();
+  const onAbort = (): void => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
   let buffer = "";
   let fields: { id?: string; event?: string; data: string[] } = { data: [] };
   const dispatch = (): void => {
@@ -56,6 +65,7 @@ export async function readServerSentEvents(
       }
     }
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     reader.releaseLock();
   }
 }

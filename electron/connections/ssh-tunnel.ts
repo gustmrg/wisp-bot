@@ -83,6 +83,7 @@ export async function openSshTunnel(
 ): Promise<RemoteTransport> {
   const ssh = options.sshPath ?? "ssh";
   const localPort = await freePort();
+  if (options.signal?.aborted) throw new TransportError("Connecting was cancelled.", "cancelled");
   const questions = new SshQuestions(options.interaction, ssh, profile, options.signal);
   const child = spawn(
     ssh,
@@ -166,8 +167,8 @@ export async function openSshTunnel(
     baseUrl: `http://127.0.0.1:${localPort}`,
     closed: exited,
     close: stop,
-    requestPairingCode: async () => {
-      const { code, port } = await requestPairingCode(ssh, profile, options.interaction);
+    requestPairingCode: async (pairSignal) => {
+      const { code, port } = await requestPairingCode(ssh, profile, options.interaction, pairSignal);
       if (port === undefined || port === profile.serverPort) return code;
       throw await moved(port, code);
     },
@@ -208,8 +209,10 @@ async function requestPairingCode(
   ssh: string,
   profile: SshConnectionProfile,
   interaction: SshInteraction | undefined,
+  signal?: AbortSignal,
 ): Promise<{ code: string; port?: number }> {
-  const run = await runWispctl(ssh, profile, interaction, PAIR_COMMAND);
+  const run = await runWispctl(ssh, profile, interaction, PAIR_COMMAND, signal);
+  if (signal?.aborted) throw new TransportError("Connecting was cancelled.", "cancelled");
   if (run.exitCode === 0) {
     const lines = parseLines(run.stdout);
     const code = lines.map((line) => line.code).find((value) => typeof value === "string" && value);
@@ -246,8 +249,13 @@ export async function runWispctl(
   profile: SshConnectionProfile,
   interaction: SshInteraction | undefined,
   command: string,
+  signal?: AbortSignal,
 ): Promise<WispctlRun> {
-  const questions = new SshQuestions(interaction, ssh, profile);
+  const questions = new SshQuestions(interaction, ssh, profile, signal);
+  if (signal?.aborted) {
+    questions.close();
+    return { exitCode: null, stdout: "", stderr: "", timedOut: false, spawnError: undefined, questions };
+  }
   const child = spawn(ssh, ["-T", ...sshArguments(profile, questions.interactive), "--", profile.host, command], {
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
@@ -259,6 +267,10 @@ export async function runWispctl(
     if (stdout.length < MAX_STDERR) stdout += chunk;
   });
   const stderr = collect(child);
+  const stop = (): void => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+  };
+  signal?.addEventListener("abort", stop, { once: true });
   let timedOut = false;
   const expire = (): void => {
     if (questions.busy(PAIR_TIMEOUT_MS)) {
@@ -266,7 +278,7 @@ export async function runWispctl(
       return;
     }
     timedOut = true;
-    child.kill("SIGTERM");
+    stop();
   };
   let timer = setTimeout(expire, PAIR_TIMEOUT_MS);
   let spawnError: Error | undefined;
@@ -278,6 +290,7 @@ export async function runWispctl(
     });
   });
   clearTimeout(timer);
+  signal?.removeEventListener("abort", stop);
   questions.close();
   return { exitCode, stdout, stderr: stderr(), timedOut, spawnError, questions };
 }

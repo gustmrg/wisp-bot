@@ -26,7 +26,7 @@ export interface RemoteTransport {
   closed: Promise<void>;
   close(): void;
   /** Asks the server for a pairing code over an already authenticated channel, such as SSH. */
-  requestPairingCode?(): Promise<string>;
+  requestPairingCode?(signal?: AbortSignal): Promise<string>;
   /**
    * A clearer reason for the last failure to reach the server, when the
    * transport knows one. A `ServerMovedError` reopens the transport right away.
@@ -367,7 +367,7 @@ export class RemoteSession {
         this.client = client;
         if (!this.options.credentials.load()) {
           this.options.onStage?.("pair");
-          const code = this.pairingCode || (this.autoPair ? await transport.requestPairingCode?.() : undefined);
+          const code = this.pairingCode || (this.autoPair ? await transport.requestPairingCode?.(signal) : undefined);
           this.pairingCode = undefined;
           if (!code) {
             this.requirePairing("Enter a pairing code from `wispctl pair` on the server.");
@@ -391,6 +391,7 @@ export class RemoteSession {
           this.options.onServer?.(server);
           const mismatch = protocolMismatch(this.options.serverName, server);
           if (mismatch) throw new FatalTransportError(mismatch, "version");
+          if (signal.aborted) break;
           this.options.onStage?.("events");
           const stream = new AbortController();
           const stopStream = (): void => stream.abort();
