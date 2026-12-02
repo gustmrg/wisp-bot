@@ -24,7 +24,7 @@ function openWindows(): BrowserWindow[] {
  */
 export function createElectronNotificationHost(options: ElectronNotificationHostOptions): SystemNotificationHost {
   // Electron drops a notification's handlers once nothing references it.
-  const shown = new Set<Notification>();
+  const shown = new Map<Notification, SystemNotificationTarget>();
   let badgeDot: NativeImage | undefined;
   return {
     show({ title, body, target }) {
@@ -36,7 +36,7 @@ export function createElectronNotificationHost(options: ElectronNotificationHost
         silent: openWindows().length > 0,
         ...(process.platform === "darwin" ? {} : { icon: options.iconPath }),
       });
-      shown.add(notification);
+      shown.set(notification, target);
       const forget = (): void => {
         shown.delete(notification);
       };
@@ -47,6 +47,13 @@ export function createElectronNotificationHost(options: ElectronNotificationHost
       notification.on("close", forget);
       notification.on("failed", forget);
       notification.show();
+    },
+    dismiss({ conversationId, approvalId }) {
+      for (const [notification, target] of shown) {
+        if (target.conversationId !== conversationId || target.approvalId !== approvalId) continue;
+        shown.delete(notification);
+        notification.close();
+      }
     },
     setBadge(count) {
       if (process.platform === "win32") {

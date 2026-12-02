@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerSystemNotificationHandlers } from "../../electron/ipc/register-system-notification-handlers.js";
 import {
   DEFAULT_SYSTEM_NOTIFICATION_SETTINGS,
+  NOTIFICATION_DELAY_MS,
   notificationBody,
   SystemNotifier,
   type SystemNotificationHost,
@@ -81,6 +82,7 @@ function approval(approvalId: string, conversationId = "atlas"): ToolApprovalReq
 async function setup(initial = state()) {
   const host = {
     show: vi.fn(),
+    dismiss: vi.fn(),
     setBadge: vi.fn(),
     requestAttention: vi.fn(),
     windowFocused: vi.fn(() => false),
@@ -108,13 +110,26 @@ async function setup(initial = state()) {
     await send({ type: "assistant_text_delta", conversationId, requestId: "r", messageId: "r:assistant", delta: text });
     await send({ type: "conversation_status", conversationId, status: "idle" });
   };
-  return { host, notifier, send, reply };
+  const change = (chat: ChatSummary) =>
+    notifier.handlePush(WISP_IPC_CHANNELS.conversationChanged, { chat, added: [], updated: [] });
+  // Notifications wait before they show.
+  const settle = () => vi.advanceTimersByTimeAsync(NOTIFICATION_DELAY_MS);
+  return { host, notifier, send, reply, change, settle };
 }
 
 describe("SystemNotifier", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("notifies a finished reply with the Wisp's name and the start of what it wrote", async () => {
-    const { host, reply } = await setup();
+    const { host, reply, settle } = await setup();
     await reply("atlas", "## Found it\n\nThe **answer** is [here](https://example.com).");
+    await settle();
     expect(host.show).toHaveBeenCalledWith({
       title: "Atlas",
       body: "Found it The answer is here.",
@@ -123,18 +138,20 @@ describe("SystemNotifier", () => {
   });
 
   it("keeps quiet about the conversation on screen while the window has focus", async () => {
-    const { host, notifier, reply } = await setup();
+    const { host, notifier, reply, settle } = await setup();
     notifier.setFocus("atlas");
     host.windowFocused.mockReturnValue(true);
     await reply("atlas", "Done");
+    await settle();
     expect(host.show).not.toHaveBeenCalled();
     host.windowFocused.mockReturnValue(false);
     await reply("atlas", "Done again");
+    await settle();
     expect(host.show).toHaveBeenCalledTimes(1);
   });
 
   it("names the member that answered in a circle, with the circle", async () => {
-    const { host, send } = await setup();
+    const { host, send, settle } = await setup();
     await send({ type: "conversation_status", conversationId: "circle", status: "working" });
     await send({
       type: "assistant_message_started",
@@ -153,6 +170,7 @@ describe("SystemNotifier", () => {
       delta: "Done",
     });
     await send({ type: "conversation_status", conversationId: "circle", status: "idle" });
+    await settle();
     expect(host.show).toHaveBeenCalledWith({
       title: "Atlas in Team",
       body: "Done",
@@ -161,17 +179,18 @@ describe("SystemNotifier", () => {
   });
 
   it("follows the settings and each Wisp's own notification choice", async () => {
-    const { host, notifier, reply } = await setup();
+    const { host, notifier, reply, settle } = await setup();
     await reply("muted", "Hi");
     notifier.configure({ ...DEFAULT_SYSTEM_NOTIFICATION_SETTINGS, onCompletion: false });
     await reply("atlas", "Hi");
     notifier.configure({ ...DEFAULT_SYSTEM_NOTIFICATION_SETTINGS, enabled: false });
     await reply("atlas", "Hi");
+    await settle();
     expect(host.show).not.toHaveBeenCalled();
   });
 
   it("says why a turn failed instead of that it finished", async () => {
-    const { host, send } = await setup();
+    const { host, send, settle } = await setup();
     await send({ type: "conversation_status", conversationId: "atlas", status: "working" });
     await send({
       type: "conversation_error",
@@ -180,14 +199,17 @@ describe("SystemNotifier", () => {
       error: { code: "model_unavailable", message: "The provider is out of credits.", retryable: false },
     });
     await send({ type: "conversation_status", conversationId: "atlas", status: "idle" });
+    await settle();
     expect(host.show).toHaveBeenCalledTimes(1);
     expect(host.show).toHaveBeenCalledWith(expect.objectContaining({ body: "The provider is out of credits." }));
   });
 
   it("asks for attention for an approval and counts it on the badge until it is resolved", async () => {
-    const { host, send } = await setup();
+    const { host, send, settle } = await setup();
     expect(host.setBadge).toHaveBeenLastCalledWith(0);
     await send({ type: "tool_approval_requested", conversationId: "atlas", request: approval("a1") });
+    expect(host.setBadge).toHaveBeenLastCalledWith(1);
+    await settle();
     expect(host.requestAttention).toHaveBeenCalled();
     expect(host.show).toHaveBeenCalledWith({
       title: "Atlas",
@@ -205,6 +227,40 @@ describe("SystemNotifier", () => {
     expect(host.setBadge).toHaveBeenLastCalledWith(0);
   });
 
+  it("skips an update read on another device before it was due, and closes one read after it showed", async () => {
+    const { host, reply, change, settle } = await setup();
+    // The same order arrives live and when a reconnect replays what was missed.
+    await reply("atlas", "Done");
+    change(wispChat("atlas", { unread: true, unreadCount: 1 }));
+    change(wispChat("atlas"));
+    await settle();
+    expect(host.show).not.toHaveBeenCalled();
+
+    await reply("atlas", "Done again");
+    change(wispChat("atlas", { unread: true, unreadCount: 1 }));
+    await settle();
+    expect(host.show).toHaveBeenCalledTimes(1);
+    host.dismiss.mockClear();
+    change(wispChat("atlas"));
+    expect(host.dismiss).toHaveBeenCalledWith({ conversationId: "atlas" });
+  });
+
+  it("skips an approval answered on another device before it was due", async () => {
+    const { host, send, settle } = await setup();
+    await send({ type: "tool_approval_requested", conversationId: "atlas", request: approval("a1") });
+    await send({
+      type: "tool_approval_resolved",
+      conversationId: "atlas",
+      approvalId: "a1",
+      toolCallId: "call-a1",
+      decision: "allow_once",
+    });
+    await settle();
+    expect(host.show).not.toHaveBeenCalled();
+    expect(host.requestAttention).not.toHaveBeenCalled();
+    expect(host.dismiss).toHaveBeenCalledWith({ conversationId: "atlas", approvalId: "a1" });
+  });
+
   it("counts unread conversations and pending approvals on the badge", async () => {
     const { host, notifier } = await setup(state({ pendingToolApprovals: [approval("a1")] }));
     expect(host.setBadge).toHaveBeenLastCalledWith(1);
@@ -219,7 +275,7 @@ describe("SystemNotifier", () => {
   });
 
   it("loads a Wisp it does not know yet before notifying about it", async () => {
-    const { host, reply } = await setup();
+    const { host, reply, settle } = await setup();
     const later = state();
     host.loadState.mockResolvedValue({
       ...later,
@@ -230,11 +286,12 @@ describe("SystemNotifier", () => {
       chats: { ...later.chats, nova: wispChat("nova") },
     });
     await reply("nova", "Hello");
+    await settle();
     expect(host.show).toHaveBeenCalledWith(expect.objectContaining({ title: "Nova" }));
   });
 
   it("notifies a job's message with its text", async () => {
-    const { host, notifier, send } = await setup();
+    const { host, notifier, send, settle } = await setup();
     notifier.handlePush(WISP_IPC_CHANNELS.conversationChanged, {
       chat: wispChat("atlas"),
       added: [
@@ -248,6 +305,7 @@ describe("SystemNotifier", () => {
       updated: [],
     });
     await send({ type: "job_message_delivered", conversationId: "atlas", jobId: "j", messageId: "job-run-1" });
+    await settle();
     expect(host.show).toHaveBeenCalledWith(expect.objectContaining({ body: "Two new posts" }));
   });
 

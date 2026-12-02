@@ -22,6 +22,12 @@ const BODY_LENGTH = 120;
 const KEPT_REPLY_LENGTH = 1_000;
 /** Job messages remembered for their notification, newest last. */
 const KEPT_JOB_MESSAGES = 20;
+/**
+ * How long a notification waits before it shows. A device with the
+ * conversation on screen marks the reply read within this time, and events
+ * replayed after a reconnect arrive with the reads that followed them.
+ */
+export const NOTIFICATION_DELAY_MS = 3_000;
 
 export interface SystemNotification {
   title: string;
@@ -32,6 +38,8 @@ export interface SystemNotification {
 /** What the notifier needs from the app and the operating system; tests substitute a fake. */
 export interface SystemNotificationHost {
   show(notification: SystemNotification): void;
+  /** Closes what was shown for this target: a conversation's updates, or one of its approvals. */
+  dismiss(target: SystemNotificationTarget): void;
   /** Sets the count on the Dock icon or taskbar button; zero clears it. */
   setBadge(count: number): void;
   /** Bounces the Dock icon or flashes the taskbar button until the app is focused. */
@@ -63,6 +71,10 @@ const SAMPLES: Record<SystemNotificationKind, string> = {
  * with every window closed, while the app stays in the tray or the Dock. It
  * notifies for the same events, and with the same rules, as the renderer's
  * notification sounds; only live transitions notify, never a snapshot.
+ *
+ * Read state lives on the server and reaches every device, so an update read
+ * on another device, or an approval answered there, before the notification
+ * is due never shows, and one already shown is closed (SWE-380).
  */
 export class SystemNotifier {
   private settings = DEFAULT_SYSTEM_NOTIFICATION_SETTINGS;
@@ -79,12 +91,17 @@ export class SystemNotifier {
   /** In a circle, the member whose reply is kept in `replies`. */
   private readonly authors = new Map<string, string>();
   private readonly jobMessages = new Map<string, string>();
+  /** How many times each conversation went from unread to read. */
+  private readonly reads = new Map<string, number>();
   /** The connection the conversations above belong to. */
   private loadedConnection: string | undefined;
   private loading: Promise<void> | undefined;
   private lastBadge = -1;
 
-  constructor(private readonly host: SystemNotificationHost) {}
+  constructor(
+    private readonly host: SystemNotificationHost,
+    private readonly delayMs = NOTIFICATION_DELAY_MS,
+  ) {}
 
   configure(settings: SystemNotificationSettings): void {
     this.settings = settings;
@@ -162,7 +179,13 @@ export class SystemNotifier {
   }
 
   private handleChange(delta: ConversationDelta): void {
-    this.chats.set(delta.chat.id, chatInfo(delta.chat));
+    const id = delta.chat.id;
+    const next = chatInfo(delta.chat);
+    if (this.chats.get(id)?.unread && !next.unread) {
+      this.reads.set(id, (this.reads.get(id) ?? 0) + 1);
+      this.host.dismiss({ conversationId: id });
+    }
+    this.chats.set(id, next);
     for (const message of [...delta.added, ...delta.updated]) this.rememberJobMessage(message);
     this.updateBadge();
   }
@@ -227,6 +250,7 @@ export class SystemNotifier {
         return;
       case "tool_approval_resolved":
         this.approvals.delete(event.approvalId);
+        this.host.dismiss({ conversationId: id, approvalId: event.approvalId });
         this.updateBadge();
         return;
       case "job_message_delivered":
@@ -247,6 +271,10 @@ export class SystemNotifier {
     const enabled =
       kind === "finished" ? settings.onCompletion : kind === "needs-input" ? settings.onApproval : settings.onError;
     if (!settings.enabled || !enabled) return;
+    const reads = this.reads.get(conversationId) ?? 0;
+    await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+    // Seen on some device in the meantime.
+    if (approvalId ? !this.approvals.has(approvalId) : (this.reads.get(conversationId) ?? 0) > reads) return;
     // A Wisp created since the last load is not known yet.
     if (!this.chats.has(conversationId)) await (this.loading ?? this.reload());
     const chat = this.chats.get(conversationId);

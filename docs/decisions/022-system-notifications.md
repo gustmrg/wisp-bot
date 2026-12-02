@@ -31,6 +31,15 @@ taskbar badge, from what it relays. `SystemNotifier`
   job's message. Only live transitions notify, never a snapshot. Only a
   Wisp's own conversation notifies, and only while its notifications are on.
   The conversation on screen is skipped while a window of the app has focus.
+- **Seen on another device:** read state lives on the server, so a
+  notification waits 3 seconds before it shows. It is skipped when its
+  conversation was read meanwhile on any device, or its approval was answered.
+  A device with the conversation on screen marks the reply read in that time,
+  and events replayed after a reconnect arrive with the reads that followed
+  them. A notification already shown closes when its conversation is read or
+  its approval answered. The desktop app marks the open conversation read only
+  while its window has focus, so a window left behind other apps does not
+  silence the other devices.
 - **Content:** the title is the Wisp's name, the body the start of what it
   wrote (without Markdown), the approval's summary, or the error's message.
 - **Names and counts** come from the active connection's conversation state.
