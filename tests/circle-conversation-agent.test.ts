@@ -49,6 +49,9 @@ async function setup(
     reply?: (wispId: string, turn: number) => string;
     responder?: "auto";
     chooseResponder?: NonNullable<CircleAgentOptions["chooseResponder"]>;
+    validateModel?: NonNullable<CircleAgentOptions["validateModel"]>;
+    /** Why a member cannot take its model now, as a runtime still checking or signed out. */
+    modelFailure?: (wispId: string) => Error | undefined;
   } = {},
 ) {
   const received: Array<{ wispId: string; request: SendMessageRequest }> = [];
@@ -62,6 +65,12 @@ async function setup(
           return options.reply?.(context.wispId, turn) ?? `${context.name} here`;
         },
       });
+      const applyModel = agent.applyModel.bind(agent);
+      agent.applyModel = async (model) => {
+        const failure = options.modelFailure?.(context.wispId);
+        if (failure) throw failure;
+        return applyModel(model);
+      };
       const send = agent.send.bind(agent);
       agent.send = async (request) => {
         received.push({ wispId: context.wispId, request });
@@ -82,6 +91,7 @@ async function setup(
     {
       readTranscript: async () => ({ messages: [...messages], olderCursor: null, newerCursor: null }),
       ...(options.chooseResponder ? { chooseResponder: options.chooseResponder } : {}),
+      ...(options.validateModel ? { validateModel: options.validateModel } : {}),
     },
   );
   agent.subscribe((event) => {
@@ -573,6 +583,47 @@ describe("CircleConversationAgent", () => {
         messageId: "m1:nova:assistant",
         wispId: "nova",
         error: expect.objectContaining({ code: "configuration_required" }),
+      }),
+    );
+    expect(events).toContainEqual(expect.objectContaining({ type: "assistant_message_completed", wispId: "atlas" }));
+  });
+
+  it("confirms a member's model before applying it, so a runtime still being checked does not leave it without one", async () => {
+    let checked = false;
+    const { agents, received, say } = await setup(undefined, {
+      validateModel: async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        checked = true;
+      },
+      modelFailure: () =>
+        checked
+          ? undefined
+          : new WispBackendError("configuration_required", "Checking Claude Code on the server's computer."),
+    });
+
+    expect(agents.get("nova")!.selectedModel).toEqual(MODEL);
+    await say("m1", "@Nova status?");
+    expect(received.map(({ wispId }) => wispId)).toEqual(["nova"]);
+  });
+
+  it("does not run a member without a model, says which Wisp and why, and the next member answers", async () => {
+    const { received, events, say } = await setup(undefined, {
+      modelFailure: (wispId) =>
+        wispId === "nova" ? new WispBackendError("configuration_required", "Claude Code is not signed in.") : undefined,
+    });
+
+    await say("m1", "@Nova @Atlas status?");
+
+    expect(received.map(({ wispId }) => wispId)).toEqual(["atlas"]);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "conversation_error",
+        messageId: "m1:nova:assistant",
+        wispId: "nova",
+        error: expect.objectContaining({
+          code: "configuration_required",
+          message: "Nova can't answer: Claude Code is not signed in.",
+        }),
       }),
     );
     expect(events).toContainEqual(expect.objectContaining({ type: "assistant_message_completed", wispId: "atlas" }));
