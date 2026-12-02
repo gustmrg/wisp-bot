@@ -171,6 +171,7 @@ describe("ConversationStore search text", () => {
     { type: "incoming", text: "Hello there" },
     { type: "outgoing", text: "Reply" },
     { type: "time", text: "Context summarized" },
+    { type: "circle_change", actor: { kind: "user" }, added: [{ id: "zai", name: "Zai" }], text: "You added Zai" },
     { type: "card", items: [] },
     {
       type: "card",

@@ -23,6 +23,7 @@ export function messageSearchFragments(message: Message): ReadonlyArray<string> 
         ...(message.answer ? [message.answer] : []),
       ];
     case "time":
+    case "circle_change":
       return [];
     default:
       return assertNever(message);

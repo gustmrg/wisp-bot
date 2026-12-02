@@ -125,7 +125,16 @@ trust:
 ## Members and usage
 
 Removing a member forgets that Wisp's history in the circle; adding it again
-starts a new session. A circle's **Usage** tab counts only what each member
+starts a new session. Removing a member while it writes a reply stops that
+reply; the other members go on.
+
+Each change to who is in a circle, or who leads it, shows as a line in the
+conversation where it happened, on every device: "You added Zai", "You
+removed Nova · stopped its reply", "Comet made Atlas the lead · approved by
+you". Changes in a row show as one line, such as **3 changes to members**,
+that opens to list them. Deleting a Wisp notes it in each circle it was in.
+Only you see these lines: members are told who is in the circle now, never
+the changes ([ADR 053](decisions/053-circle-membership-changes.md)). A circle's **Usage** tab counts only what each member
 used in that circle, while each Wisp's own usage and the
 [token usage](token-usage.md) dashboard keep counting per Wisp. What the
 decision model used is a **Decision model** row of its own in both: it comes

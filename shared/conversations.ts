@@ -190,7 +190,41 @@ export interface PromptMessage extends MessageMetadata {
   answer?: string;
 }
 
-export type Message = TextMessage | TimeMessage | CardMessage | PromptMessage;
+/** A Wisp named in a circle change, with its name then, so the change reads the same after a rename or deletion. */
+export interface CircleChangeMember {
+  id: WispId;
+  name: string;
+}
+
+/** A Wisp that left a circle; `stoppedReply` is set when leaving stopped the reply it was writing. */
+export interface CircleChangeRemoval extends CircleChangeMember {
+  stoppedReply?: true;
+}
+
+/** Who changed a circle's members: the person, or a Wisp acting with the person's approval. */
+export type CircleChangeActor = { kind: "user" } | { kind: "wisp"; id: WispId; name: string };
+
+/**
+ * A change to who is in a circle or who leads it, kept in its transcript where
+ * it happened. Only the person sees it: members are told the circle's current
+ * members, never these changes. `text` says it in one sentence, for previews
+ * and for apps that predate this type, which show it as a plain message.
+ */
+export interface CircleChangeMessage extends MessageMetadata {
+  type: "circle_change";
+  actor: CircleChangeActor;
+  added?: ReadonlyArray<CircleChangeMember>;
+  removed?: ReadonlyArray<CircleChangeRemoval>;
+  /** Set when the removed Wisps left because they were deleted. */
+  deleted?: true;
+  /** The new lead, when another member leads after the change. */
+  lead?: CircleChangeMember;
+  /** Set when the lead changed because the former lead left, rather than by choice. */
+  leadLeft?: true;
+  text: string;
+}
+
+export type Message = TextMessage | TimeMessage | CardMessage | PromptMessage | CircleChangeMessage;
 
 export type Chat = WispChat | CircleChat;
 
