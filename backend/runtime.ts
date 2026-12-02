@@ -74,6 +74,14 @@ import { BrowserService } from "./browser-service.js";
 import { ExecutionService, readCircleCommands, readExecutionSettings } from "./execution-service.js";
 import { HostBrowserManager, type BrowserDetectionResult } from "./host-browser-manager.js";
 import { HostCommandRunner } from "./host-command-runner.js";
+import { WhatsAppChatBridge } from "./whatsapp-chat-bridge.js";
+import { WhatsAppService } from "./whatsapp-service.js";
+import {
+  createBaileysWhatsAppTransport,
+  createFakeWhatsAppTransport,
+  type WhatsAppTransport,
+} from "./whatsapp-transport.js";
+import type { WhatsAppChannelView } from "../shared/whatsapp.js";
 
 /** Host capabilities the runtime needs, injected so any host (desktop or server) can compose it. */
 export interface BackendRuntimeOptions {
@@ -114,8 +122,12 @@ export interface BackendRuntimeOptions {
   onMessageQueueChanged: (view: MessageQueueView) => void;
   /** Receives every job after any change, including runs. */
   onJobsChanged: (view: JobsView) => void;
+  /** Receives per-Wisp WhatsApp pairing and connection updates. */
+  onWhatsAppChannelChanged?: (view: WhatsAppChannelView) => void;
   /** Override host Playwright/Chromium detection (used in tests and fake mode). */
   detectBrowser?: () => Promise<BrowserDetectionResult>;
+  /** Override WhatsApp transport (used in tests and fake mode). */
+  whatsappTransport?: WhatsAppTransport;
 }
 
 /** The composed backend services, independent of any window or transport. */
@@ -136,6 +148,8 @@ export interface BackendRuntime {
   storage: StorageService;
   transcription: TranscriptionService;
   execution: ExecutionService;
+  /** Per-Wisp dedicated WhatsApp bot channels. */
+  whatsapp: WhatsAppService;
   /** The built-in Wisp templates and the ones saved in this environment. */
   templates: WispTemplateStore;
   /** A Wisp's model, and why it cannot answer when its model cannot run now. */
@@ -314,8 +328,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       }
       return storedWisp(wispId);
     },
-    delete: async (wispId) => {
-      await requireConversations().deleteWisp(wispId);
+    delete: async (wispId, by) => {
+      await requireConversations().deleteWisp(wispId, by ? { kind: "wisp", ...by } : undefined);
     },
     settings: async (wispId, settingsOptions) => {
       const context = conversationRepository.getAgentContext(wispId);
@@ -438,9 +452,9 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       }
       return circleSummaryOf(stored);
     },
-    updateCircle: async (circleId, changes) => {
+    updateCircle: async (circleId, changes, by) => {
       const normalized = normalizeChatChanges({ kind: "circle", ...changes });
-      await requireConversations().update(circleId, normalized);
+      await requireConversations().update(circleId, normalized, by ? { kind: "wisp", ...by } : undefined);
       const stored = conversationRepository.readChat(circleId);
       if (!stored || stored.kind !== "circle") {
         throw new WispBackendError("not_found", "The circle was not found.");
@@ -462,8 +476,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       return consultationRunner.consult(request, signal);
     },
   };
+  let whatsappChatBridge: WhatsAppChatBridge | undefined;
   const publishAgentEvent = (event: SequencedConversationAgentEvent): void => {
     conversationService?.handleAgentEvent(event);
+    whatsappChatBridge?.handleAgentEvent(event);
     if (event.type === "conversation_error") {
       logger.warn("conversation_error", {
         conversationId: event.conversationId,
@@ -547,6 +563,35 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     runner: hostCommandRunner,
     runtime: browserManager,
     browser: browserService,
+  });
+  const whatsappService = new WhatsAppService({
+    encryption,
+    logger,
+    transport:
+      options.whatsappTransport ??
+      (options.agentMode === "fake" ? createFakeWhatsAppTransport() : createBaileysWhatsAppTransport(logger)),
+    resolveWisp: (conversationId) => {
+      try {
+        const context = conversationRepository.getAgentContext(conversationId);
+        if (isCircleContext(context)) return undefined;
+        return { conversationId, wispId: context.wispId, configDirectory: context.configDirectory };
+      } catch {
+        return undefined;
+      }
+    },
+    listWisps: () =>
+      Object.values(conversationRepository.readChats())
+        .filter((chat) => chat.kind === "wisp")
+        .flatMap((chat) => {
+          try {
+            const context = conversationRepository.getAgentContext(chat.id);
+            if (isCircleContext(context)) return [];
+            return [{ conversationId: chat.id, wispId: context.wispId, configDirectory: context.configDirectory }];
+          } catch {
+            return [];
+          }
+        }),
+    ...(options.onWhatsAppChannelChanged ? { onChanged: options.onWhatsAppChannelChanged } : {}),
   });
   const toolSource = new CompositeIntegrationToolSource([pluginService, mcpService, executionService, browserService]);
   // Read when a model fails, so a changed choice applies without rebuilding the session.
@@ -671,8 +716,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         messageQueue?.refresh();
         // A deleted Wisp's container goes with it.
         void executionService.reconcile().catch(() => undefined);
-        // And so do the runtime events it recorded.
-        void runtimeEvents.reconcile(new Set(Object.keys(conversationRepository.readChats()))).catch(() => undefined);
+        // And so do its WhatsApp session and recorded runtime events.
+        const activeIds = new Set(Object.keys(conversationRepository.readChats()));
+        void whatsappService.reconcile(activeIds).catch(() => undefined);
+        void runtimeEvents.reconcile(activeIds).catch(() => undefined);
       },
       // A member that left a circle takes its container there with it.
       onCircleMembersLeft: () => void executionService.reconcile().catch(() => undefined),
@@ -730,6 +777,17 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     logger,
   });
   messageQueue = queue;
+  whatsappChatBridge = new WhatsAppChatBridge({
+    enqueueMessage: async (conversationId, text, requestId) => {
+      await queue.enqueue(conversationId, text, { id: requestId });
+    },
+    sendText: (conversationId, chatId, text) => whatsappService.sendText(conversationId, chatId, text),
+    sendTyping: (conversationId, chatId, active) => whatsappService.sendTyping(conversationId, chatId, active),
+    logger,
+  });
+  whatsappService.setAuthorizedMessageHandler((conversationId, message) =>
+    whatsappChatBridge?.handleInboundMessage(conversationId, message),
+  );
   const scheduler = new MessageScheduler({
     repository: conversationRepository,
     send: async (conversationId, text, scheduled) => {
@@ -824,6 +882,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     await service.start(await modelService.getSelection());
     // Containers of Wisps deleted while the server was down; never blocks startup.
     void executionService.reconcile().catch(() => undefined);
+    // Reconnect saved per-Wisp WhatsApp sessions without blocking startup.
+    void whatsappService.activate().catch(() => undefined);
     await queue.start();
     scheduler.start();
     jobs.start();
@@ -858,6 +918,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     storage,
     transcription: transcriptionService,
     execution: executionService,
+    whatsapp: whatsappService,
     templates: new WispTemplateStore(path.join(dataDirectory, "wisp-templates")),
     getConversationModel: async (conversationId) => {
       const view = service.getConversationModel(conversationId);
@@ -898,6 +959,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       transcriptionService.dispose();
       pluginService.dispose();
       mcpService.dispose();
+      whatsappChatBridge?.dispose();
+      await whatsappService.dispose().catch(() => undefined);
       toolAuthorizationBroker.dispose();
       await registry.disposeAll();
       // After the agents, whose last turns mark their workspaces changed.

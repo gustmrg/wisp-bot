@@ -79,6 +79,8 @@ function setup(
   ]);
   const fallbacks = new Map<string, WispFallback>([["quill", { providerId: "anthropic", modelId: "claude-haiku" }]]);
   const askCalls: Array<{ targetWispId: string; message: string }> = [];
+  /** Who the tools said asked, which a circle's transcript names (SWE-378). */
+  const callers: Array<{ action: string; by: unknown }> = [];
   let ids = 0;
   let circleIds = 0;
   const host: WispToolHost = {
@@ -97,7 +99,8 @@ function setup(
       if (updateOptions?.fallback !== undefined) fallbacks.set(wispId, updateOptions.fallback);
       return wisps[index]!;
     },
-    delete: async (wispId) => {
+    delete: async (wispId, by) => {
+      callers.push({ action: "delete", by });
       wisps.splice(
         wisps.findIndex(({ id }) => id === wispId),
         1,
@@ -174,7 +177,8 @@ function setup(
       circles.push(created);
       return created;
     },
-    updateCircle: async (circleId, changes) => {
+    updateCircle: async (circleId, changes, by) => {
+      callers.push({ action: "updateCircle", by });
       const index = circles.findIndex(({ id }) => id === circleId);
       circles[index] = { ...circles[index]!, ...changes };
       return circles[index]!;
@@ -201,7 +205,7 @@ function setup(
     },
   }) as unknown as Tool[];
   const tool = (name: string) => tools.find((candidate) => candidate.name === name)!;
-  return { wisps, circles, approvals, modelOverrides, fallbacks, askCalls, tool };
+  return { wisps, circles, approvals, modelOverrides, fallbacks, askCalls, callers, tool };
 }
 
 describe("Wisp tools", () => {
@@ -308,7 +312,7 @@ describe("Wisp tools", () => {
   });
 
   it("updates model, fallback, memory_off, and role with exact approval details, and deletes after asking", async () => {
-    const { wisps, approvals, modelOverrides, fallbacks, tool } = setup();
+    const { wisps, approvals, modelOverrides, fallbacks, callers, tool } = setup();
     await tool("update_wisp").execute("call-1", {
       wisp_id: "quill",
       role: "Writing",
@@ -336,6 +340,7 @@ describe("Wisp tools", () => {
 
     await tool("delete_wisp").execute("call-2", { wisp_id: "quill" });
     expect(approvals[1]).toMatchObject({ toolName: "delete_wisp", wisp: { action: "delete", name: "Quill" } });
+    expect(callers).toEqual([{ action: "delete", by: { id: "chief", name: "Chief" } }]);
     expect(wisps.map(({ id }) => id)).toEqual(["chief"]);
   });
 
@@ -491,7 +496,7 @@ describe("Wisp tools", () => {
   });
 
   it("creates and updates circles through manage_wisp approval cards with validation and deduplication", async () => {
-    const { circles, approvals, tool } = setup();
+    const { circles, approvals, callers, tool } = setup();
 
     // Rejects unknown member or invalid lead before asking.
     await expect(
@@ -545,6 +550,7 @@ describe("Wisp tools", () => {
       memberIds: ["chief", "quill"],
       responder: "lead",
     });
+    expect(callers).toEqual([{ action: "updateCircle", by: { id: "chief", name: "Chief" } }]);
     expect(approvals[1]).toMatchObject({
       toolName: "update_circle",
       category: "manage_wisp",

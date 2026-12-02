@@ -22,6 +22,8 @@ export interface HostExecOptions {
   signal?: AbortSignal;
   /** Seconds, as Pi's bash tool takes them. */
   timeout?: number;
+  /** The Wisp or circle it runs for; `stopScope` stops it too. */
+  scopeKey?: string;
 }
 
 export interface HostProcessSummary {
@@ -52,6 +54,11 @@ interface BackgroundProcessEntry {
   done: Promise<void>;
 }
 
+interface ForegroundCommand {
+  stop(): void;
+  done: Promise<void>;
+}
+
 /**
  * Returns the host environment for Wisp commands: keeps the user's native
  * toolchain, PATH, HOME, SSH agent, and locale while stripping Wisp and
@@ -79,6 +86,7 @@ export class HostCommandRunner {
   private readonly baseEnv?: NodeJS.ProcessEnv;
   private readonly initialWaitMs: number;
   private readonly scopes = new Map<string, Map<string, BackgroundProcessEntry>>();
+  private readonly foreground = new Map<string, Set<ForegroundCommand>>();
   private logRootPromise: Promise<string> | null = null;
   private disposed = false;
 
@@ -94,9 +102,10 @@ export class HostCommandRunner {
     await mkdir(cwd, { recursive: true });
     const env = hostCommandEnv(this.baseEnv);
     const child = spawnHostShell(command, cwd, env);
+    let stopCommand: (reason: "turned-off") => void = () => undefined;
 
-    return new Promise<{ exitCode: number }>((resolve, reject) => {
-      let stopped: "aborted" | "timeout" | undefined;
+    const result = new Promise<{ exitCode: number }>((resolve, reject) => {
+      let stopped: "aborted" | "timeout" | "turned-off" | undefined;
       let settled = false;
 
       const finish = (fn: () => void) => {
@@ -107,11 +116,12 @@ export class HostCommandRunner {
         fn();
       };
 
-      const stop = (reason: "aborted" | "timeout") => {
+      const stop = (reason: "aborted" | "timeout" | "turned-off") => {
         if (stopped) return;
         stopped = reason;
         void killProcessTree(child);
       };
+      stopCommand = stop;
 
       const onAbort = () => stop("aborted");
       options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -137,9 +147,25 @@ export class HostCommandRunner {
         finish(() => {
           if (stopped === "aborted" || options.signal?.aborted) reject(new Error("aborted"));
           else if (stopped === "timeout") reject(new Error(`timeout:${options.timeout}`));
+          else if (stopped === "turned-off")
+            reject(new Error("The command was stopped because commands were turned off."));
           else resolve({ exitCode: code ?? 1 });
         });
       });
+    });
+    if (options.scopeKey !== undefined) this.track(options.scopeKey, () => stopCommand("turned-off"), result);
+    return result;
+  }
+
+  /** Keeps a foreground command with its scope until it ends, so turning commands off leaves none running. */
+  private track(scopeKey: string, stop: () => void, result: Promise<unknown>): void {
+    const commands = this.foreground.get(scopeKey) ?? new Set<ForegroundCommand>();
+    this.foreground.set(scopeKey, commands);
+    const command: ForegroundCommand = { stop, done: result.then(noop, noop) };
+    commands.add(command);
+    void command.done.then(() => {
+      commands.delete(command);
+      if (commands.size === 0 && this.foreground.get(scopeKey) === commands) this.foreground.delete(scopeKey);
     });
   }
 
@@ -263,37 +289,46 @@ export class HostCommandRunner {
     return true;
   }
 
-  /** Stops every background process for `scopeKey` and removes its log files. */
+  /** Stops every foreground command and background process for `scopeKey` and removes its log files. */
   async stopScope(scopeKey: string): Promise<void> {
-    const entries = this.scopes.get(scopeKey);
-    if (!entries) return;
+    const commands = this.foreground.get(scopeKey) ?? new Set<ForegroundCommand>();
+    const entries = this.scopes.get(scopeKey) ?? new Map<string, BackgroundProcessEntry>();
+    this.foreground.delete(scopeKey);
     this.scopes.delete(scopeKey);
-    await Promise.all(
-      [...entries.values()].map(async (entry) => {
+    await Promise.all([
+      ...[...commands].map(async (command) => {
+        command.stop();
+        await waitBriefly(command.done, KILL_GRACE_MS);
+      }),
+      ...[...entries.values()].map(async (entry) => {
         if (entry.state === "running") {
           await killProcessTree(entry.child);
           await waitBriefly(entry.done, KILL_GRACE_MS);
         }
         await rm(entry.logPath, { force: true }).catch(() => undefined);
       }),
-    );
+    ]);
   }
 
   /** Stops scopes whose Wisp or circle no longer exists or turned commands off. */
   async reconcile(activeScopes: ReadonlySet<string>): Promise<void> {
-    const stale = [...this.scopes.keys()].filter((key) => !activeScopes.has(key));
+    const stale = this.scopeKeys().filter((key) => !activeScopes.has(key));
     await Promise.all(stale.map((key) => this.stopScope(key)));
   }
 
-  /** Stops every background process and removes the temporary log directory. */
+  /** Stops every command and background process and removes the temporary log directory. */
   async dispose(): Promise<void> {
     this.disposed = true;
-    await Promise.all([...this.scopes.keys()].map((key) => this.stopScope(key)));
+    await Promise.all(this.scopeKeys().map((key) => this.stopScope(key)));
     if (this.logRootPromise) {
       const dir = await this.logRootPromise.catch(() => null);
       this.logRootPromise = null;
       if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+
+  private scopeKeys(): string[] {
+    return [...new Set([...this.scopes.keys(), ...this.foreground.keys()])];
   }
 
   private scopeEntries(scopeKey: string): Map<string, BackgroundProcessEntry> {
@@ -377,6 +412,8 @@ function killProcessTree(child: ChildProcess): Promise<void> {
     child.once("close", done);
   });
 }
+
+function noop(): void {}
 
 async function waitBriefly(done: Promise<void>, ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) throw new Error("aborted");

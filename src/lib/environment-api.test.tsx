@@ -31,6 +31,7 @@ function createMockBaseApi() {
     subscribeToScheduledMessages: vi.fn(() => () => undefined),
     subscribeToMessageQueue: vi.fn(() => () => undefined),
     subscribeToJobs: vi.fn(() => () => undefined),
+    subscribeToWhatsAppChannels: vi.fn(() => () => undefined),
   } as unknown as WispApi;
 
   return {

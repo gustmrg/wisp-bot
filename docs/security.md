@@ -197,8 +197,10 @@ short list of accidental destructive patterns (such as wiping the workspace or
 fork bombs).
 
 A circle's members run commands only when the circle allows them and their own
-**Run commands** setting is on. The choice is kept in the circle's config
-directory, outside the workspace, so a Wisp cannot change it. Members in a
+**Run commands** setting is on. Turning on the circle's setting asks for
+confirmation, and turning it off stops commands still running there. The
+choice is kept in the circle's config directory, outside the workspace, so a
+Wisp cannot change it. Members in a
 circle share the circle's workspace and background processes (such as dev
 servers on `localhost`).
 
@@ -235,6 +237,28 @@ browser uses an ephemeral context and drops cookies and sign-ins when closed or
 unused for 10 minutes; turning on **Keep browser profile** stores cookies and
 sign-ins in `<configDirectory>/browser-profile`, outside the workspace so file
 tools cannot read raw browser storage.
+
+## WhatsApp channel
+
+A Wisp connects to WhatsApp only when paired in **Wisp settings → General →
+WhatsApp** (or **WhatsApp** in the phone settings list). Each Wisp uses its own
+dedicated bot phone number; personal-account `self-chat` mode is not supported.
+
+- **Encrypted session storage.** Baileys multi-device credentials and Signal
+  keys are encrypted with AES-256-GCM under the environment's master key inside
+  `<configDirectory>/whatsapp/auth/`, outside the Wisp's workspace so file
+  tools cannot read them. Wisp refuses to save WhatsApp session state when
+  secure storage is unavailable, never returns session secrets to the renderer,
+  and deletes the encrypted session when disconnected or when the Wisp is
+  deleted.
+- **Fail-closed allowlist.** Only phone numbers explicitly listed in that
+  Wisp's allowed-senders list are accepted (resolving multi-device `@lid`
+  mappings and alternate JIDs). An empty allowlist rejects every sender, and
+  group chats are ignored.
+- **Unofficial protocol risk.** The channel uses `@whiskeysockets/baileys` over
+  the unofficial WhatsApp Web protocol with no public webhook port. Use a
+  dedicated phone number and conversational traffic; WhatsApp protocol changes
+  can require updating Baileys and re-pairing.
 
 ## Prohibited patterns
 

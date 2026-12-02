@@ -94,6 +94,36 @@ describe("normalizeMessage", () => {
   });
 });
 
+describe("normalizeMessage for circle changes", () => {
+  const change = {
+    id: "circle-change:1",
+    type: "circle_change",
+    actor: { kind: "wisp", id: "comet", name: "Comet" },
+    removed: [
+      { id: "zai", name: "Zai", stoppedReply: true },
+      { id: "ada", name: "Ada" },
+    ],
+    lead: { id: "atlas", name: "Atlas" },
+    leadLeft: true,
+    text: "Comet removed Zai and Ada · stopped Zai's reply · Atlas leads now · approved by you",
+    createdAt: "2026-12-01T22:00:00.000Z",
+  };
+
+  it("keeps who changed a circle's members and how", () => {
+    expect(normalizeMessage(change)).toEqual({ ...change, status: "complete" });
+    expect(normalizeMessage({ ...change, actor: { kind: "user", name: "ignored" } })).toMatchObject({
+      actor: { kind: "user" },
+    });
+  });
+
+  it("rejects a change that names no change, or no one who made it", () => {
+    const { removed: _removed, lead: _lead, ...empty } = change;
+    expect(() => normalizeMessage(empty)).toThrow();
+    expect(() => normalizeMessage({ ...change, removed: [] })).toThrow();
+    expect(() => normalizeMessage({ ...change, actor: { kind: "someone" } })).toThrow();
+  });
+});
+
 describe("normalizeWispChanges", () => {
   it("turns a Wisp's memory off and on, and rejects anything but a boolean (SWE-228)", () => {
     expect(normalizeWispChanges({ memoryOff: true })).toEqual({ memoryOff: true });

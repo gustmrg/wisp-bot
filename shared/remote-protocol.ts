@@ -115,6 +115,7 @@ export interface RemoteEventPayloads {
   scheduledMessagesChanged: ScheduledMessagesView;
   messageQueueChanged: MessageQueueView;
   jobsChanged: JobsView;
+  whatsappChannelChanged: import("./whatsapp.js").WhatsAppChannelView;
   /** Sent only to the device that asked for the operation; never replayed. */
   hostRequest: HostRequest;
   /** The client's cursor is unknown (another boot, or older than the buffer): reload state. */

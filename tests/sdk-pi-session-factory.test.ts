@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationAgentContext, WispMemoryAccess } from "../backend/conversation-agent.js";
 import { WispBackendError } from "../backend/backend-error.js";
 import { MemoryError, MemoryStore, renderMemoryForPrompt } from "../backend/memory/index.js";
-import type { IntegrationToolSource } from "../backend/integration-tool-source.js";
+import type { CommandsOff, IntegrationToolSource } from "../backend/integration-tool-source.js";
 import { snapshotRevision } from "../backend/integration-tool-source.js";
 import type { ModelRuntimeLike } from "../backend/model-service.js";
 import type { PluginToolSource } from "../backend/plugin-types.js";
@@ -1019,12 +1019,19 @@ describe("SdkPiSessionFactory", () => {
       hasConfiguredAuth: () => true,
       getModel: () => ({ provider: "provider", id: "model" }),
     } as unknown as ModelRuntimeLike;
-    const promptWith = async (tools: string[]) => {
+    const promptWith = async (tools: string[], commandsOff?: CommandsOff[]) => {
       const pluginTools: PluginToolSource = {
         getTools: vi.fn(() => tools.map(toolDefinition)) as PluginToolSource["getTools"],
         getActiveToolNames: vi.fn(async () => tools),
       };
-      await new SdkPiSessionFactory(runtime, undefined, toToolSource(pluginTools)).create(context, {
+      const source = toToolSource(pluginTools);
+      const withReasons: IntegrationToolSource = {
+        getSnapshot: async (scope) => ({
+          ...(await source.getSnapshot(scope)),
+          ...(commandsOff ? { commandsOff } : {}),
+        }),
+      };
+      await new SdkPiSessionFactory(runtime, undefined, withReasons).create(context, {
         providerId: "provider",
         modelId: "model",
       });
@@ -1041,6 +1048,16 @@ describe("SdkPiSessionFactory", () => {
     expect(notRunning).toContain("must not execute shell commands");
     expect(notRunning).toContain("Commands and scheduled jobs are not available to you in this circle");
     expect(notRunning).not.toContain("look for a clone");
+
+    const circleOff = await promptWith([], ["circle"]);
+    expect(circleOff).toContain("the circle's Run commands setting is off");
+    expect(circleOff).toContain("say so in your first reply, before starting any of the work");
+    expect(circleOff).toContain("offer to do the work in your own conversation");
+    expect(circleOff).not.toContain("Commands and scheduled jobs are not available");
+
+    const bothOff = await promptWith([], ["circle", "wisp"]);
+    expect(bothOff).toContain("your own Run commands setting is off");
+    expect(bothOff).not.toContain("offer to do the work in your own conversation");
   });
 
   it("opens a job run apart from the conversation, with only the job's tools and skills", async () => {
