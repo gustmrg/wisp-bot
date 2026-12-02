@@ -19,6 +19,8 @@ for (const name of Object.keys(manifest.dependencies)) {
   if (!installed) throw new Error(`${name} is not in package-lock.json; run npm install first.`);
   manifest.dependencies[name] = installed;
 }
+// The server archive installs with this manifest as its root, so it takes the same security overrides.
+if (rootManifest.overrides) manifest.overrides = rootManifest.overrides;
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
