@@ -146,10 +146,20 @@ export class EncryptedWhatsAppAuthStore {
     }
   }
 
-  /** Reads an encrypted `lid-mapping-<mappingKey>` entry for sender allowlist resolution. */
+  /** Reads an encrypted `lid-mapping-<mappingKey>` entry for sender allowlist resolution without loading Baileys. */
   async lookupLidMapping(mappingKey: string): Promise<string | null> {
-    const codec = await this.codecLoader();
-    const value = await this.readEncrypted(`lid-mapping-${mappingKey}`, codec);
+    const filePath = path.join(this.authDirectory, safeAuthFileName(`lid-mapping-${mappingKey}`));
+    const value = await this.enqueueFile(filePath, async () => {
+      try {
+        const raw = JSON.parse(await readFile(filePath, "utf8")) as Partial<EncryptedAuthRecord>;
+        if (raw.schemaVersion !== 1 || typeof raw.payload !== "string") return null;
+        if (!this.encryption.isAvailable()) return null;
+        return JSON.parse(this.encryption.decrypt(Buffer.from(raw.payload, "base64"))) as unknown;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+      }
+    });
     return typeof value === "string" && value.trim() ? value.trim() : null;
   }
 

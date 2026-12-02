@@ -1,6 +1,6 @@
 # ADR 053: Per-Wisp WhatsApp conversational channel
 
-- Status: Accepted (Phase 1 shipped; Phases 2–3 planned)
+- Status: Accepted (Phases 1–2 shipped; Phase 3 planned)
 - Date: 2026-12-01
 - Decision owners: Wisp maintainer, backend, renderer, and security boundary
 - Scope: Connecting one dedicated WhatsApp bot number per Wisp via in-process Baileys, encrypted session storage, fail-closed allowlists with LID resolution, and pairing from Wisp settings
@@ -104,10 +104,15 @@ as a conversational channel managed in `backend/` via in-process
     live state updates over IPC/SSE, allowlist management, and disconnect
     (clearing encrypted session state) in **Wisp settings → General →
     WhatsApp** (desktop) and **WhatsApp** (phone).
-- **Phase 2 (planned):**
-  - Route authorized incoming DMs into `ConversationService` for that Wisp,
-    stream typing indicators (`composing`), deliver the final reply back to
-    WhatsApp, and notify the user when a tool approval waits in Wisp Bot.
+- **Phase 2 (shipped):**
+  - `WhatsAppChatBridge` (`backend/whatsapp-chat-bridge.ts`) routes authorized
+    inbound WhatsApp DMs (deduplicated by `messageId`) through `MessageQueue`
+    into the Wisp's real conversation, streams typing indicators (`composing`
+    refreshed while working, `paused` when idle or waiting for approval),
+    delivers completed replies chunked at 4,096 characters (tracking every sent
+    message ID against `fromMe` echoes), handles multi-message turns and
+    steered follow-ups (`follow_up_taken`), reports errors and cancellations,
+    and notifies the WhatsApp chat when a tool approval waits in Wisp Bot.
 - **Phase 3 (planned):**
   - Transcribe incoming voice notes via `TranscriptionService` and save
     incoming images and documents into the Wisp's workspace `inbox/`.

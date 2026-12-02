@@ -94,10 +94,10 @@ export class MessageQueue {
   async enqueue(
     conversationId: string,
     text: string,
-    options: { scheduled?: ScheduledOrigin } = {},
+    options: { id?: string; scheduled?: ScheduledOrigin } = {},
   ): Promise<MessageQueueView> {
     const message: QueuedMessage = {
-      id: this.createId(),
+      id: options.id ?? this.createId(),
       conversationId,
       text,
       createdAt: this.now().toISOString(),
