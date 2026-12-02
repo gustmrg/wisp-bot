@@ -93,7 +93,7 @@ export async function createWispServer(options: WispServerOptions): Promise<Wisp
     for (const step of cleanup.reverse()) await step();
   };
   try {
-    // An update stopped halfway is rolled back before anything opens the data (ADR 046).
+    // An update stopped halfway is rolled back before anything opens the data.
     const recovered = await recoverTransaction(options.dataDirectory);
     if (recovered) {
       options.logger.warn("update_transaction_recovered", {

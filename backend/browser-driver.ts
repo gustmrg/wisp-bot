@@ -5,7 +5,7 @@ export const PLAYWRIGHT_VERSION = "1.65.1";
 
 /**
  * The browser driver, run directly as a local Node subprocess using host
- * Playwright and Chromium (ADR 052). It reads one JSON request per line on
+ * Playwright and Chromium. It reads one JSON request per line on
  * standard input and answers each with one JSON line on standard output.
  *
  * Environment inputs (set by `HostBrowserManager`):

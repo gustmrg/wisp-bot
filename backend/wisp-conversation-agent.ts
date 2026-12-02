@@ -1,4 +1,4 @@
-/** One Wisp's agent in one conversation, over a runtime session (ADR 001, ADR 026). */
+/** One Wisp's agent in one conversation, over a runtime session. */
 
 import type { ContextCommand, ContextView } from "../shared/context-policy.js";
 import type { BackendError, ConversationAgentEvent, ModelSelection, SendMessageRequest } from "../shared/contracts.js";
@@ -386,7 +386,7 @@ export class WispConversationAgent implements ConversationAgent {
 
   /**
    * Ends a turn whose tool keeps failing with the same error, before the
-   * model spends more calls on it (ADR 033). The reply fails with a message
+   * model spends more calls on it. The reply fails with a message
    * that names the tool and the error, rather than showing as stopped.
    */
   private stopRepeatedFailure(session: RuntimeSession, failure: RepeatedToolFailure): void {

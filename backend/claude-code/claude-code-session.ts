@@ -63,7 +63,7 @@ export interface ClaudeCodeSessionOptions {
   context?: ClaudeCodeContextHooks;
   /**
    * A session on the Wisp's fallback model, with its name, for a turn Claude
-   * Code failed for good before answering (ADR 021); null when it has none.
+   * Code failed for good before answering; null when it has none.
    */
   fallback?: () => Promise<{ name: string; session: RuntimeSession } | null>;
   /** Told when the fallback model answers a turn, for the session report. */
@@ -73,7 +73,7 @@ export interface ClaudeCodeSessionOptions {
   recentTranscript?: () => Promise<string>;
   /** Told the outcome of each turn: usage, plan usage, the model the alias resolved to. */
   onTurnResult?: (result: ClaudeCodeTurnResult, converter: ClaudeCodeEventConverter) => void;
-  /** Counts running turns, so `claude` is not updated under one (ADR 047). */
+  /** Counts running turns, so `claude` is not updated under one. */
   activity?: ClaudeCodeActivity;
   idleMs?: number;
 }
@@ -140,7 +140,7 @@ interface Turn {
 /**
  * A Wisp's conversation on Claude Code, shaped as a Pi session so the
  * conversation agent, its follow-ups, cancellation, and translator stay the
- * same (ADR 026). One long-lived Claude Code process takes the person's
+ * same. One long-lived Claude Code process takes the person's
  * messages from a queue. Changing the model, reasoning level, or the Wisp's
  * identity closes the idle process; the next message resumes the session
  * with the new options.
@@ -239,7 +239,7 @@ export class ClaudeCodeSession implements RuntimeSession {
   }
 
   /**
-   * The context view and commands Pi sessions offer (ADR 026). Claude Code
+   * The context view and commands Pi sessions offer. Claude Code
    * keeps its own summary, so none is shown; compacting asks Claude Code to
    * `/compact`, and a new topic starts a new Claude Code session.
    */
@@ -695,9 +695,9 @@ export function describeFailure(result: ClaudeCodeTurnResult): WispBackendError 
 
 /**
  * Whether its Wisp's fallback model answers a failed turn: Claude Code is
- * signed out or the plan's limit is reached (ADR 021), or the provider kept
+ * signed out or the plan's limit is reached, or the provider kept
  * failing in a way that may pass, such as being overloaded, after Claude
- * Code's own retries ran out (ADR 032). A failure of Claude Code itself does
+ * Code's own retries ran out. A failure of Claude Code itself does
  * not move.
  */
 export function movesToFallback(result: ClaudeCodeTurnResult): boolean {

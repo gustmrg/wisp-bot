@@ -22,7 +22,7 @@ import { WispBackendError } from "./backend-error.js";
 import { NullToolAuditSink, type ToolAuditSink } from "./tool-audit-store.js";
 import { defaultWispToolPolicy } from "./wisp-tool-policy-store.js";
 
-/** Compatibility placeholder returned for the removed global tool-policy endpoint (ADR 052). */
+/** Compatibility placeholder returned for the removed global tool-policy endpoint. */
 export const EMPTY_TOOL_POLICY: ToolPolicySettings = {
   autoReview: true,
   rules: [],
@@ -67,7 +67,7 @@ export interface ToolAuthorizationRequest {
   rememberIntegration?: () => Promise<void>;
 }
 
-/** Each Wisp's own permissions (ADR 023). */
+/** Each Wisp's own permissions. */
 export interface WispToolPolicySource {
   /** Synchronous, so an approval card is published in the same tick as its action. */
   get(wispId: string): WispToolPolicy;
@@ -87,7 +87,7 @@ const NO_WISP_POLICIES: WispToolPolicySource = {
 
 /**
  * What the person approved for a run with no one present, such as a job's
- * run (ADR 019): the tools approved with the job.
+ * run: the tools approved with the job.
  */
 export interface UnattendedGrant {
   conversationId: string;
@@ -137,7 +137,7 @@ export class ToolAuthorizationBroker {
     this.wispPolicies = options.wispPolicies ?? NO_WISP_POLICIES;
   }
 
-  /** Compatibility no-op for older clients expecting the removed global tool-policy endpoint (ADR 052). */
+  /** Compatibility no-op for older clients expecting the removed global tool-policy endpoint. */
   getPolicy(): ToolPolicySettings {
     return structuredClone(EMPTY_TOOL_POLICY);
   }
@@ -151,7 +151,7 @@ export class ToolAuthorizationBroker {
     return this.pending.size;
   }
 
-  /** Compatibility no-op for older clients calling the removed global tool-policy endpoint (ADR 052). */
+  /** Compatibility no-op for older clients calling the removed global tool-policy endpoint. */
   async savePolicy(value: unknown): Promise<ToolPolicySettings> {
     assertLegacyToolPolicyPayload(value);
     return structuredClone(EMPTY_TOOL_POLICY);
@@ -200,7 +200,7 @@ export class ToolAuthorizationBroker {
    * Routes approval cards triggered within `run` to `conversationId` (such as
    * the conversation calling `ask_wisp`), while keeping each action's own
    * `wispId` so permissions, attribution, and audit logs stay with the acting
-   * Wisp (ADR 049).
+   * Wisp.
    */
   routeApprovals<T>(conversationId: string, run: () => Promise<T>): Promise<T> {
     return this.approvalRoute.run(conversationId, run);
@@ -503,7 +503,7 @@ export function evaluateToolPolicy(
   if (category === "shell") return "block";
   if (category === "read" || category === "search") return "allow";
   if (category === "create_file" || category === "modify_file") {
-    // Workspace files are allowed by default; a Wisp's own policy can set ask or block (ADR 052).
+    // Workspace files are allowed by default; a Wisp's own policy can set ask or block.
     return scopeKind === "workspace_path" ? "allow" : "block";
   }
   if (category === "external_write" || category === "integration_call") {
@@ -536,7 +536,7 @@ export function evaluateToolPolicy(
 
 /**
  * The Wisp's own setting for a kind of file change overrides the default
- * (allow), so a Wisp can still be restricted to ask or block (ADR 052).
+ * (allow), so a Wisp can still be restricted to ask or block.
  */
 export function applyWispToolPolicy(
   behavior: ToolPolicyBehavior,

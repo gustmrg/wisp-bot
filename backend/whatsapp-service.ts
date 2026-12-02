@@ -66,7 +66,7 @@ function defaultReconnectDelayMs(attempt: number): number {
 }
 
 /**
- * Manages per-Wisp dedicated WhatsApp bot connections (1:1 per Wisp, ADR 053).
+ * Manages per-Wisp dedicated WhatsApp bot connections (1:1 per Wisp).
  * Owns encrypted auth state, QR / 8-digit pairing, reconnect backoff, fail-closed
  * sender allowlists, and clean teardown on disconnect, Wisp deletion, or shutdown.
  */
@@ -531,7 +531,7 @@ export class WhatsAppService {
     message: WhatsAppInboundMessage,
   ): Promise<void> {
     if (this.disposed || entry.generation !== generation) return;
-    // Bot mode only (ADR 053): ignore all own/echo messages, duplicate deliveries, and group/broadcast chats.
+    // Bot mode only: ignore all own/echo messages, duplicate deliveries, and group/broadcast chats.
     if (message.fromMe || entry.outboundIds.has(message.messageId)) return;
     if (message.messageId) {
       if (entry.inboundIds.has(message.messageId)) return;

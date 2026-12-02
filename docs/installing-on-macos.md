@@ -5,7 +5,7 @@ New releases require **macOS 14 Sonoma or later** and an **Apple Silicon (arm64)
 Current macOS artifacts are **ad-hoc signed, not notarized** — the release
 pipeline packages them without a Developer ID certificate
 (`CSC_IDENTITY_AUTO_DISCOVERY: false`) because there is no Apple Developer
-account ([ADR 007](decisions/007-release-automation.md)). When you open a
+account. When you open a
 downloaded build for the first time, Gatekeeper may report that the app
 "is damaged and can't be opened" and suggest moving it to the Trash. The app
 is not damaged; Gatekeeper refuses quarantined downloads without a valid

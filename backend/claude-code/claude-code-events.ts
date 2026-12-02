@@ -5,7 +5,7 @@ import { WISP_MCP_SERVER } from "./claude-code-launch.js";
 /**
  * Turns the messages the Claude Agent SDK yields for one Claude Code
  * conversation into the agent events Pi sessions emit, so a Claude Code Wisp
- * reuses the conversation agent and its translator (ADR 026). Shapes follow
+ * reuses the conversation agent and its translator. Shapes follow
  * Claude Code 2.1.303; unknown messages and fields are ignored, so newer
  * versions degrade to fewer events rather than failures.
  */

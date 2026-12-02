@@ -30,7 +30,7 @@ describe("backend and server boundary", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps the memory module free of the rest of Wisp (ADR 029)", async () => {
+  it("keeps the memory module free of the rest of Wisp", async () => {
     const imports = await importsOf(["backend/memory"]);
     expect(imports.length).toBeGreaterThan(0);
     const offenders = imports.filter(([, specifier]) => !specifier.startsWith("./") && !specifier.startsWith("node:"));

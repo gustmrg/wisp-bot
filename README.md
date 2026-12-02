@@ -99,13 +99,11 @@ backups, and the browser app.
 - **A team of specialized Wisps** — create as many as you need, each with its
   own name, role, appearance, and soul written in Markdown. Onboarding starts
   with **Chief**, a Wisp that helps you design and manage your team (with
-  approval for every change). See [ADR 010](docs/decisions/010-wisp-entity.md)
-  and [ADR 024](docs/decisions/024-chief-and-wisp-tools.md).
+  approval for every change).
 - **Templates** — create a Wisp ready for a job in one click from a built-in or
   saved template (soul, skills, model, and workspace), save any Wisp as a
   template, and share templates as files; access a template asks for is only
-  granted when you turn it on. See
-  [ADR 040](docs/decisions/040-wisp-templates.md).
+  granted when you turn it on.
 - **Circles** — bring several Wisps into one conversation with a shared
   workspace and address them with `@` mentions, or let a decision model choose
   who answers. Members can hand work to each other and work in parallel on
@@ -140,12 +138,10 @@ backups, and the browser app.
 - **Commands in containers** — allow a Wisp to run commands (git, builds,
   tests) in its own Docker or Podman container that sees only its workspace,
   and in a circle that allows it, in a container scoped to the circle's
-  workspace. See [ADR 017](docs/decisions/017-container-execution.md) and
-  [ADR 041](docs/decisions/041-commands-in-circles.md).
+  workspace.
 - **Headless browser** — give a Wisp a browser in its own container to open
   pages, follow links, and fill in forms; it asks before clicking buttons,
-  sending forms, or typing passwords. See
-  [ADR 028](docs/decisions/028-wisp-browser.md).
+  sending forms, or typing passwords.
 - **Bundled plugins** — web search and page reading (Brave Search, Firecrawl,
   Tavily, Exa, DeepSeek, plus Claude's built-in web search on Claude Code),
   Linear, Google Calendar, Gmail, Google Drive, Home Assistant, and GitHub,
@@ -195,7 +191,6 @@ backups, and the browser app.
 | [Installing on Linux](docs/installing-on-linux.md) | `.deb` and AppImage installation, keyring requirement |
 | [Installing on Windows](docs/installing-on-windows.md) | Running the unsigned installer under SmartScreen, SSH setup |
 | [Release runbook](docs/release-runbook.md) | Publishing, verification, and rollback for releases |
-| [Decision records](docs/decisions/) | Architecture decision records (ADRs) |
 
 ## Development
 
@@ -285,8 +280,7 @@ publishing.
 To publish a release, run the **Desktop release** workflow from `main` with a
 version (`patch`, `minor`, `major`, or an exact version). It runs every quality
 gate, packages every platform, commits the version bump, tags it, and publishes
-the release. See the [release runbook](docs/release-runbook.md) and
-[ADR 007](docs/decisions/007-release-automation.md).
+the release. See the [release runbook](docs/release-runbook.md).
 
 ## Contributing
 

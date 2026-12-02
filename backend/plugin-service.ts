@@ -852,7 +852,7 @@ export class PluginService implements PluginToolSource, IntegrationToolSource {
   }
 
   /**
-   * Whether the Wisp searches with Claude Code's own web search (ADR 026),
+   * Whether the Wisp searches with Claude Code's own web search,
    * which its Claude Code sessions offer in place of a plugin's web_search.
    */
   searchesWithClaude(wispId: string): boolean {

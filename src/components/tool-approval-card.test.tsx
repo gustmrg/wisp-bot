@@ -369,7 +369,7 @@ describe("ToolApprovalCard", () => {
     expect(onResolve).toHaveBeenCalledWith("allow_once");
   });
 
-  it("shows a memory change in full and allows it only once (ADR 029)", async () => {
+  it("shows a memory change in full and allows it only once", async () => {
     const user = userEvent.setup();
     const onResolve = vi.fn();
     render(

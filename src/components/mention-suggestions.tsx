@@ -42,7 +42,7 @@ export interface MentionSuggestion {
 
 const MAX_SUGGESTIONS = 8;
 
-/** A circle's members whose name starts with what follows the `@` (ADR 011). */
+/** A circle's members whose name starts with what follows the `@`. */
 export function memberSuggestions(members: ReadonlyArray<Wisp>, query: string): MentionSuggestion[] {
   return members
     .filter(({ name }) => name.toLowerCase().startsWith(query.toLowerCase()))
@@ -102,7 +102,7 @@ export interface MentionSuggestions {
 
 /**
  * Completes `@` mentions: typing `@` lists what `suggest` offers for what
- * follows it, a circle's members (ADR 011) or a Wisp's workspace files, and
+ * follows it, a circle's members or a Wisp's workspace files, and
  * picking one writes it in full. `onQuery` follows what is typed after the
  * `@`, null once no list is shown, for suggestions found elsewhere. When nothing matches,
  * `empty` can say why in place of the list; Enter still sends then.

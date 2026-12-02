@@ -45,7 +45,7 @@ const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
 /**
  * Providers whose subscription sign-in Wisp offers. Pi has more OAuth flows,
  * but the others sign in as another vendor's own client, such as Claude Code,
- * which their terms do not allow for third-party apps (ADR 025).
+ * which their terms do not allow for third-party apps.
  */
 const SUBSCRIPTION_SIGN_IN_PROVIDERS: ReadonlySet<string> = new Set(["openai"]);
 
@@ -87,9 +87,9 @@ interface ModelServiceOptions {
   openExternal?: (url: string) => Promise<void>;
   /** Where the browser of a sign-in runs for the device that asked; defaults to this computer. */
   signInBrowser?: () => Promise<SignInBrowser>;
-  /** Whether Claude Code can run Wisps; without it, the `claude-code` provider is not offered (ADR 026). */
+  /** Whether Claude Code can run Wisps; without it, the `claude-code` provider is not offered. */
   claudeCode?: ClaudeCodeStatusSource;
-  /** Updates the server's `claude` (ADR 047). */
+  /** Updates the server's `claude`. */
   claudeCodeUpdate?: ClaudeCodeUpdateSource;
 }
 
@@ -376,7 +376,7 @@ export class ModelService {
     return providers.sort(compareByName);
   }
 
-  /** Starts updating the server's `claude` with the installer that owns it (ADR 047). */
+  /** Starts updating the server's `claude` with the installer that owns it. */
   async updateClaudeCode(): Promise<AiSettingsView> {
     if (!this.claudeCodeUpdate) throw new WispBackendError("unsupported", "This server cannot update Claude Code.");
     await this.claudeCodeUpdate.start();

@@ -10,7 +10,7 @@ interface CircleLeadPickerProps {
   onChange: (leadId: WispId) => void;
 }
 
-/** Chooses which member answers the messages that mention no one (ADR 011). */
+/** Chooses which member answers the messages that mention no one. */
 export function CircleLeadPicker({ members, leadId, onChange }: CircleLeadPickerProps) {
   const name = useId();
   const descriptionId = useId();

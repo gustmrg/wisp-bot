@@ -38,7 +38,7 @@ interface TypingState {
 
 /**
  * Bridges authorized WhatsApp DMs into a Wisp's real conversation and routes
- * replies, typing indicators, errors, and tool-approval notices back to WhatsApp (ADR 053 Phase 2).
+ * replies, typing indicators, errors, and tool-approval notices back to WhatsApp.
  */
 export class WhatsAppChatBridge {
   private readonly options: WhatsAppChatBridgeOptions;

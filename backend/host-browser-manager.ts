@@ -61,7 +61,7 @@ export interface HostBrowserManagerOptions {
 
 /**
  * Spawns `browser-driver.cjs` directly as a local Node subprocess using host
- * Playwright and Chromium, without Docker or Podman (ADR 052).
+ * Playwright and Chromium, without Docker or Podman.
  */
 export class HostBrowserManager {
   private readonly dataDirectory: string;
@@ -272,7 +272,7 @@ function killProcessTree(child: ChildProcess): void {
   }
 }
 
-/** Detects host `playwright-core` (or `playwright`) and Chromium without Docker (ADR 052). */
+/** Detects host `playwright-core` (or `playwright`) and Chromium without Docker. */
 export async function detectHostBrowser(
   dataDirectory: string,
   env: NodeJS.ProcessEnv = process.env,

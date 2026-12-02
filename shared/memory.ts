@@ -1,4 +1,4 @@
-/** Memory as settings show it (ADR 029). The backend's memory module has the same shapes. */
+/** Memory as settings show it. The backend's memory module has the same shapes. */
 
 export type MemoryScope = "user" | "wisp";
 export type MemorySource = "owner" | "agent";

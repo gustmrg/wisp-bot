@@ -358,7 +358,7 @@ function ChatPanel({
   );
   const responding = writing.length > 0;
   // In a circle each working member types under its name and in its color, as its reply will appear, until
-  // its reply shows; members work side by side (ADR 042). Until a member's turn starts, the bubble belongs to no one.
+  // its reply shows; members work side by side. Until a member's turn starts, the bubble belongs to no one.
   const workers =
     chat.kind === "circle"
       ? workingMembers.flatMap((wispId) => participants.find((member) => member.id === wispId) ?? [])

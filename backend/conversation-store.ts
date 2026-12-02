@@ -20,7 +20,7 @@ const STORE_VERSION = 17;
 const MIN_READER_VERSION = 12;
 /**
  * The oldest layout this build opens: the one v0.25.3 wrote. Older data is opened
- * with that release first, which upgrades it (ADR 036).
+ * with that release first, which upgrades it.
  */
 const OLDEST_STORE_VERSION = 15;
 const OLDEST_RELEASE = "v0.25.3";
@@ -205,7 +205,7 @@ const PENDING_MESSAGES_SCHEMA = `
   CREATE INDEX IF NOT EXISTS queued_messages_by_conversation ON queued_messages (conversation_id, seq);
 `;
 
-// Jobs a Wisp runs on a schedule, and a record of each run (ADR 019). Like
+// Jobs a Wisp runs on a schedule, and a record of each run. Like
 // scheduled messages, a job belongs to its Wisp's conversation and goes with
 // it. Schedules, lists and small nested records stay JSON.
 const JOBS_SCHEMA = `
@@ -494,7 +494,7 @@ export class ConversationStore {
     if (!Number.isInteger(minReader) || minReader > STORE_VERSION) {
       throw new Error("Unsupported conversation store version.");
     }
-    // Messages stay in the database: a transcript is read a page at a time (ADR 006).
+    // Messages stay in the database: a transcript is read a page at a time.
     const { wisps, conversations } = this.readRecords();
     return { initialized: this.getMeta("initialized") === "1", wisps, conversations };
   }
@@ -870,7 +870,7 @@ export class ConversationStore {
     ).run("initialized", initialized ? "1" : "0");
   }
 
-  /** The open connection, for stores that keep their own tables in this file, such as memory (ADR 029). */
+  /** The open connection, for stores that keep their own tables in this file, such as memory. */
   get database(): DatabaseSync {
     return this.db;
   }

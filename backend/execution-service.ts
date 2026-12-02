@@ -68,7 +68,7 @@ const RUN_COMMAND_DESCRIPTION: ReadonlyArray<string> = [
 
 /**
  * Commands refused before they run. This guards against accidental workspace
- * wipes and fork bombs, not against a determined command (ADR 052).
+ * wipes and fork bombs, not against a determined command.
  */
 const REFUSED_COMMANDS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   {
@@ -86,7 +86,7 @@ export interface ExecutionSettings {
   /** Kept only for backward compatibility with older settings files; host browser uses the host network directly. */
   localNetwork: boolean;
   browser: boolean;
-  /** Keeps cookies and sign-ins in `<configDirectory>/browser-profile` across browser sessions (ADR 052). */
+  /** Keeps cookies and sign-ins in `<configDirectory>/browser-profile` across browser sessions. */
   browserPersistentProfile: boolean;
 }
 
@@ -139,9 +139,9 @@ export interface ExecutionServiceOptions {
   resolveCircle?: (conversationId: string) => CircleExecutionTarget;
   listCircles?: () => ReadonlyArray<CircleExecutionTarget>;
   authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">;
-  /** Runs commands and manages background processes directly on the host (ADR 052). */
+  /** Runs commands and manages background processes directly on the host. */
   runner: HostRunner;
-  /** Host browser runtime status (Playwright/Chromium; ADR 052). */
+  /** Host browser runtime status (Playwright/Chromium). */
   runtime?: { status(): Promise<ContainerRuntimeStatus> };
   /** Closes a Wisp's browser when browser settings change. */
   browser?: { close(storageId: string): Promise<void> };
@@ -161,7 +161,7 @@ export function circleScopeKey(circleStorageId: string): string {
 
 /**
  * Decides whether each Wisp or circle may run commands and supplies
- * `run_command` and `process` running directly on the host (ADR 052).
+ * `run_command` and `process` running directly on the host.
  */
 export class ExecutionService implements IntegrationToolSource {
   constructor(private readonly options: ExecutionServiceOptions) {}
@@ -183,7 +183,7 @@ export class ExecutionService implements IntegrationToolSource {
     };
   }
 
-  /** Host browser runtime availability (Playwright/Chromium; ADR 052). */
+  /** Host browser runtime availability (Playwright/Chromium). */
   runtimeStatus(): Promise<ContainerRuntimeStatus> {
     return this.options.runtime ? this.options.runtime.status() : Promise.resolve(NO_BROWSER_RUNTIME);
   }
@@ -605,7 +605,7 @@ async function assertCircleAllows(target: ExecutionTarget): Promise<void> {
 
 /**
  * Commands are refused only when the disk holding the workspace is down to the
- * reserve (O(1) statfs check; ADR 052).
+ * reserve (O(1) statfs check).
  */
 async function assertRoomToRun(
   target: ExecutionTarget,

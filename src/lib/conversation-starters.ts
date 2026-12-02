@@ -23,7 +23,7 @@ export function conversationStarters(options: { soleWisp: boolean }): ReadonlyAr
 /**
  * The prompts an empty circle offers to send. They show what sets a circle
  * apart: who answers, mentions and handoffs. Jobs and commands stay out, since
- * a circle has neither (ADR 011). The mention names a member other than the
+ * a circle has neither. The mention names a member other than the
  * lead, who answers without one anyway.
  */
 export function circleStarters(options: {

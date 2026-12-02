@@ -29,7 +29,7 @@ export type WebProviders = Record<WebCapability, PluginId | null>;
 
 /**
  * Claude Code's own web search, a search provider for a Wisp that runs on
- * Claude Code (ADR 026). It runs on Anthropic's side within the person's
+ * Claude Code. It runs on Anthropic's side within the person's
  * plan, so it needs no plugin or key.
  */
 export const CLAUDE_WEB_SEARCH = "claude-code";

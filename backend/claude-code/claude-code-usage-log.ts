@@ -9,7 +9,7 @@ import type { ClaudeCodeTurnResult } from "./claude-code-events.js";
 /**
  * A Claude Code Wisp's turns, in the Wisp's session folder, as entries shaped
  * like Pi's session entries, so the session report and Token usage read them
- * as they read Pi's sessions (ADR 026). Claude Code keeps the conversation
+ * as they read Pi's sessions. Claude Code keeps the conversation
  * itself; this log holds only each turn's model and token usage.
  */
 export const CLAUDE_CODE_USAGE_FILE = "claude-code-usage.jsonl";

@@ -4,7 +4,7 @@ import path from "node:path";
 import type { ToolPolicyBehavior, WispToolPolicy, WorkspaceFileCategory } from "../shared/tool-policy.js";
 import { writeFileAtomically } from "./atomic-file.js";
 
-/** A Wisp's own permissions, in its config folder next to its other settings (ADR 023). */
+/** A Wisp's own permissions, in its config folder next to its other settings. */
 export const WISP_TOOL_POLICY_FILE = "tool-policy.json";
 
 const BEHAVIORS: ReadonlyArray<ToolPolicyBehavior> = ["allow", "ask", "block"];
@@ -19,7 +19,7 @@ export function defaultWispToolPolicy(): WispToolPolicy {
  * approval card is published in the same tick as the action that needs it:
  * the small file is read once per folder and kept, and only this process
  * writes it. A missing or damaged file means the Wisp has no overrides of
- * its own and follows the default policy (ADR 052).
+ * its own and follows the default policy.
  */
 export class WispToolPolicyStore {
   private mutation = Promise.resolve();

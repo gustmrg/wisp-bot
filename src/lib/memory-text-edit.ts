@@ -12,7 +12,7 @@ export function memoryTextLines(text: string): string[] {
 }
 
 /**
- * What saving a scope edited as text changes (ADR 029): a line that is still
+ * What saving a scope edited as text changes: a line that is still
  * there keeps its entry, ID and metadata; an edited line removes the old entry
  * and adds a new one; a missing line is removed. Removals come first, so a
  * batch that frees room fits the limit.

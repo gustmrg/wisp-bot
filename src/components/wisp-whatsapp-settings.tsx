@@ -18,7 +18,7 @@ import {
   type WhatsAppPairingMethod,
 } from "../../shared/whatsapp";
 
-/** Per-Wisp dedicated WhatsApp bot channel settings (ADR 053). */
+/** Per-Wisp dedicated WhatsApp bot channel settings. */
 export function WispWhatsAppSettings({ conversationId }: { conversationId: string }) {
   return <WhatsAppPanel key={conversationId} conversationId={conversationId} />;
 }

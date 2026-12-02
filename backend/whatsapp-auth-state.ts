@@ -93,7 +93,7 @@ function normalizeConfig(value: unknown): PersistedWhatsAppConfig {
 }
 
 /**
- * Per-Wisp WhatsApp config and AES-256-GCM encrypted Baileys auth state (ADR 053).
+ * Per-Wisp WhatsApp config and AES-256-GCM encrypted Baileys auth state.
  * Lives under `<wispConfigDirectory>/whatsapp/` outside the Wisp workspace.
  */
 export class EncryptedWhatsAppAuthStore {

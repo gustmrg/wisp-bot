@@ -1,4 +1,4 @@
-/** Per-Wisp WhatsApp channel contracts and pure phone normalization helpers (ADR 053). */
+/** Per-Wisp WhatsApp channel contracts and pure phone normalization helpers. */
 
 export const MAX_WHATSAPP_ALLOWED_USERS = 100;
 export const MIN_WHATSAPP_PHONE_DIGITS = 7;

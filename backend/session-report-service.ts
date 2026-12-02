@@ -58,7 +58,7 @@ export class SessionReportService {
     const rows: WispUsageRow[] = [];
     let decisions: WispUsageRow;
     if (request.conversationId !== undefined) {
-      // A circle's members, counting only their sessions in it (ADR 011).
+      // A circle's members, counting only their sessions in it.
       for (const member of this.repository.getCircleAgentContext(request.conversationId).members) {
         // A member's session there has no folder until its first turn.
         rows.push(
@@ -72,7 +72,7 @@ export class SessionReportService {
       });
     } else {
       for (const context of this.repository.listAgentContexts()) {
-        // The Wisp's sessions in circles count as its own (ADR 011); one not started has no folder yet.
+        // The Wisp's sessions in circles count as its own; one not started has no folder yet.
         rows.push(
           await this.usageRow(report, context.conversationId, context.name, context.workspaceDirectory, {
             required: [context.sessionDirectory],
@@ -160,7 +160,7 @@ export class SessionReportService {
   }
 
   /**
-   * A Claude Code Wisp's session (ADR 026): its usage log, with the turns its
+   * A Claude Code Wisp's session: its usage log, with the turns its
    * fallback model answered, in time order. Null when the Wisp last ran on Pi.
    */
   private async claudeCodeEntries(
@@ -182,7 +182,7 @@ export class SessionReportService {
 }
 
 /** A session folder's history: its `.jsonl` files and its Claude Code fallback sessions. */
-/** The row of what decision models used, which belongs to no Wisp (ADR 011). */
+/** The row of what decision models used, which belongs to no Wisp. */
 const DECISION_MODEL_ROW = "Decision model";
 const DECISION_MODEL_ROW_ID = "decision-model";
 

@@ -94,7 +94,7 @@ const CLAUDE_CODE_SETUP_URL = "https://code.claude.com/docs/en/setup";
 /**
  * Whether the server's Claude Code can run Wisps. Wisp never signs in to
  * Claude itself: the person signs in to Claude Code on the server's computer,
- * and Wisps there use that sign-in (ADR 026).
+ * and Wisps there use that sign-in.
  */
 export function ClaudeCodeStatus({
   status,

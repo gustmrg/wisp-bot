@@ -42,7 +42,7 @@ export interface WhatsAppConnectOptions {
   onMessage?: (message: WhatsAppInboundMessage) => void;
 }
 
-/** Injectable WhatsApp transport boundary so tests never open real network sockets (ADR 053). */
+/** Injectable WhatsApp transport boundary so tests never open real network sockets. */
 export interface WhatsAppTransport {
   connect(options: WhatsAppConnectOptions): Promise<WhatsAppSocketSession>;
 }
@@ -86,7 +86,7 @@ function extractMessageText(message: Record<string, unknown> | undefined | null)
   return undefined;
 }
 
-/** Production Baileys transport running in-process inside the Node.js backend (ADR 053). */
+/** Production Baileys transport running in-process inside the Node.js backend. */
 export function createBaileysWhatsAppTransport(logger: StructuredLogger): WhatsAppTransport {
   return {
     async connect(options: WhatsAppConnectOptions): Promise<WhatsAppSocketSession> {

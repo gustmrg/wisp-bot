@@ -1,7 +1,7 @@
 # Plugin extensibility analysis
 
 Date: 2026-10-11. Status: deferred proposal; application behavior is unchanged.
-Nothing here is decided. Revisit it before writing an ADR.
+Nothing here is decided.
 
 ## Goal
 
@@ -9,12 +9,11 @@ Let users write their own plugins in TypeScript, install them in Wisp, and
 eventually share them through a community marketplace. Today the ten bundled
 plugins are compiled into the application (GitHub, GitLab, and Atlassian are
 presets of remote MCP connections, not bundled adapters), and remote MCP
-servers are the only user-extensible integrations (see [plugins](plugins.md) and
-[ADR 004](decisions/004-wisp-plugins.md)).
+servers are the only user-extensible integrations (see [plugins](plugins.md)).
 
 ## The principal obstacle: third-party code has no boundary
 
-Bundled adapters run in the main process. The guarantees in ADR 004 — fixed
+Bundled adapters run in the main process. The plugin guarantees — fixed
 endpoints, rejected redirects, timeouts and response limits, sanitized errors,
 no plugin reading another plugin's key — hold because each adapter was written
 and reviewed in this repository. A community plugin loaded the same way would

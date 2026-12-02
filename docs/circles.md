@@ -2,7 +2,7 @@
 
 A circle is a conversation between you and several of your Wisps. Each Wisp
 in it keeps its own soul, skills, memory, model, plugins, and permissions,
-on Pi or on Claude Code ([ADR 011](decisions/011-circles.md)).
+on Pi or on Claude Code.
 
 ## Creating a circle
 
@@ -11,8 +11,7 @@ circle has a name, a description of what it works on, which its Wisps read,
 its members, and a lead. A circle gathers Wisps you already have, so create
 a Wisp first. You can also ask **Chief** (or any Wisp) to inspect circles,
 create a new circle, or update a circle's members, lead, description, or
-responder mode — every creation or change asks in an approval card first
-([ADR 049](decisions/049-wisp-communication-and-management.md)).
+responder mode — every creation or change asks in an approval card first.
 
 A circle's gear (or "…" on a phone) opens its settings in **General** (name,
 label, description, notifications), **Members** (members and lead),
@@ -51,8 +50,7 @@ A circle with one member offers only what fits one Wisp.
   in its color, and the activity line names the Wisps working. While a Wisp
   works, its typing bubble also shows its avatar and name and takes its
   color, so you can tell who is working before its reply starts.
-- Different Wisps can work at the same time
-  ([ADR 042](decisions/042-wisps-working-at-the-same-time.md)). While one works,
+- Different Wisps can work at the same time. While one works,
   a message to another that is free is answered right away, and a Wisp that
   hands its task over is free for the next message. Each Wisp answers one
   message at a time, so a message to a busy Wisp waits above the composer, and
@@ -134,7 +132,7 @@ removed Nova · stopped its reply", "Comet made Atlas the lead · approved by
 you". Changes in a row show as one line, such as **3 changes to members**,
 that opens to list them. Deleting a Wisp notes it in each circle it was in.
 Only you see these lines: members are told who is in the circle now, never
-the changes ([ADR 053](decisions/053-circle-membership-changes.md)). A circle's **Usage** tab counts only what each member
+the changes. A circle's **Usage** tab counts only what each member
 used in that circle, while each Wisp's own usage and the
 [token usage](token-usage.md) dashboard keep counting per Wisp. What the
 decision model used is a **Decision model** row of its own in both: it comes

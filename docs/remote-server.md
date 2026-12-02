@@ -447,8 +447,7 @@ reconnecting server's rows stay dimmed until it is back. Opening a conversation
 from another environment switches to it; nothing else needs choosing. New
 Wisps and circles ask where to go, **This computer** first. If the server in
 use stops working for good, the app goes back to **This computer** and says so.
-Manage servers in **Settings → Connections**. See
-[ADR 051](decisions/051-unified-environment-sidebar.md).
+Manage servers in **Settings → Connections**.
 
 At the top of the sidebar, **Team** opens a main-panel overview of your Wisps,
 circles, and pending approvals. With two or more environments saved, switch
@@ -487,7 +486,7 @@ server:
   with `--port` connects without typing it. A paired connection follows the
   server to a new port the same way, and keeps its pairing. If another service
   answers on the port and `wispctl status` cannot say where Wisp is, the app
-  says so ([ADR 035](decisions/035-discover-server-port.md)). The first time, the app shows the server's host key
+  says so. The first time, the app shows the server's host key
   fingerprint and asks whether to trust it; a host key that changed is refused.
   While Wisp connects, it asks in the connection screen, above the steps.
   Wisp signs in with SSH keys. If the server asks for a password, Wisp uses it
@@ -501,7 +500,7 @@ server:
   turns the key away, the app shows the PowerShell commands to create a key
   and add it, since Windows has no `ssh-copy-id`. MagicDNS names and Tailscale SSH work like any other
   host; if Tailscale SSH asks for a browser check, run `ssh` in a terminal
-  once. See [ADR 013](decisions/013-ssh-questions.md).
+  once.
   Use **Test connection** in the connection form to check the current host, user,
   and SSH port before saving. It reports authentication and network failures
   without showing raw SSH output, and times out after 20 seconds. You can edit
@@ -772,5 +771,3 @@ cannot send. Other browser origins are refused.
 Repeating `sendMessage` with a request ID the server already accepted is
 rejected rather than run again, so a client can retry safely when a response is
 lost.
-
-See [ADR 009](decisions/009-headless-server.md) for the design.

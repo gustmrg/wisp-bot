@@ -23,7 +23,7 @@ interface CreateCirclePanelProps {
 
 const DESCRIPTION = "Talk with several Wisps in one conversation.";
 
-/** Creates a circle: its name, purpose, members, and lead (ADR 011). The dialog around it resets it by remounting it. */
+/** Creates a circle: its name, purpose, members, and lead. The dialog around it resets it by remounting it. */
 function CreateCirclePanel({ wisps, onCreate, onStatusChange, onDone }: CreateCirclePanelProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");

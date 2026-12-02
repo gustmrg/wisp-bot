@@ -39,7 +39,7 @@ export interface JobRunnerOptions {
 }
 
 /**
- * Runs one occurrence of a job in its own Pi session (ADR 019). Nothing
+ * Runs one occurrence of a job in its own Pi session. Nothing
  * waits for approval: the run is unattended for the authorization broker, and
  * the tools approved with the job are its grant. The run's final response is
  * its message; `skip_delivery` ends it silently.

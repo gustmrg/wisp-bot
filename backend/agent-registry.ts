@@ -113,7 +113,7 @@ export class AgentRegistry {
     const { conversationId } = context;
     if (this.entries.has(conversationId)) return;
     const agent = this.factory.create(context);
-    // A circle has no model of its own: each member answers with its own (ADR 011).
+    // A circle has no model of its own: each member answers with its own.
     const override = isCircleContext(context) ? null : (context.modelOverride ?? null);
     const entry: AgentEntry = {
       agent,

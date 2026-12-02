@@ -46,7 +46,7 @@ asks to trust a new host key, for a password, or for a key passphrase, it
 asks through an askpass helper that reaches the main process over a private
 socket with a per-process token; answers go back to OpenSSH and are never
 stored or logged. A password is only used to add this computer's public key
-to the server ([ADR 013](decisions/013-ssh-questions.md)). Profile fields are
+to the server. Profile fields are
 validated so they cannot become OpenSSH options. Direct connections require HTTPS, except to this computer. Revoking a
 device on the server ends its sessions, and the app does not pair again
 without a user's request. The browser app served by a server keeps its
@@ -64,7 +64,7 @@ blocked. File mutations are limited to 1 MB of input and tool output to 64 KB.
 Each Wisp or circle defaults to a managed workspace folder under the backend
 data directory, or can optionally be bound to an existing **Project folder** on
 the server in **Wisp settings → General → Workspace** or **Circle details →
-Workspace** ([ADR 052](decisions/052-host-execution-and-simpler-permissions.md)).
+Workspace**.
 The backend validates that a bound project folder exists, is a directory, is not
 the filesystem root, and neither sits inside nor contains Wisp's own data
 directory. Deleting a Wisp or circle archives only its managed folder and never
@@ -89,9 +89,7 @@ remaining time. While a card waits, the request's 10-minute deadline without pro
 When a Wisp is configured to ask before workspace file changes, the card offers
 **Always allow creating files** or **Always allow editing files**, and **Always
 block**. They apply to that Wisp and that category only, are kept in the Wisp's
-config directory, and can be changed in the Wisp's **Access** tab. See
-[ADR 023](decisions/023-wisp-permissions.md) and
-[ADR 052](decisions/052-host-execution-and-simpler-permissions.md).
+config directory, and can be changed in the Wisp's **Access** tab.
 
 **Allow everything** (autonomous mode) in a Wisp's **Access** tab lets that
 Wisp create and edit files, write to plugins, call MCP tools (including calls
@@ -127,16 +125,14 @@ image model receives no tools. The cache of transcriptions lives in each
 Wisp's config directory, outside the workspace, is deleted with the Wisp, and
 is not backed up.
 
-Skills (see [ADR 008](decisions/008-wisp-skills.md)) live in each Wisp's
+Skills live in each Wisp's
 config directory, outside the workspace, so file tools cannot read or change
 them. `save_skill` asks and shows the exact instructions unless **Allow
 everything** is on for that Wisp; its card offers no lasting decision. Skill
 instructions are treated as user-provided context and never grant tools.
 
 Every Wisp can inspect, create, change, and delete the person's other Wisps,
-manage circles, and consult another Wisp directly
-([ADR 024](decisions/024-chief-and-wisp-tools.md),
-[ADR 049](decisions/049-wisp-communication-and-management.md)):
+manage circles, and consult another Wisp directly:
 
 - `list_wisps` and `list_circles` are read-only and show only non-secret
   metadata: names, roles, appearance, models, fallbacks, memory on/off, circle
@@ -169,8 +165,7 @@ manage circles, and consult another Wisp directly
 
 ## Wisp templates
 
-A template only describes a Wisp
-([ADR 040](decisions/040-wisp-templates.md)). It carries no credentials:
+A template only describes a Wisp. It carries no credentials:
 plugins and MCP servers are named by ID, so it can ask only for ones set up
 in the environment. Nothing it asks for is granted with it: **Use** creates
 the Wisp without that access, and the person turns on what they want in its
@@ -187,7 +182,7 @@ and sent as text, never as a path.
 ## Commands
 
 A Wisp runs commands only when **Run commands** is turned on in **Wisp settings
-→ General → Commands & browser** ([ADR 052](decisions/052-host-execution-and-simpler-permissions.md)).
+→ General → Commands & browser**.
 Commands are off by default for every Wisp and every circle.
 
 When enabled, its `run_command` and `process` tools run commands directly on
@@ -215,8 +210,7 @@ Linux user without `sudo` (or inside a dedicated VM or container) and keep
 commands turned off for Wisps exposed to untrusted email or web input.
 
 One command runs on the server itself, outside any container: updating
-Claude Code from **Settings → Providers → Claude Code**
-([ADR 047](decisions/047-updating-claude-code.md)). A person starts it from an
+Claude Code from **Settings → Providers → Claude Code**. A person starts it from an
 authorized client, never a Wisp, and the request carries no command, path, or
 argument. The server picks a fixed `claude update` or `npm install` command
 for the installer the `claude` path proves, runs it as the server's user, and
@@ -225,8 +219,7 @@ does nothing for an install it cannot prove.
 ## Browser
 
 A Wisp has a browser only when **Use a browser** is on in its **Commands &
-browser** settings ([ADR 028](decisions/028-wisp-browser.md),
-[ADR 052](decisions/052-host-execution-and-simpler-permissions.md)); it does not
+browser** settings; it does not
 need commands. Its `browser` tool spawns a local Node driver subprocess
 (`browser-driver.cjs`) driving headless Chromium on the server via host
 Playwright (`playwright-core` or `playwright`) over standard input, with no
@@ -248,8 +241,7 @@ tools cannot read raw browser storage.
 ## WhatsApp channel
 
 A Wisp connects to WhatsApp only when paired in **Wisp settings → General →
-WhatsApp** (or **WhatsApp** in the phone settings list)
-([ADR 053](decisions/053-wisp-whatsapp-channel.md)). Each Wisp uses its own
+WhatsApp** (or **WhatsApp** in the phone settings list). Each Wisp uses its own
 dedicated bot phone number; personal-account `self-chat` mode is not supported.
 
 - **Encrypted session storage.** Baileys multi-device credentials and Signal

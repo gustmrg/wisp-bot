@@ -20,7 +20,7 @@ export function isModelOptionValue(value: string): boolean {
  * One option per model of a provider with a saved key that `include` accepts,
  * labelled for a model picker. Claude Code, which needs no key, is listed while
  * it is ready; `claudeCode: false` leaves it out of pickers for models that
- * run on Pi, such as the fallback and image models (ADR 026).
+ * run on Pi, such as the fallback and image models.
  */
 export function modelOptions(
   view: AiSettingsView,

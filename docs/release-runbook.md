@@ -8,7 +8,7 @@ Wisp Bot ships these artifacts from GitHub Releases, which also hosts the update
 | Linux | x64 | AppImage, `.deb` | `latest-linux.yml`, or `beta-linux.yml` for a beta |
 | Windows 10 and 11 | x64 | NSIS installer (`.exe`) | `latest.yml`, or `beta.yml` for a beta |
 
-[ADR 007](decisions/007-release-automation.md) records the platform matrix and release flow, [ADR 031](decisions/031-unsigned-windows-release.md) the Windows build, and [ADR 020](decisions/020-development-workflow.md) the branch strategy: changes reach `main` through pull requests, betas are cut from `main`, and a release promotes the beta line.
+Changes reach `main` through pull requests, betas are cut from `main`, and a release promotes the beta line.
 
 ## Signing
 

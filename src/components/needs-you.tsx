@@ -11,7 +11,7 @@ interface NeedsYouProps {
   onOpenApprovals: () => void;
 }
 
-/** One line at the top of the mobile list while approvals wait; they are answered on the Approvals tab (ADR 048). */
+/** One line at the top of the mobile list while approvals wait; they are answered on the Approvals tab. */
 export function NeedsYou({ chats, approvals, onOpenApprovals }: NeedsYouProps) {
   const pending = pendingApprovals(chats, approvals);
   const latest = pending[0];

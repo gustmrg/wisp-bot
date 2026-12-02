@@ -1,6 +1,6 @@
 /**
  * The `claude-code` provider: Claude Code's model aliases, which the person's
- * installed `claude` resolves to the newest model it knows (ADR 026).
+ * installed `claude` resolves to the newest model it knows.
  */
 
 import { CLAUDE_CODE_PROVIDER } from "../../shared/claude-code.js";

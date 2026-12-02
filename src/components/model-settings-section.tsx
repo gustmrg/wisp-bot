@@ -198,7 +198,7 @@ function DefaultModelSettings({
           />
         ) : null}
       </SettingsCard>
-      {/* Claude Code manages its own output limit (ADR 026). */}
+      {/* Claude Code manages its own output limit. */}
       {selection && selection.providerId !== CLAUDE_CODE_PROVIDER ? (
         <AdvancedSettings defaultOpen={Boolean(savedMaxOutputTokens)} className="mt-1.5">
           <SettingsCard>

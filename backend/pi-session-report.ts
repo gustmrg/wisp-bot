@@ -62,7 +62,7 @@ interface ModelUsageBucket {
   turns: number;
   /** Auxiliary rows count calls, and are priced only with the cost Pi recorded. */
   auxiliary?: { task: AuxiliaryTask; calls: number };
-  /** Turns a Claude plan paid for, recorded by Claude Code sessions (ADR 026). */
+  /** Turns a Claude plan paid for, recorded by Claude Code sessions. */
   plan?: true;
   usage: SessionReportUsage;
   /** Cost Pi recorded with each turn, used when no current price is available. */

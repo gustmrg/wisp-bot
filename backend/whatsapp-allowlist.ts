@@ -1,4 +1,4 @@
-/** Fail-closed sender allowlist with multi-device LID resolution (ADR 053). */
+/** Fail-closed sender allowlist with multi-device LID resolution. */
 
 /** Strips WhatsApp device suffixes, JID domains, whitespace, and leading `+`. */
 export function normalizeWhatsAppIdentifier(value: string | undefined | null): string {

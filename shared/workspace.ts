@@ -40,7 +40,7 @@ export interface WorkspaceView {
   quotaBytes: number;
   /** Kept for compatibility with older clients. */
   maxQuotaBytes: number;
-  /** Always true: workspaces have no size quota (ADR 052). */
+  /** Always true: workspaces have no size quota. */
   unlimited: boolean;
   /** Free space on the disk holding the workspace; absent when it could not be measured. */
   freeDiskBytes?: number;

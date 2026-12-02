@@ -1,4 +1,4 @@
-/** Outbound stability primitives for WhatsApp sockets: FIFO echo tracker, send queue, and chunking (ADR 053). */
+/** Outbound stability primitives for WhatsApp sockets: FIFO echo tracker, send queue, and chunking. */
 
 export const DEFAULT_WHATSAPP_MAX_MESSAGE_LENGTH = 4096;
 export const DEFAULT_WHATSAPP_SEND_TIMEOUT_MS = 60_000;

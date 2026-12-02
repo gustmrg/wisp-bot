@@ -42,7 +42,7 @@ type Apply = (operations: MemoryOperationRequest[]) => Promise<boolean>;
 
 /**
  * Loads and changes memory: a Wisp's own with its `conversationId`, or without one the
- * person's, which every Wisp shares (ADR 029).
+ * person's, which every Wisp shares.
  */
 function useMemory(conversationId: string | undefined) {
   const api = useWispApi();
@@ -135,7 +135,7 @@ function MemoryScopePanel({ scope, memory }: { scope: MemoryScope; memory: Memor
   );
 }
 
-/** What every Wisp knows about the person, in Settings → Profile & memory (ADR 029). */
+/** What every Wisp knows about the person, in Settings → Profile & memory. */
 export function UserMemorySettings() {
   const memory = useMemory(undefined);
   return (
@@ -155,7 +155,7 @@ interface WispMemorySettingsProps {
   onOpenAboutYou?: () => void;
 }
 
-/** The memory part of a Wisp's Memory settings (ADR 029). */
+/** The memory part of a Wisp's Memory settings. */
 export function WispMemorySettings(props: WispMemorySettingsProps) {
   return <MemoryPanel key={props.conversationId} {...props} />;
 }

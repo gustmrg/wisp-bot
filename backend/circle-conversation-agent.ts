@@ -1,4 +1,4 @@
-/** A circle's agent: its members' own agents, each answering one message at a time (ADR 011, ADR 042). */
+/** A circle's agent: its members' own agents, each answering one message at a time. */
 
 import { circleRecipients, mentionedMembers } from "../shared/circle-mentions.js";
 import type { ConversationAgentEvent, ModelSelection, SendMessageRequest } from "../shared/contracts.js";
@@ -64,7 +64,7 @@ interface Round {
   reported: Set<string>;
   /** How many turns each member took. */
   turns: Map<string, number>;
-  /** Members whose turn failed; they are not handed the task again (ADR 033). */
+  /** Members whose turn failed; they are not handed the task again. */
   failed: Set<string>;
   handoffs: number;
   /** Stops asking the decision model, while it is asked. */
@@ -662,7 +662,7 @@ function unseenMessages(
   return unseen.reverse();
 }
 
-/** Starts a Wisp's agent in its own conversation, and a circle's agent over its members' (ADR 011). */
+/** Starts a Wisp's agent in its own conversation, and a circle's agent over its members'. */
 export class CircleAgentFactory implements ConversationAgentFactory<AgentContext> {
   constructor(
     private readonly wisps: ConversationAgentFactory,

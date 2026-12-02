@@ -1,4 +1,4 @@
-/** Where a Wisp's commands run: nowhere, or directly on the host (ADR 052). */
+/** Where a Wisp's commands run: nowhere, or directly on the host. */
 export type ExecutionMode = "off" | "host";
 
 export const EXECUTION_MODES: ReadonlyArray<ExecutionMode> = ["off", "host"];
@@ -6,7 +6,7 @@ export const EXECUTION_MODES: ReadonlyArray<ExecutionMode> = ["off", "host"];
 /**
  * Normalizes a saved or incoming execution mode. Legacy `"container"` values
  * migrate to `"host"` so existing Wisps, templates, and older clients keep
- * working without manual edits (ADR 052).
+ * working without manual edits.
  */
 export function normalizeExecutionMode(value: unknown): ExecutionMode | null {
   if (value === "off") return "off";
@@ -28,12 +28,12 @@ export const CONTAINER_IDLE_MS = 30 * 60 * 1000;
 export const CONTAINER_WORKSPACE = "/workspace";
 /** Home folder inside the workspace, so what the Wisp installs persists and counts toward its size. */
 export const CONTAINER_HOME = `${CONTAINER_WORKSPACE}/.home`;
-/** A circle's package cache, inside its workspace, so its members do not download the same packages (ADR 041). */
+/** A circle's package cache, inside its workspace, so its members do not download the same packages. */
 export const CONTAINER_CIRCLE_CACHE = `${CONTAINER_WORKSPACE}/.cache`;
 export const MAX_CONTAINER_IMAGE_LENGTH = 255;
 export const MAX_GIT_TOKEN_LENGTH = 512;
 
-/** Browser runtime availability on the server (host Playwright/Chromium; ADR 052). */
+/** Browser runtime availability on the server (host Playwright/Chromium). */
 export type ContainerRuntimeStatus =
   | { available: true; name: "host" | "docker" | "podman"; version: string }
   | { available: false; message: string };
@@ -48,7 +48,7 @@ export interface WispExecutionView {
   localNetwork: boolean;
   /** Whether the Wisp has a headless browser on the server; it does not need commands. */
   browser: boolean;
-  /** Whether the Wisp keeps a persistent browser profile (cookies and sign-ins) across sessions (ADR 052). */
+  /** Whether the Wisp keeps a persistent browser profile (cookies and sign-ins) across sessions. */
   browserPersistentProfile?: boolean;
   defaultImage: string;
   /** Whether git can use the GitHub plugin's token: the Wisp has access to an enabled GitHub plugin. */
@@ -77,7 +77,7 @@ export interface SaveWispExecutionRequest {
   browserPersistentProfile?: boolean;
 }
 
-/** Whether a circle's members may run commands in its workspace (ADR 041). */
+/** Whether a circle's members may run commands in its workspace. */
 export interface CircleExecutionView {
   commands: boolean;
   /** The members whose own **Run commands** setting is on; only they can run commands here. */

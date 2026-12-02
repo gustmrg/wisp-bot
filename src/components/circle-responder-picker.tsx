@@ -36,7 +36,7 @@ const OPTIONS: ReadonlyArray<{ value: CircleResponder; label: string }> = [
   { value: "auto", label: "Decision model" },
 ];
 
-/** Chooses who answers the messages that mention no one (ADR 011). */
+/** Chooses who answers the messages that mention no one. */
 export function CircleResponderPicker({ value, onChange }: CircleResponderPickerProps) {
   const name = useId();
   const descriptionId = useId();

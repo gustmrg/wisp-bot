@@ -40,8 +40,7 @@ Write code, comments, commits, PRs, and docs in English.
   Never edit a shipped upgrade, including betas; add a new upgrade.
 - Keep Pi's built-in shell tools and automatic discovery of extensions, skills,
   prompts, and context files disabled. Commands run only through Wisp's
-  `run_command` and `process` tools when enabled for a Wisp or circle
-  ([ADR 052](docs/decisions/052-host-execution-and-simpler-permissions.md)).
+  `run_command` and `process` tools when enabled for a Wisp or circle.
 
 ## Change coverage
 
@@ -118,12 +117,9 @@ high-severity production advisories.
   shadcn components. Comments use `/** … */` JSDoc to explain non-obvious
   reasons; keep inline comments rare. UI text is plain sentence case;
   capitalize "Wisp".
-- Update affected guides and ADRs in the same PR. In `docs/`, use short
+- Update affected guides in the same PR. In `docs/`, use short
   sentences, exact bold screen paths (**Settings → AI Model**), and relative
   links with anchors. Add new pages to README's documentation table.
-- Number ADRs sequentially in `docs/decisions/NNN-short-title.md` and follow
-  the existing header and section structure. Mark shipped decisions Accepted
-  and rewrite or supersede stale guidance.
 
 ## Git and pull requests
 

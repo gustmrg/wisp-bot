@@ -16,7 +16,7 @@ export interface ConversationRuntimeState {
   messages: Record<string, ReadonlyArray<Message>>;
   errors: Record<string, BackendError | undefined>;
   activity: Record<string, string | undefined>;
-  /** In a circle, the members whose turns are running (ADR 042). */
+  /** In a circle, the members whose turns are running. */
   turns: Record<string, ReadonlyArray<string> | undefined>;
   /** The members the decision model chose, among each circle's running turns. */
   chosen: Record<string, ReadonlyArray<string> | undefined>;
@@ -189,7 +189,7 @@ export function reduceConversationAgentEvent(
         activity: { ...next.activity, [event.conversationId]: undefined },
       };
     case "conversation_error": {
-      // In a circle, a member failing fails only its reply; the message was sent, and others answer it (ADR 011).
+      // In a circle, a member failing fails only its reply; the message was sent, and others answer it.
       if (event.wispId && event.requestId) {
         const outgoing = findMessage(next, stored, event.conversationId, event.requestId);
         if (outgoing?.type === "outgoing" && outgoing.status !== "complete") {

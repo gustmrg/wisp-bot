@@ -247,7 +247,7 @@ function OnboardingModelSettings({ onViewChange }: OnboardingModelSettingsProps)
   const model = provider?.models.find(({ id }) => id === modelId);
   const effectiveThinkingLevel = keepThinkingLevel(thinkingLevel, model);
   const maxOutputTokensInvalid = invalidMaxOutputTokens(maxOutputTokens, model?.maxOutputTokens);
-  // Claude Code signs in on its own and manages its output limit (ADR 026).
+  // Claude Code signs in on its own and manages its output limit.
   const claudeCode = provider?.id === CLAUDE_CODE_PROVIDER;
   const requiresKey = Boolean(provider && !provider.credentialConfigured && !apiKey.trim());
   const saveDisabled =

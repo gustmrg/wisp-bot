@@ -105,8 +105,7 @@ backend, independent of the definitions the model still sees.
 A model reads the description and parameters of every tool it is offered in
 each request, so a large server, or several plugins, make every request
 bigger, and some models refuse requests with many tools. A Wisp on Pi with
-more than 12 plugin and MCP tools therefore loads them as it needs them
-([ADR 034](decisions/034-tool-discovery.md)):
+more than 12 plugin and MCP tools therefore loads them as it needs them:
 
 - Those tools are not offered until the Wisp loads them with **Find tools**
   (`tool_search`), which finds them by words such as "Linear create issue".
@@ -141,8 +140,7 @@ names every file and its size. A call that sends files always asks, even for a
 tool marked **Always allow**, and does not offer that option. After approval
 the file is read again and refused if it moved or changed size; only then is
 the reference replaced with the encoded contents. The model, the approval
-card, and the session history only ever hold the reference. See
-[ADR 016](decisions/016-mcp-file-arguments.md).
+card, and the session history only ever hold the reference.
 
 ## Lifecycle and revocation
 
@@ -181,5 +179,3 @@ endpoint does.
 - Safe tool identity is persisted with session history, so usage reports keep
   identifying past calls after a server is removed.
 
-See [ADR 005](decisions/005-remote-mcp-servers.md) for the full decision and
-validation scope.

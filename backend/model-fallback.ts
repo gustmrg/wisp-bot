@@ -54,7 +54,7 @@ export function shouldFallBack(pi: FallbackPiFunctions, message: AssistantMessag
 /**
  * Whether a failed model call is one Pi retries: a rate limit, an overloaded
  * or failing server, a dropped connection. Its fallback waits for those
- * retries to run out (ADR 032).
+ * retries to run out.
  */
 export function isRetriedFailure(pi: FallbackPiFunctions, message: AssistantMessage, contextWindow: number): boolean {
   if (message.stopReason !== "error") return false;

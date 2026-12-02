@@ -427,7 +427,7 @@ export interface AiSettingsView {
   decisionProviders?: ReadonlyArray<DecisionProviderSummary>;
   /** A subscription sign-in in progress or the last one that failed; missing from servers before sign-ins. */
   providerSignIn?: ProviderSignInView | null;
-  /** Whether this server's Claude Code can run Wisps (ADR 026); missing from servers before Claude Code. */
+  /** Whether this server's Claude Code can run Wisps; missing from servers before Claude Code. */
   claudeCode?: ClaudeCodeStatusView;
   /** How Wisp can update the server's `claude`; missing without one, and from servers before updates. */
   claudeCodeUpdate?: ClaudeCodeUpdateView;
@@ -596,7 +596,7 @@ export type TurnItem = {
 
 /**
  * What a conversation's agent reports. In a circle, events about one member's
- * turn name it with `wispId` (ADR 011); in a Wisp's own conversation they are
+ * turn name it with `wispId`; in a Wisp's own conversation they are
  * that Wisp's.
  */
 export type ConversationAgentEvent = ConversationAgentEventBody & { wispId?: string };
@@ -697,7 +697,7 @@ type ConversationAgentEventBody =
       messageId: string;
     }
   | {
-      /** In a circle, a member's turn for the person's message `requestId` started (ADR 011). */
+      /** In a circle, a member's turn for the person's message `requestId` started. */
       type: "circle_turn_started";
       conversationId: string;
       requestId: string;
@@ -706,7 +706,7 @@ type ConversationAgentEventBody =
       chosenAutomatically?: true;
     }
   | {
-      /** That member's turn ended, however it went; others may still be working (ADR 042). */
+      /** That member's turn ended, however it went; others may still be working. */
       type: "circle_turn_ended";
       conversationId: string;
       requestId: string;
@@ -740,7 +740,7 @@ export interface SessionReportModelUsage {
   cacheSavingsUsd?: number | null;
   /** Set on a row for an auxiliary model, which runs calls for the Wisp rather than turns. */
   auxiliary?: { task: AuxiliaryTask; calls: number };
-  /** Set on a row for turns a Claude plan paid for (ADR 026), which cost nothing more. */
+  /** Set on a row for turns a Claude plan paid for, which cost nothing more. */
   plan?: true;
 }
 
@@ -810,7 +810,7 @@ export interface ModelUsageRow {
   kind: "model" | "compaction";
   providerId: string | null;
   modelId: string | null;
-  /** Turns a Claude plan paid for (ADR 026), which cost nothing more. */
+  /** Turns a Claude plan paid for, which cost nothing more. */
   plan?: true;
   turns: number;
   /** Calls the model made as an auxiliary model, such as reading an image for a Wisp. */
@@ -975,7 +975,7 @@ export interface WispApi {
   sendScheduledMessageNow(request: ScheduledMessageRequest): Promise<BackendResult<ScheduledMessagesView>>;
   /** Pushes every scheduled message after any change, including sends. */
   subscribeToScheduledMessages(listener: (view: ScheduledMessagesView) => void): () => void;
-  /** Every job of every Wisp, soonest next run first (ADR 019). */
+  /** Every job of every Wisp, soonest next run first. */
   getJobs(): Promise<BackendResult<JobsView>>;
   /** A job's recent runs, newest first. */
   getJobRuns(request: JobRequest): Promise<BackendResult<JobRunsView>>;
@@ -1028,7 +1028,7 @@ export interface WispApi {
   setUserTimeZone(request: SetUserTimeZoneRequest): Promise<EmptyResult>;
   saveToolPolicy(settings: ToolPolicySettings): Promise<BackendResult<ToolPolicySettings>>;
   resolveToolApproval(request: ResolveToolApprovalRequest): Promise<EmptyResult>;
-  /** What this Wisp may do without asking (ADR 023). */
+  /** What this Wisp may do without asking. */
   getWispToolPolicy(request: ConversationRequest): Promise<BackendResult<WispToolPolicyView>>;
   saveWispToolPolicy(request: SaveWispToolPolicyRequest): Promise<BackendResult<WispToolPolicyView>>;
   getUpdateState(): Promise<BackendResult<UpdateState>>;
@@ -1038,7 +1038,7 @@ export interface WispApi {
   openReleasesPage(): Promise<EmptyResult>;
   subscribeToUpdateState(listener: (state: UpdateState) => void): () => void;
   getWorkspace(request: ConversationRequest): Promise<BackendResult<WorkspaceView>>;
-  /** Compatibility no-op; workspaces no longer enforce size quotas (ADR 052). */
+  /** Compatibility no-op; workspaces no longer enforce size quotas. */
   setWorkspaceQuota(request: SetWorkspaceQuotaRequest): Promise<BackendResult<WorkspaceView>>;
   /** Binds a Wisp or circle to an existing directory on the server, or `null` to use its managed workspace. */
   setWorkspaceProjectDirectory(request: SetWorkspaceProjectDirectoryRequest): Promise<BackendResult<WorkspaceView>>;
@@ -1052,7 +1052,7 @@ export interface WispApi {
   /** Whether a circle's members may run commands in its workspace. */
   getCircleExecution(request: ConversationRequest): Promise<BackendResult<CircleExecutionView>>;
   saveCircleExecution(request: SaveCircleExecutionRequest): Promise<BackendResult<CircleExecutionView>>;
-  /** A Wisp's dedicated WhatsApp bot channel state (ADR 053). */
+  /** A Wisp's dedicated WhatsApp bot channel state. */
   getWispWhatsApp(
     request: import("./whatsapp.js").GetWispWhatsAppRequest,
   ): Promise<BackendResult<import("./whatsapp.js").WhatsAppChannelView>>;
@@ -1107,7 +1107,7 @@ export interface WispApi {
   saveWispTemplate(request: SaveWispTemplateRequest): Promise<BackendResult<WispTemplateEntry>>;
   deleteWispTemplate(request: DeleteWispTemplateRequest): Promise<EmptyResult>;
   /**
-   * The memory a Wisp sees: the person's entries and its own, in every status (ADR 029).
+   * The memory a Wisp sees: the person's entries and its own, in every status.
    * Without a conversation, the person's own: the entries every Wisp shares.
    */
   getMemory(request: import("./memory.js").MemoryRequest): Promise<BackendResult<import("./memory.js").MemoryView>>;

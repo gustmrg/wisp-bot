@@ -1,4 +1,4 @@
-/** Pi sessions for Wisps on API-key providers (ADR 001). */
+/** Pi sessions for Wisps on API-key providers. */
 
 import { access } from "node:fs/promises";
 import path from "node:path";
@@ -140,7 +140,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
   }
 
   /**
-   * A session for one run of a job (ADR 019): the Wisp's model, identity,
+   * A session for one run of a job: the Wisp's model, identity,
    * memory, plugins, MCP servers, workspace and container, with the job's
    * skills and tools, but none of the conversation's history.
    */
@@ -155,7 +155,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
   }
 
   /**
-   * A session for one `ask_wisp` consultation (ADR 049): the Wisp's own model,
+   * A session for one `ask_wisp` consultation: the Wisp's own model,
    * identity, memory, skills, workspace, and integrations, without its
    * conversation history and without `ask_wisp`, `manage_wisp`, or job tools.
    */
@@ -230,7 +230,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
             });
           },
         },
-        // Pi's own tool_search loads deferred tools for the next model call (ADR 034).
+        // Pi's own tool_search loads deferred tools for the next model call.
         ...(plan.deferred.names.size
           ? [{ name: "wisp-tool-search", hidden: true, factory: createToolSearchExtension() }]
           : []),

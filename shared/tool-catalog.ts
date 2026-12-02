@@ -13,13 +13,13 @@ export interface ToolMetadata {
   pluginIds?: ReadonlyArray<PluginId>;
   /** Set for dynamically discovered MCP tools; references the owning server. */
   mcpServerId?: string;
-  /** Manages the Wisp's jobs (ADR 019); offered only where jobs can run. */
+  /** Manages the Wisp's jobs; offered only where jobs can run. */
   jobs?: boolean;
-  /** Creates, changes or deletes Wisps (ADR 024); offered only where the backend can manage them. */
+  /** Creates, changes or deletes Wisps; offered only where the backend can manage them. */
   wisps?: boolean;
-  /** The Wisp's browser (ADR 028); offered only to Wisps that have one. */
+  /** The Wisp's browser; offered only to Wisps that have one. */
   browser?: boolean;
-  /** Finds integration tools that are not declared until loaded (ADR 034); offered only while some are. */
+  /** Finds integration tools that are not declared until loaded; offered only while some are. */
   discovery?: boolean;
 }
 

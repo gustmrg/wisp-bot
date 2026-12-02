@@ -74,7 +74,7 @@ export interface ClaudeCodeSessionFactoryOptions {
   searchHistory?: (conversationId: string, query: string) => Promise<string>;
   /** Tracks the processes, so a deleted Wisp's data is purged once they exited. */
   processes?: ClaudeCodeProcesses;
-  /** Counts running turns, so `claude` is not updated under one (ADR 047). */
+  /** Counts running turns, so `claude` is not updated under one. */
   activity?: ClaudeCodeActivity;
   /** Deletes what Claude Code keeps for a workspace; injected by tests. */
   purgeProject?: (executable: string, workspaceDirectory: string, env: Record<string, string>) => Promise<void>;
@@ -82,7 +82,7 @@ export interface ClaudeCodeSessionFactoryOptions {
   deleteSession?: (sessionId: string, options: { dir: string }) => Promise<void>;
   /** Whether the Wisp searches with Claude Code's own WebSearch instead of a plugin's web_search. */
   webSearch?: (wispId: string) => boolean;
-  /** A session on the Wisp's fallback model for a turn Claude Code failed for good (ADR 021), or null. */
+  /** A session on the Wisp's fallback model for a turn Claude Code failed for good, or null. */
   fallback?: (context: ConversationAgentContext) => Promise<{ name: string; session: RuntimeSession } | null>;
 }
 
@@ -106,7 +106,7 @@ interface Prepared {
   queryOptions: (launch: ProcessLaunch) => Promise<ClaudeCodeQueryOptions>;
 }
 
-/** Sessions for Wisps on the `claude-code` provider (ADR 026). */
+/** Sessions for Wisps on the `claude-code` provider. */
 export class ClaudeCodeSessionFactory {
   private readonly options: ClaudeCodeSessionFactoryOptions;
   /** Claude Code's cumulative cost estimate per process, by the process's converter. */
@@ -162,7 +162,7 @@ export class ClaudeCodeSessionFactory {
   }
 
   /**
-   * One run of a job (ADR 019): the Wisp's identity, memory, and the job's
+   * One run of a job: the Wisp's identity, memory, and the job's
    * tools and skills, in a Claude Code process that keeps no session.
    */
   async createJobSession(
@@ -182,7 +182,7 @@ export class ClaudeCodeSessionFactory {
   }
 
   /**
-   * One `ask_wisp` consultation (ADR 049): the Wisp's identity, memory, skills,
+   * One `ask_wisp` consultation: the Wisp's identity, memory, skills,
    * workspace, and integrations, without `ask_wisp`, `manage_wisp`, or job tools,
    * in a Claude Code process that keeps no session.
    */
@@ -284,7 +284,7 @@ export class ClaudeCodeSessionFactory {
 
   /**
    * Deletes what Claude Code keeps for a deleted Wisp's workspace, its
-   * transcripts among them, once its processes exited (ADR 026).
+   * transcripts among them, once its processes exited.
    */
   async purge(workspaceDirectory: string): Promise<void> {
     const executable = this.options.status.executable();
@@ -310,7 +310,7 @@ export class ClaudeCodeSessionFactory {
 
   /**
    * Deletes some of a workspace's Claude Code sessions and leaves the others,
-   * as when one member leaves a circle (ADR 011), once the processes there
+   * as when one member leaves a circle, once the processes there
    * exited. A session Claude Code no longer has is skipped.
    */
   async deleteSessions(workspaceDirectory: string, sessionIds: ReadonlyArray<string>): Promise<void> {

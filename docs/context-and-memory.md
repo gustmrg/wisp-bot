@@ -49,7 +49,7 @@ credentials, and never on its own. Each entry shows who wrote it (you or a
 Wisp) and when, and can be edited, removed, or restored later. **Edit as text** edits a list one line per entry and shows
 what will change before saving; lines left as they are keep their history.
 Each list can be exported as Markdown. Deleting a Wisp keeps its `MEMORY.md`
-in the archive. See [ADR 029](decisions/029-wisp-memory.md).
+in the archive.
 
 ### Turn memory off
 
@@ -72,8 +72,7 @@ for you to approve; the approval card shows exactly what will be saved. Each
 Wisp sees the names and descriptions of its own skills and loads one when a
 request matches. Attach a SKILL.md and ask the Wisp to save it, and it saves
 the file as written after your approval. **Wisp settings → General → Skills**
-lists, imports, deletes, and opens the folder holding them. See
-[ADR 008](decisions/008-wisp-skills.md).
+lists, imports, deletes, and opens the folder holding them.
 
 ## History search
 

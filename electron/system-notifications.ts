@@ -264,7 +264,7 @@ export class SystemNotifier {
     kind: SystemNotificationKind,
     text: string,
     approvalId?: string,
-    /** In a circle, the member it is about (ADR 011). */
+    /** In a circle, the member it is about. */
     wispId?: string,
   ): Promise<void> {
     const { settings } = this;

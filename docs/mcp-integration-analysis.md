@@ -1,8 +1,7 @@
 # MCP integration analysis
 
-Date: 2026-09-12. Status: implemented; see [ADR 005](decisions/005-remote-mcp-servers.md)
-for the decision as built and [remote MCP servers](mcp-servers.md) for how it
-works. This analysis is kept as written: its file paths are those of the time
+Date: 2026-09-12. Status: implemented. See
+[remote MCP servers](mcp-servers.md) for how it works. This analysis is kept as written: its file paths are those of the time
 (the services have since moved from `electron/backend/` to `backend/`), and
 the single **Settings → Integrations** panel it recommends shipped as separate
 **Plugins** and **MCP servers** panels.
@@ -254,9 +253,6 @@ Provide an expandable bounded field preview for bundled writes, then reuse that
 pattern for MCP arguments. Keep previews out of broad telemetry and redact actual
 credential fields. This is an informed-approval limitation rather than evidence
 that the existing backend executes different arguments from those it captured.
-
-ADR 004 also still describes only Brave and Linear, while the implementation
-includes Firecrawl. Update it when recording the new integration decision.
 
 ## Implementation sequence and acceptance checks
 

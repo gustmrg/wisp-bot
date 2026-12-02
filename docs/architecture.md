@@ -38,8 +38,7 @@ URL.
   server-sent events. The desktop app is always its client: on **This
   computer** it starts the server as a child process
   (`electron/local-server/`), and it reaches servers on other machines over SSH
-  or HTTPS the same way. See [headless server](remote-server.md) and
-  [ADR 009](decisions/009-headless-server.md).
+  or HTTPS the same way. See [headless server](remote-server.md).
 - The browser app (`web/`, `src/web/`) is the same renderer served by a Wisp
   server: `src/web/web-api.ts` implements `WispApi` over HTTP with cookie
   sessions, so the app runs unchanged in a browser or installed on a phone.
@@ -52,9 +51,7 @@ URL.
   pages), and keeps only desktop concerns itself: updates and launch at login.
   The renderer's `ConnectionGate` remounts the app whenever the active server
   changes; `EnvironmentDirectoryProvider`, above that remount, keeps every
-  connected environment's conversations for the shared sidebar and **Team**. See
-  [ADR 050](decisions/050-multi-environment-settings-and-team.md) and
-  [ADR 051](decisions/051-unified-environment-sidebar.md).
+  connected environment's conversations for the shared sidebar and **Team**.
 - The backend is the only writer of agent-driven conversation state (reply
   text, outgoing delivery status, context notices). After persisting a change it
   pushes what changed on `wisp:conversations:changed`: the conversation's
@@ -71,19 +68,17 @@ URL.
   channels or raw `ipcRenderer`.
 
 See [security](security.md) for credentials, authorization, and the full trust
-boundary; [ADR 001](decisions/001-agent-runtime.md) defines the runtime and IPC
-boundary in depth.
+boundary.
 
 ## Runtime
 
 A Wisp is stored apart from the conversations it takes part in: its name,
 role, soul, and appearance, plus its own settings folder (skills, saved
 memory). Each Wisp has one conversation of its own, sharing its ID, and circles
-list Wisps; see [ADR 010](decisions/010-wisp-entity.md). In its own
+list Wisps. In its own
 conversation each Wisp owns one persistent, application-managed Pi session. A
 circle's agent holds one such agent per member, each with its own session in
-the circle's shared workspace, and runs their turns one at a time; see
-[ADR 011](decisions/011-circles.md).
+the circle's shared workspace, and runs their turns one at a time.
 Applying a model validates it immediately, but the session itself (which loads
 the Wisp's full history) opens on first use — a message or a context request —
 so startup time does not grow with every Wisp's transcript. Requests stream
@@ -93,16 +88,14 @@ aborted with a retryable sanitized error. Streamed text and tool calls that
 start, update, or end count as progress, so a long turn that keeps working is
 not cut off. A turn in which the same tool
 fails with the same error three times in a row stops, and the reply fails
-with a message that names the tool and the error
-([ADR 033](decisions/033-repeated-tool-failures.md)). On quit, agents get five seconds to
+with a message that names the tool and the error. On quit, agents get five seconds to
 settle before the app exits anyway.
 
 `createBackendRuntime` composes every service, then activates them: it
 restores the agents, starts the message queue, scheduled messages and jobs,
 and the background updates. Nothing before activation runs an agent or
 changes a conversation, so a server update can open and upgrade the data
-with a new version (`prepareBackendData`) and roll back if that fails
-([ADR 046](decisions/046-rolling-back-failed-server-updates.md)).
+with a new version (`prepareBackendData`) and roll back if that fails.
 
 The bundled fake agent is a deterministic test adapter used by tests and
 opt-in development runs (`WISP_AGENT_MODE=fake`, unpackaged builds only); it is
@@ -163,7 +156,7 @@ Conversations live in `backend/conversations.sqlite` (Node's built-in
 circle member, agent session, and message, so a change writes only its own
 rows. Records are stored as columns, and foreign keys relate them: deleting a
 Wisp deletes its own conversation and removes it from every circle. Message
-bodies stay JSON (see [ADR 010](decisions/010-wisp-entity.md#storage-layout)). The backend keeps the
+bodies stay JSON. The backend keeps the
 Wisps and conversations in memory as its read model, without their messages,
 and adopts a change only after its transaction commits. Messages stay in the
 database and are read a page at a time, so startup time and memory do not
@@ -171,14 +164,13 @@ grow with history. A conversation keeps every message: stored history has no
 limit. A database that cannot be read is set aside as
 `conversations.sqlite.corrupt-<time>` and a fresh store starts. One written by
 a newer app version, or by one older than v0.25.3, is left in place and the
-app refuses to start ([ADR 036](decisions/036-upgrade-floor.md)).
+app refuses to start.
 A trigram full-text index over message text (kept in sync by triggers) serves
 message search from a worker thread with its own read-only connection, and
 transcripts can be read a page at a time; each conversation also records its
 `lastActivityAt`. The store records the layout that wrote it and the oldest
 layout that can still read it, so additive changes stay readable by older
-builds. [ADR 006](decisions/006-paged-conversation-transcripts.md) describes the
-move to loading transcripts on demand. The conversation state sent to a
+builds. Transcripts load on demand. The conversation state sent to a
 client lists every conversation with an empty `messages` field, kept for apps
 that expect it; clients read pages and search through the backend.
 

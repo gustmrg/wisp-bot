@@ -8,7 +8,7 @@ import type { StructuredLogger } from "../backend/structured-logger.js";
 import { ServerStore } from "./server-store.js";
 
 /**
- * A server update as a transaction over the data directory (ADR 046). Once
+ * A server update as a transaction over the data directory. Once
  * the old server has stopped, the update snapshots the files a new version
  * may change while it starts, opens the data with the new version without
  * activating anything (`prepareServerData`), and commits only if that works.

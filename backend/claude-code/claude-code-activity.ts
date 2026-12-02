@@ -1,6 +1,6 @@
 /**
  * How many Claude Code turns are running, in chats and jobs, so `claude` is
- * never updated under one (ADR 047). A process idle between turns does not
+ * never updated under one. A process idle between turns does not
  * count: it keeps running the version it started with.
  */
 export class ClaudeCodeActivity {

@@ -30,7 +30,7 @@ export type TemplateUseResult =
 
 /**
  * The commands setup a Wisp gets from a template without asking anything.
- * Legacy `quotaBytes` values in older templates are ignored (ADR 052).
+ * Legacy `quotaBytes` values in older templates are ignored.
  */
 function usableSetup(template: WispTemplate) {
   const executionMode = normalizeExecutionMode(template.setup?.executionMode) ?? DEFAULT_WISP_SETUP.executionMode;

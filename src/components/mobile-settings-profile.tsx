@@ -21,7 +21,7 @@ interface MobileSettingsProfileProps {
   onOpenConnection: () => void;
 }
 
-/** Who and where, at the top of the mobile Settings overview (ADR 014). */
+/** Who and where, at the top of the mobile Settings overview. */
 export function MobileSettingsProfile({
   currentUser,
   appVersion,

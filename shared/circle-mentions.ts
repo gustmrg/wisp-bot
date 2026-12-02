@@ -1,4 +1,4 @@
-/** How a circle's messages address its members (ADR 011). */
+/** How a circle's messages address its members. */
 
 interface Member {
   id: string;

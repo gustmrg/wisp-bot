@@ -1,4 +1,4 @@
-/** Who a memory is about: the person, shared by every Wisp, or one Wisp (ADR 029). */
+/** Who a memory is about: the person, shared by every Wisp, or one Wisp. */
 export type MemoryScope = "user" | "wisp";
 
 /** Who wrote an entry: the person in settings, or a Wisp through `save_memory`. */
