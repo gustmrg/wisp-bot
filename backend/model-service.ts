@@ -291,7 +291,7 @@ export class ModelService {
       .sort(compareByName);
 
     const credentialProviders: ReadonlySet<string> = new Set(credentialTypes.keys());
-    const claudeCode = await this.claudeCodeStatus();
+    const claudeCode = await this.knownClaudeCodeStatus();
     if (claudeCode) {
       providers.push({
         id: CLAUDE_CODE_PROVIDER,
@@ -941,6 +941,18 @@ export class ModelService {
     } catch {
       return this.claudeCode.current() ?? { state: "checking" };
     }
+  }
+
+  /**
+   * The Claude Code status already known, checked again in the background,
+   * for views: a check runs `claude auth status`, which takes seconds on a
+   * slow server. Only the first check, with nothing known yet, is awaited.
+   */
+  private async knownClaudeCodeStatus(): Promise<ClaudeCodeStatusView | undefined> {
+    const known = this.claudeCode?.current();
+    if (!known) return this.claudeCodeStatus();
+    void this.claudeCodeStatus();
+    return known;
   }
 
   private async assertClaudeCodeReady(code: "invalid_configuration" | "configuration_required"): Promise<void> {

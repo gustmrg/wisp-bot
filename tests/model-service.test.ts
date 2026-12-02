@@ -913,7 +913,10 @@ describe("ModelService subscription sign-in", () => {
 });
 
 describe("ModelService with Claude Code", () => {
-  async function createClaudeCodeService(initial: ClaudeCodeStatusView) {
+  async function createClaudeCodeService(
+    initial: ClaudeCodeStatusView,
+    source?: ConstructorParameters<typeof ModelService>[0]["claudeCode"],
+  ) {
     const directory = await mkdtemp(path.join(tmpdir(), "wisp-model-claude-code-"));
     directories.push(directory);
     let status = initial;
@@ -925,7 +928,7 @@ describe("ModelService with Claude Code", () => {
         new TestEncryption(),
       ),
       settings: new AiSettingsStore(path.join(directory, "settings.json")),
-      claudeCode: {
+      claudeCode: source ?? {
         current: () => status as never,
         refresh: async () => status as never,
       },
@@ -946,6 +949,26 @@ describe("ModelService with Claude Code", () => {
     expect(provider?.models.map(({ id }) => id).sort()).toEqual(["default", "haiku", "opus", "sonnet"]);
     expect(provider?.models[0]?.thinkingLevels).not.toContain("minimal");
     expect(view.claudeCode).toEqual(ready);
+  });
+
+  it("answers with the Claude Code status it knows while a slow check runs, and waits only for the first", async () => {
+    let known: ClaudeCodeStatusView | undefined;
+    const checks: Array<(status: ClaudeCodeStatusView) => void> = [];
+    const { service } = await createClaudeCodeService(ready, {
+      current: () => known as never,
+      refresh: () => new Promise((resolve) => checks.push(resolve as (status: ClaudeCodeStatusView) => void)),
+    });
+
+    const first = service.getView();
+    await vi.waitFor(() => expect(checks).toHaveLength(1));
+    known = ready;
+    checks[0]!(ready);
+    expect((await first).claudeCode).toEqual(ready);
+
+    // `claude auth status` can take seconds; the view does not wait for it again.
+    known = { state: "signed_out", version: "2.1.303" };
+    expect((await service.getView()).claudeCode).toEqual(known);
+    expect(checks).toHaveLength(2);
   });
 
   it("lists Claude Code among usable providers only while it is ready", async () => {

@@ -84,6 +84,34 @@ describe("WispModelSettings", () => {
     expect(screen.queryByRole("button", { name: "Save model" })).not.toBeInTheDocument();
   });
 
+  it("shows the current model while the catalog loads, and reloads the catalog only when the model changes", async () => {
+    api(baseView);
+    let finishCatalog!: (value: unknown) => void;
+    const getAiSettings = vi.mocked(window.wisp.getAiSettings);
+    const loaded = getAiSettings.getMockImplementation()!;
+    getAiSettings.mockImplementationOnce(() => new Promise((resolve) => (finishCatalog = resolve)) as never);
+    let onEvent!: (event: unknown) => void;
+    vi.mocked(window.wisp.subscribeToAgentEvents).mockImplementation(((listener: typeof onEvent) => {
+      onEvent = listener;
+      return () => undefined;
+    }) as never);
+    render(<WispModelSettings conversationId="wisp-one" />);
+
+    const current = await screen.findByRole("region", { name: "Current model" });
+    expect(within(current).getByText("model-a")).toBeVisible();
+    expect(screen.getByRole("status", { name: "Loading models" })).toBeVisible();
+    finishCatalog(await loaded());
+    expect(await within(current).findByText("Model a")).toBeVisible();
+    expect(screen.queryByRole("status", { name: "Loading models" })).not.toBeInTheDocument();
+
+    for (const status of ["working", "idle"])
+      onEvent({ type: "conversation_status", conversationId: "wisp-one", status });
+    await vi.waitFor(() => expect(window.wisp.getConversationModel).toHaveBeenCalledTimes(3));
+    expect(getAiSettings).toHaveBeenCalledTimes(1);
+    onEvent({ type: "conversation_model_changed", conversationId: "wisp-one" });
+    await vi.waitFor(() => expect(getAiSettings).toHaveBeenCalledTimes(2));
+  });
+
   it("omits the global-model note when a per-Wisp override is applied", async () => {
     const override: ModelSelection = { providerId: "provider-b", modelId: "model-b" };
     api({ ...baseView, override, effective: override, applied: override });
