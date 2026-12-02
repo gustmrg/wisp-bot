@@ -178,6 +178,7 @@ export async function createWispServer(options: WispServerOptions): Promise<Wisp
       onScheduledMessagesChanged: (view) => hub.publish("scheduledMessagesChanged", view),
       onMessageQueueChanged: (view) => hub.publish("messageQueueChanged", view),
       onJobsChanged: (view) => hub.publish("jobsChanged", view),
+      onWhatsAppChannelChanged: (view) => hub.publish("whatsappChannelChanged", view),
     });
     cleanup.push(async () => {
       const settled = await disposeWithin(() => runtime.dispose(), SHUTDOWN_TIMEOUT_MS);

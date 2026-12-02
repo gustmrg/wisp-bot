@@ -246,6 +246,27 @@ function completeBridge(): WispApi {
         container: "absent",
       },
     }),
+    getWispWhatsApp: async () => ({
+      ok: true,
+      value: { conversationId: "one", phase: "disconnected", allowedUsers: [], secureStorageAvailable: true },
+    }),
+    startWispWhatsAppPairing: async () => ({
+      ok: true,
+      value: { conversationId: "one", phase: "pairing", allowedUsers: [], secureStorageAvailable: true },
+    }),
+    cancelWispWhatsAppPairing: async () => ({
+      ok: true,
+      value: { conversationId: "one", phase: "disconnected", allowedUsers: [], secureStorageAvailable: true },
+    }),
+    disconnectWispWhatsApp: async () => ({
+      ok: true,
+      value: { conversationId: "one", phase: "disconnected", allowedUsers: [], secureStorageAvailable: true },
+    }),
+    saveWispWhatsAppAllowlist: async () => ({
+      ok: true,
+      value: { conversationId: "one", phase: "disconnected", allowedUsers: [], secureStorageAvailable: true },
+    }),
+    subscribeToWhatsAppChannels: () => () => undefined,
     saveWispExecution: async () => ({
       ok: true,
       value: {

@@ -52,6 +52,7 @@ export function createWebWispApi(options: WebApiOptions): WispApi {
     scheduledMessagesChanged: new Set<Listener<unknown>>(),
     messageQueueChanged: new Set<Listener<unknown>>(),
     jobsChanged: new Set<Listener<unknown>>(),
+    whatsappChannelChanged: new Set<Listener<unknown>>(),
     connections: new Set<Listener<ConnectionsView>>(),
     connectionEvent: new Set<Listener<ConnectionEventMessage>>(),
   };
@@ -189,6 +190,7 @@ export function createWebWispApi(options: WebApiOptions): WispApi {
     subscribeToScheduledMessages: subscribe(listeners.scheduledMessagesChanged),
     subscribeToMessageQueue: subscribe(listeners.messageQueueChanged),
     subscribeToJobs: subscribe(listeners.jobsChanged),
+    subscribeToWhatsAppChannels: subscribe(listeners.whatsappChannelChanged),
     subscribeToConnections: subscribe(listeners.connections),
     subscribeToConnectionEvents: subscribe(listeners.connectionEvent),
     getLaunchAtLoginState: async () =>

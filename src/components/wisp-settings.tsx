@@ -6,6 +6,7 @@ import {
   FolderIcon,
   KeyRoundIcon,
   type LucideIcon,
+  MessageCircleIcon,
   PencilIcon,
   SparklesIcon,
   TerminalIcon,
@@ -24,6 +25,7 @@ import { WispPluginSettings } from "@/components/wisp-plugin-settings";
 import { WispSessionReportSection } from "@/components/wisp-session-report";
 import { WispIdentityFields, type WispSettingsDraft, WispSoulField } from "@/components/wisp-settings-fields";
 import { WispSkillSettings } from "@/components/wisp-skill-settings";
+import { WispWhatsAppSettings } from "@/components/wisp-whatsapp-settings";
 import { WispWorkspaceSettings } from "@/components/wisp-workspace-settings";
 import type { IntegrationSettingsTarget } from "@/lib/plugin-access";
 import { sameWispAppearance } from "../../shared/wisp-appearance";
@@ -38,7 +40,8 @@ export type WispSettingsSection =
   | "skills"
   | "workspace"
   | "execution"
-  | "jobs";
+  | "jobs"
+  | "whatsapp";
 
 export interface WispSettingsSectionInfo {
   section: WispSettingsSection;
@@ -68,6 +71,7 @@ export const WISP_SETTINGS_MORE: ReadonlyArray<WispSettingsSectionInfo> = [
     description: "Commands and a browser in containers",
   },
   { section: "jobs", label: "Jobs", icon: CalendarClockIcon, description: "Tasks on a schedule" },
+  { section: "whatsapp", label: "WhatsApp", icon: MessageCircleIcon, description: "Dedicated bot number" },
 ];
 
 const SECTIONS = [...WISP_SETTINGS_MAIN, ...WISP_SETTINGS_MORE];
@@ -117,6 +121,7 @@ export function WispSettingsSectionContent({ chat, section, onChangeWisp, onOpen
           ) : null}
           {section === "execution" ? <WispExecutionSettings conversationId={id} /> : null}
           {section === "jobs" ? <WispJobSettings conversationId={id} onOpenSettings={onOpenSettings} /> : null}
+          {section === "whatsapp" ? <WispWhatsAppSettings conversationId={id} /> : null}
         </div>
       );
   }
