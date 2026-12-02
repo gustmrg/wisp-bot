@@ -65,12 +65,15 @@ interface ControlledSocket {
   closed: boolean;
   loggedOut: boolean;
   pairingCodeRequests: string[];
+  sentTexts: Array<{ chatId: string; text: string }>;
+  typingUpdates: Array<{ chatId: string; active: boolean }>;
   emitConnection: (update: WhatsAppConnectionUpdate) => void;
   emitMessage: (message: WhatsAppInboundMessage) => void;
 }
 
 function createControlledTransport(options?: { pairingCode?: string; failPairingCode?: Error }) {
   const connections: ControlledSocket[] = [];
+  let outboundCounter = 0;
   const transport: WhatsAppTransport = {
     connect: async (connectOptions: WhatsAppConnectOptions): Promise<WhatsAppSocketSession> => {
       const record: ControlledSocket = {
@@ -78,6 +81,8 @@ function createControlledTransport(options?: { pairingCode?: string; failPairing
         closed: false,
         loggedOut: false,
         pairingCodeRequests: [],
+        sentTexts: [],
+        typingUpdates: [],
         emitConnection: (update) => connectOptions.onConnectionUpdate(update),
         emitMessage: (message) => connectOptions.onMessage?.(message),
       };
@@ -88,8 +93,14 @@ function createControlledTransport(options?: { pairingCode?: string; failPairing
           if (options?.failPairingCode) throw options.failPairingCode;
           return options?.pairingCode ?? "ABCD-1234";
         },
-        sendText: async () => ({ messageId: "out-1" }),
-        sendTyping: async () => undefined,
+        sendText: async (chatId, text) => {
+          record.sentTexts.push({ chatId, text });
+          outboundCounter += 1;
+          return { messageId: `out-${outboundCounter}` };
+        },
+        sendTyping: async (chatId, active) => {
+          record.typingUpdates.push({ chatId, active });
+        },
         logout: async () => {
           record.loggedOut = true;
         },
@@ -294,6 +305,7 @@ describe("WhatsAppService", () => {
       onChanged: (view) => events.push(view),
       ...(options?.onAuthorizedMessage ? { onAuthorizedMessage: options.onAuthorizedMessage } : {}),
       reconnectDelayMs: () => 15,
+      chunkDelayMs: 0,
     });
     return { service, connections, events, targets, wispA, wispB };
   }
@@ -530,5 +542,44 @@ describe("WhatsAppService", () => {
 
     await service.dispose();
     expect(await storeA.hasSavedCredentials()).toBe(true);
+  });
+
+  it("chunks long outbound replies, ignores duplicate inbound IDs, and skips sends when disconnected", async () => {
+    const received: string[] = [];
+    const { service, connections } = await createHarness({
+      onAuthorizedMessage: (_conversationId, message) => {
+        received.push(message.messageId);
+      },
+    });
+    await service.saveAllowlist({ conversationId: "wisp-a", allowedUsers: ["5511977771111"] });
+
+    // Sending while disconnected is a safe no-op.
+    await service.sendText("wisp-a", "5511977771111@s.whatsapp.net", "ignored");
+
+    await service.startPairing({ conversationId: "wisp-a", method: "qr" });
+    connections[0]!.emitConnection({ connection: "open", phoneNumber: "5511900000001" });
+    await vi.waitFor(async () => expect((await service.getChannel("wisp-a")).phase).toBe("connected"));
+
+    const longReply = `${"a".repeat(3000)}\n${"b".repeat(3000)}`;
+    await service.sendText("wisp-a", "5511977771111@s.whatsapp.net", longReply);
+    expect(connections[0]!.sentTexts).toHaveLength(2);
+    expect(connections[0]!.sentTexts[0]!.text).toBe("a".repeat(3000));
+    expect(connections[0]!.sentTexts[1]!.text).toBe("b".repeat(3000));
+
+    // Redelivering the same inbound messageId is deduplicated.
+    const dm: WhatsAppInboundMessage = {
+      messageId: "dup-1",
+      chatId: "5511977771111@s.whatsapp.net",
+      senderId: "5511977771111@s.whatsapp.net",
+      fromMe: false,
+      isGroup: false,
+      text: "hello twice",
+      timestampMs: Date.now(),
+    };
+    connections[0]!.emitMessage(dm);
+    connections[0]!.emitMessage(dm);
+    await vi.waitFor(() => expect(received).toEqual(["dup-1"]));
+
+    await service.dispose();
   });
 });

@@ -74,6 +74,7 @@ import { BrowserService } from "./browser-service.js";
 import { ExecutionService, readCircleCommands, readExecutionSettings } from "./execution-service.js";
 import { HostBrowserManager, type BrowserDetectionResult } from "./host-browser-manager.js";
 import { HostCommandRunner } from "./host-command-runner.js";
+import { WhatsAppChatBridge } from "./whatsapp-chat-bridge.js";
 import { WhatsAppService } from "./whatsapp-service.js";
 import {
   createBaileysWhatsAppTransport,
@@ -475,8 +476,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       return consultationRunner.consult(request, signal);
     },
   };
+  let whatsappChatBridge: WhatsAppChatBridge | undefined;
   const publishAgentEvent = (event: SequencedConversationAgentEvent): void => {
     conversationService?.handleAgentEvent(event);
+    whatsappChatBridge?.handleAgentEvent(event);
     if (event.type === "conversation_error") {
       logger.warn("conversation_error", {
         conversationId: event.conversationId,
@@ -774,6 +777,17 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     logger,
   });
   messageQueue = queue;
+  whatsappChatBridge = new WhatsAppChatBridge({
+    enqueueMessage: async (conversationId, text, requestId) => {
+      await queue.enqueue(conversationId, text, { id: requestId });
+    },
+    sendText: (conversationId, chatId, text) => whatsappService.sendText(conversationId, chatId, text),
+    sendTyping: (conversationId, chatId, active) => whatsappService.sendTyping(conversationId, chatId, active),
+    logger,
+  });
+  whatsappService.setAuthorizedMessageHandler((conversationId, message) =>
+    whatsappChatBridge?.handleInboundMessage(conversationId, message),
+  );
   const scheduler = new MessageScheduler({
     repository: conversationRepository,
     send: async (conversationId, text, scheduled) => {
@@ -945,6 +959,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       transcriptionService.dispose();
       pluginService.dispose();
       mcpService.dispose();
+      whatsappChatBridge?.dispose();
       await whatsappService.dispose().catch(() => undefined);
       toolAuthorizationBroker.dispose();
       await registry.disposeAll();

@@ -12,7 +12,7 @@ import type { EncryptionService } from "./encrypted-credential-store.js";
 import type { StructuredLogger } from "./structured-logger.js";
 import { isAllowedWhatsAppSender, isGroupOrBroadcastJid } from "./whatsapp-allowlist.js";
 import { EncryptedWhatsAppAuthStore, type PersistedWhatsAppConfig } from "./whatsapp-auth-state.js";
-import { OutboundIdTracker } from "./whatsapp-outbound.js";
+import { OutboundIdTracker, splitWhatsAppMessage } from "./whatsapp-outbound.js";
 import type {
   WhatsAppConnectionUpdate,
   WhatsAppInboundMessage,
@@ -22,6 +22,7 @@ import type {
 
 const DEFAULT_RECONNECT_BASE_MS = 2_000;
 const DEFAULT_RECONNECT_MAX_MS = 60_000;
+const DEFAULT_CHUNK_DELAY_MS = 300;
 
 export interface WhatsAppWispTarget {
   conversationId: string;
@@ -40,6 +41,8 @@ export interface WhatsAppServiceOptions {
   onAuthorizedMessage?: (conversationId: string, message: WhatsAppInboundMessage) => Promise<void> | void;
   /** Override reconnect backoff delay for deterministic tests. */
   reconnectDelayMs?: (attempt: number) => number;
+  /** Delay between chunked outbound messages (defaults to 300ms; override to 0 in tests). */
+  chunkDelayMs?: number;
 }
 
 interface ChannelEntry {
@@ -54,6 +57,7 @@ interface ChannelEntry {
   reconnectAttempt: number;
   generation: number;
   outboundIds: OutboundIdTracker;
+  inboundIds: OutboundIdTracker;
 }
 
 function defaultReconnectDelayMs(attempt: number): number {
@@ -70,11 +74,53 @@ export class WhatsAppService {
   private readonly options: WhatsAppServiceOptions;
   private readonly channels = new Map<string, ChannelEntry>();
   private readonly reconnectDelayMs: (attempt: number) => number;
+  private readonly chunkDelayMs: number;
+  private authorizedMessageHandler:
+    | ((conversationId: string, message: WhatsAppInboundMessage) => Promise<void> | void)
+    | undefined;
   private disposed = false;
 
   constructor(options: WhatsAppServiceOptions) {
     this.options = options;
     this.reconnectDelayMs = options.reconnectDelayMs ?? defaultReconnectDelayMs;
+    this.chunkDelayMs = options.chunkDelayMs ?? DEFAULT_CHUNK_DELAY_MS;
+    this.authorizedMessageHandler = options.onAuthorizedMessage;
+  }
+
+  /** Registers or replaces the handler that receives authorized inbound WhatsApp DMs. */
+  setAuthorizedMessageHandler(
+    handler: ((conversationId: string, message: WhatsAppInboundMessage) => Promise<void> | void) | undefined,
+  ): void {
+    this.authorizedMessageHandler = handler;
+  }
+
+  /** Sends a text reply over a Wisp's connected WhatsApp socket, chunking long replies and tracking outbound IDs. */
+  async sendText(conversationId: string, chatId: string, text: string): Promise<void> {
+    const entry = this.channels.get(conversationId);
+    const session = entry?.session;
+    if (!entry || !session || entry.phase !== "connected") {
+      this.options.logger.warn("whatsapp_send_skipped_disconnected", { conversationId });
+      return;
+    }
+    const chunks = splitWhatsAppMessage(text);
+    for (let index = 0; index < chunks.length; index += 1) {
+      if (index > 0 && this.chunkDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, this.chunkDelayMs));
+      }
+      if (this.disposed || entry.session !== session) return;
+      const sent = await session.sendText(chatId, chunks[index]!);
+      if (sent.messageId) {
+        entry.outboundIds.remember(sent.messageId);
+      }
+    }
+  }
+
+  /** Sends a best-effort WhatsApp typing indicator (`composing` or `paused`). */
+  async sendTyping(conversationId: string, chatId: string, active: boolean): Promise<void> {
+    const entry = this.channels.get(conversationId);
+    const session = entry?.session;
+    if (!entry || !session || entry.phase !== "connected") return;
+    await session.sendTyping(chatId, active).catch(() => undefined);
   }
 
   /** Reconnects every Wisp that already has an enabled, saved encrypted WhatsApp session. */
@@ -224,6 +270,7 @@ export class WhatsAppService {
     entry.message = undefined;
     entry.reconnectAttempt = 0;
     entry.outboundIds.clear();
+    entry.inboundIds.clear();
     this.emit(entry);
     return this.viewOf(entry);
   }
@@ -332,6 +379,7 @@ export class WhatsAppService {
       reconnectAttempt: 0,
       generation: 0,
       outboundIds: new OutboundIdTracker(),
+      inboundIds: new OutboundIdTracker(),
     };
     this.channels.set(target.conversationId, entry);
     return entry;
@@ -483,8 +531,13 @@ export class WhatsAppService {
     message: WhatsAppInboundMessage,
   ): Promise<void> {
     if (this.disposed || entry.generation !== generation) return;
-    // Bot mode only (ADR 053): ignore all own/echo messages and all group/broadcast chats.
+    // Bot mode only (ADR 053): ignore all own/echo messages, duplicate deliveries, and group/broadcast chats.
     if (message.fromMe || entry.outboundIds.has(message.messageId)) return;
+    if (message.messageId) {
+      if (entry.inboundIds.has(message.messageId)) return;
+      // Record synchronously before any await so back-to-back duplicate deliveries cannot race.
+      entry.inboundIds.remember(message.messageId);
+    }
     if (message.isGroup || isGroupOrBroadcastJid(message.chatId)) return;
 
     const allowed = await isAllowedWhatsAppSender({
@@ -495,7 +548,7 @@ export class WhatsAppService {
     });
     if (!allowed) return;
 
-    await this.options.onAuthorizedMessage?.(entry.target.conversationId, message);
+    await this.authorizedMessageHandler?.(entry.target.conversationId, message);
   }
 
   private cancelReconnect(entry: ChannelEntry): void {
