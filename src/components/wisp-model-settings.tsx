@@ -10,6 +10,7 @@ import type {
 import { CLAUDE_CODE_PROVIDER, claudeCodeUnavailableMessage } from "../../shared/claude-code";
 import { AdvancedSettings } from "@/components/advanced-settings";
 import { LogoTile } from "@/components/logo-tile";
+import { InfoTip } from "@/components/info-tip";
 import { NoImageInputNote } from "@/components/no-image-input-note";
 import { SearchableCombobox } from "@/components/searchable-combobox";
 import { SettingsRowTitle } from "@/components/settings/settings-primitives";
@@ -183,7 +184,18 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
         ) : (
           <>
             <section aria-label="Current model" className="rounded-lg border border-border bg-card p-3">
-              <h3 className="m-0 text-2xs font-medium uppercase tracking-wide text-dim">Current model</h3>
+              <div className="flex items-center gap-1">
+                <h3 className="m-0 text-2xs font-medium uppercase tracking-wide text-dim">Current model</h3>
+                {!override ? (
+                  <>
+                    <span className="ml-auto rounded-full bg-muted px-2 py-px text-2xs text-dim">Global model</span>
+                    <InfoTip label="About the global model">
+                      This Wisp follows the global model, so changes in Settings → AI Model also apply here. Choose a
+                      model below to give it one of its own.
+                    </InfoTip>
+                  </>
+                ) : null}
+              </div>
               {applied ? (
                 <>
                   <div className="mt-1.5 flex items-center gap-2.5">
@@ -204,11 +216,6 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
               ) : (
                 <p className="m-0 mt-1.5 text-dim">Not configured</p>
               )}
-              {!override ? (
-                <p className="m-0 mt-1.5 text-xs leading-relaxed text-dim">
-                  This Wisp follows the global model — changes in Settings → AI Model also apply here.
-                </p>
-              ) : null}
               {view.pending ? (
                 <p className="m-0 mt-2.5 break-all border-t border-border pt-2 text-xs text-dim">
                   Switches to {catalog ? modelName(catalog, view.pending) : view.pending.modelId} after this turn
@@ -422,7 +429,12 @@ function MaxOutputTokensField({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <SettingsRowTitle htmlFor="wisp-max-output-tokens">Maximum output tokens</SettingsRowTitle>
+      <span className="flex items-center gap-1">
+        <SettingsRowTitle htmlFor="wisp-max-output-tokens">Maximum output tokens</SettingsRowTitle>
+        <InfoTip label="About maximum output tokens">
+          Leave empty to use the safe automatic limit of up to 32,768 tokens.
+        </InfoTip>
+      </span>
       <Input
         id="wisp-max-output-tokens"
         type="number"
@@ -439,9 +451,6 @@ function MaxOutputTokensField({
           if (event.key === "Enter") event.currentTarget.blur();
         }}
       />
-      <p className="m-0 text-xs leading-relaxed text-dim">
-        Leave empty to use the safe automatic limit of up to 32,768 tokens.
-      </p>
       {invalid ? (
         <p role="alert" className="m-0 text-xs text-destructive">
           Maximum output tokens must be a whole number between 1 and {(modelMax ?? 1_000_000).toLocaleString()}.
@@ -506,7 +515,14 @@ function FallbackSection({
 
   return (
     <section aria-label="Fallback model" className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3">
-      <SettingsRowTitle htmlFor="wisp-fallback-model">Fallback model</SettingsRowTitle>
+      <span className="flex items-center gap-1">
+        <SettingsRowTitle htmlFor="wisp-fallback-model">Fallback model</SettingsRowTitle>
+        <InfoTip label="About the fallback model">
+          Answers when this Wisp's model fails for good, for example when the provider is out of credits. Each message
+          tries the Wisp's model first. A failing provider fails with all its models, so only models from another
+          provider are listed.
+        </InfoTip>
+      </span>
       <SearchableCombobox
         id="wisp-fallback-model"
         value={value}
@@ -527,10 +543,6 @@ function FallbackSection({
           );
         }}
       />
-      <p className="m-0 text-xs leading-relaxed text-dim">
-        Answers when this Wisp's model fails for good, for example when the provider is out of credits. Each message
-        tries the Wisp's model first. Only models from another provider are listed.
-      </p>
       {note ? (
         <p role="alert" className="m-0 text-xs leading-relaxed text-warning">
           {note}
