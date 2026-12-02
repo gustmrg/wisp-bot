@@ -184,8 +184,9 @@ function Workspace({
     0,
   );
 
-  // A reply that arrives while its chat is on screen has been seen.
-  const pageVisible = usePageVisible();
+  // A reply that arrives while its chat is on screen has been seen. The desktop app
+  // also needs window focus: other devices skip notifying a reply this one marks read.
+  const pageVisible = usePageVisible(Boolean(window.wisp.systemNotifications));
   const activeChatShown =
     pageVisible && (mobile ? mobilePage === "chat" && !detailsOpen && !profileOpen : mainView === "chat");
   const activeChatUnread = Boolean(workspace.activeChat?.unread);

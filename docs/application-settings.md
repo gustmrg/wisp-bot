@@ -296,7 +296,9 @@ with every window closed while the app runs
 name and the body the start of its reply, the approval's summary, or the
 error. Clicking one opens that conversation. The conversation on screen is
 skipped while the app has focus, and a Wisp whose notifications are off never
-notifies. The badge counts unread conversations plus pending approvals. If
+notifies. A notification shows after 3 seconds, and only if no device read the
+conversation or answered the approval meanwhile; one already shown closes when
+that happens. The badge counts unread conversations plus pending approvals. If
 notifications never appear, they are turned off for Wisp in the system's
 settings. The browser app has no system notifications.
 

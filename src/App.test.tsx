@@ -580,6 +580,33 @@ describe("App", () => {
     visibility.mockRestore();
   });
 
+  it("in the desktop app, marks a reply read only while the window has focus", async () => {
+    const api = createApi(conversationState(true, { atlas }));
+    let emit: (delta: ConversationDelta) => void = () => undefined;
+    api.subscribeToConversationChanges = vi.fn((listener) => {
+      emit = listener;
+      return () => undefined;
+    });
+    api.systemNotifications = {
+      configure: vi.fn(async () => ({ ok: true as const, value: {} })),
+      setFocus: vi.fn(async () => ({ ok: true as const, value: {} })),
+      test: vi.fn(async () => ({ ok: true as const, value: {} })),
+      subscribeToOpen: vi.fn(() => () => undefined),
+    };
+    exposeApi(api);
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    render(<App />);
+    await screen.findByRole("combobox", { name: "Message Atlas" });
+    const reply = { id: "reply-1", type: "incoming" as const, text: "Done", status: "complete" as const };
+    act(() => emit({ chat: chatSummary({ ...atlas, unread: true }), added: [reply], updated: [] }));
+    expect(api.markConversationRead).not.toHaveBeenCalled();
+
+    focus.mockReturnValue(true);
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(api.markConversationRead).toHaveBeenCalledWith({ conversationId: "atlas" }));
+    focus.mockRestore();
+  });
+
   it("keeps the open chat unread when the person marks it so, until they choose it again", async () => {
     const user = userEvent.setup();
     const api = createApi(conversationState(true, { atlas }));
