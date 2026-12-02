@@ -51,6 +51,42 @@
   }
 }
 
+/* A circle's picture is a rounded square, so its ring follows that edge 3px out, concentric with the
+   tile's corners. A square cannot turn to make the arc go round: the gradient's angle turns instead. */
+@property --halo-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.wisp-halo[data-shape="square"] {
+  border-radius: 11px;
+}
+.wisp-halo[data-shape="square"]::before,
+.workspace-sidebar[data-collapsed] .conversation-avatar.wisp-halo[data-shape="square"]::before {
+  inset: 3px;
+  border-radius: 11px;
+}
+.wisp-halo[data-shape="square"][data-state="working"]::before {
+  padding: 2px;
+  background: conic-gradient(
+    from var(--halo-angle, 0deg),
+    var(--wisp, var(--blue)),
+    transparent 62%,
+    var(--wisp, var(--blue))
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: wisp-halo-trace 2.4s linear infinite;
+}
+
+@keyframes wisp-halo-trace {
+  to {
+    --halo-angle: 360deg;
+  }
+}
+
 /* ---------- Conversation list ---------- */
 
 .conversation-avatar.wisp-halo {
@@ -315,6 +351,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .wisp-halo[data-state="working"]::before,
+  .wisp-halo[data-shape="square"][data-state="working"]::before,
   .chat-subline-pulse::after {
     animation: none;
   }
