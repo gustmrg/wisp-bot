@@ -66,8 +66,12 @@ describe("WispWhatsAppSettings", () => {
     const user = userEvent.setup();
     render(<WispWhatsAppSettings conversationId="wisp-1" />);
 
+    expect(await screen.findByText("Not connected.")).toBeVisible();
+    expect(screen.queryByText(/Dedicated bot number/i)).toBeNull();
+    // The explanations live behind the (i) beside each title.
+    await user.hover(screen.getByRole("button", { name: "About the WhatsApp bot number" }));
     expect(await screen.findByText(/Never link your personal WhatsApp account/i)).toBeVisible();
-    expect(screen.getByText(/No numbers allowed yet/i)).toBeVisible();
+    expect(screen.getByText(/No numbers yet/i)).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Pair with QR code" }));
     expect(startWispWhatsAppPairing).toHaveBeenCalledWith({ conversationId: "wisp-1", method: "qr" });
@@ -80,7 +84,8 @@ describe("WispWhatsAppSettings", () => {
     act(() => {
       listener?.(baseView({ phase: "connected", phoneNumber: "5511999990001", accountName: "Atlas Bot" }));
     });
-    expect(screen.getByText(/Connected as \+5511999990001 \(Atlas Bot\)/)).toBeVisible();
+    // One indicator of the connection: no second status in the actions.
+    expect(screen.getAllByText(/Connected as \+5511999990001 \(Atlas Bot\)/)).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible();
   });
 
@@ -109,7 +114,7 @@ describe("WispWhatsAppSettings", () => {
     const user = userEvent.setup();
     render(<WispWhatsAppSettings conversationId="wisp-1" />);
 
-    const input = await screen.findByLabelText("Allowed phone number");
+    const input = await screen.findByLabelText("Allowed phone numbers");
     await user.type(input, "123");
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect(screen.getByText(/7 to 15 digits/i)).toBeVisible();
@@ -129,6 +134,29 @@ describe("WispWhatsAppSettings", () => {
       conversationId: "wisp-1",
       allowedUsers: [],
     });
+  });
+
+  it("adds several pasted numbers at once, skipping those already allowed", async () => {
+    getWispWhatsApp.mockResolvedValueOnce({ ok: true, value: baseView({ allowedUsers: ["5511977772222"] }) });
+    const user = userEvent.setup();
+    render(<WispWhatsAppSettings conversationId="wisp-1" />);
+
+    const input = await screen.findByLabelText("Allowed phone numbers");
+    await user.click(input);
+    await user.paste("+55 11 97777-2222\n+1 415 555 0100\n+44 20 7946 0958");
+    expect(input).toHaveValue("+55 11 97777-2222, +1 415 555 0100, +44 20 7946 0958");
+    await user.keyboard("{Enter}");
+
+    expect(saveWispWhatsAppAllowlist).toHaveBeenCalledWith({
+      conversationId: "wisp-1",
+      allowedUsers: ["5511977772222", "14155550100", "442079460958"],
+    });
+    expect(await screen.findByText("Added 2 numbers.")).toBeVisible();
+
+    await user.type(input, "+1 415 555 0100, 12");
+    await user.keyboard("{Enter}");
+    expect(screen.getByText(/Check 12: enter each number/)).toBeVisible();
+    expect(saveWispWhatsAppAllowlist).toHaveBeenCalledTimes(1);
   });
 
   it("hides pairing actions and shows an error when secure storage is unavailable", async () => {
