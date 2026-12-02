@@ -674,6 +674,10 @@ export class ConversationService {
       (queued) => queued.conversationId === conversationId && this.registry.canTake(conversationId, queued.text),
     );
     if (!next) return undefined;
+    // The turn renews the context too, so a renewal that fails here is retried there and fails the request.
+    await this.registry.renewContextIfDue(conversationId).catch((error) => {
+      this.logger?.warn("context_renewal_failed", { conversationId, code: sanitizeBackendError(error).code });
+    });
     const taken = await this.repository.takeQueuedMessage(
       conversationId,
       (queued) => ({

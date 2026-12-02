@@ -27,6 +27,8 @@ export interface RuntimeSession {
    */
   subscribeRuntimeEvents?(listener: (event: unknown) => void): () => void;
   manageContext?(command: ContextCommand): Promise<ContextView>;
+  /** Renews the context now if its policy says so, as `prompt` does before the model run. */
+  renewContextIfDue?(): Promise<void>;
   /** Must not start the model run once `signal` is aborted. */
   prompt(text: string, options?: { expandPromptTemplates?: boolean; signal?: AbortSignal }): Promise<void>;
   /** Adds a message, verbatim, that the running turn reads before its next model call. */

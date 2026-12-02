@@ -486,6 +486,30 @@ export class AgentRegistry {
     return operation;
   }
 
+  /** Renews an idle conversation's context if its policy says so; called before its next message joins the transcript. */
+  async renewContextIfDue(conversationId: string): Promise<void> {
+    const entry = this.entries.get(conversationId);
+    if (!entry?.agent.renewContextIfDue || !entry.ready || entry.disposed || entry.pendingCommands) return;
+    entry.pendingCommands += 1;
+    const operation = entry.commandQueue
+      .then(async () => {
+        await this.acquireActiveSlot();
+        const timeout = setTimeout(() => void entry.agent.abort().catch(() => undefined), this.executionTimeoutMs);
+        try {
+          if (!entry.disposed) await entry.agent.renewContextIfDue!();
+        } finally {
+          clearTimeout(timeout);
+          this.releaseActiveSlot();
+        }
+      })
+      .finally(() => this.settleCommand(conversationId, entry));
+    entry.commandQueue = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
+  }
+
   getModelView(conversationId: string): ConversationModelView {
     const entry = this.require(conversationId);
     return structuredClone({

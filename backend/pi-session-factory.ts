@@ -439,6 +439,7 @@ function adaptSession(
       };
     },
     manageContext: (command) => continuity.command(command),
+    renewContextIfDue: () => continuity.beforePrompt(),
     prompt: async (text, { signal, ...options } = {}) => {
       // Each turn starts on the Wisp's own model.
       fallback.reset();
