@@ -686,6 +686,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         return conversationService.getMessagePage({ conversationId, page: "latest" });
       },
       chooseResponder: (input, signal) => circleRouter.choose(input, signal),
+      validateModel: (selection) => modelService.validateConversationSelection(selection),
+      logger,
     }),
     publishAgentEvent,
     (conversationId) => toolAuthorizationBroker.cancelConversation(conversationId),

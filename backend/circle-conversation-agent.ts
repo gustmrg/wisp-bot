@@ -14,6 +14,7 @@ import {
   type ConversationAgentFactory,
   type ConversationAgentListener,
 } from "./conversation-agent.js";
+import type { StructuredLogger } from "./structured-logger.js";
 
 /** How much of the circle a member is told before its turn; the newest messages are kept. */
 const MAX_TRANSCRIPT_CHARACTERS = 12_000;
@@ -25,6 +26,13 @@ export interface CircleAgentOptions {
   readTranscript: (conversationId: string) => Promise<MessagePage>;
   /** Asks the decision model who answers; null leaves the message to the lead. Never needs to fail. */
   chooseResponder?: (input: CircleRoutingInput, signal: AbortSignal) => Promise<string | null>;
+  /**
+   * Checks that a member's model can run before it is applied, as a Wisp's own
+   * conversation does. It waits for a check still running, such as Claude
+   * Code's first one after the server starts.
+   */
+  validateModel?: (selection: ModelSelection) => Promise<void>;
+  logger?: Pick<StructuredLogger, "warn">;
 }
 
 /**
@@ -41,6 +49,8 @@ interface Member {
   agent: ConversationAgent;
   unsubscribe: () => void;
   ready: boolean;
+  /** Why the member's model could not be applied, while it is not ready. */
+  unavailable?: string;
   /** How many turns are waiting for this member or running, so a new message can tell it is busy. */
   claims: number;
   /** The round whose turn this member is taking. */
@@ -360,13 +370,21 @@ export class CircleConversationAgent implements ConversationAgent {
 
   /** Runs a member's turn; resolves whether it answered. */
   private async runTurn(member: Member, request: SendMessageRequest, round: Round): Promise<boolean> {
-    const { wispId } = member.context;
+    const { wispId, name } = member.context;
     const turn = (round.turns.get(wispId) ?? 0) + 1;
     round.turns.set(wispId, turn);
     const requestId = circleTurnId(request.requestId, wispId, turn);
     round.currentTurnId = requestId;
     round.reply = "";
     try {
+      if (!member.ready) {
+        throw new WispBackendError(
+          "configuration_required",
+          member.unavailable
+            ? `${name} can't answer: ${member.unavailable}`
+            : `${name} has no model to answer with. Choose one in its settings or in AI Model settings.`,
+        );
+      }
       const text = await this.turnText(member.context, request);
       await member.agent.send({
         conversationId: this.context.conversationId,
@@ -582,16 +600,25 @@ export class CircleConversationAgent implements ConversationAgent {
   /** Each member answers with its own model, or the app's when it has none. */
   private async applyMemberModel(member: Member): Promise<boolean> {
     const selection = member.context.modelOverride ?? this.appModel;
+    member.unavailable = undefined;
     try {
       if (selection) {
+        await this.options.validateModel?.(selection);
         await member.agent.applyModel(selection);
         member.ready = true;
       } else {
         await member.agent.clearModel();
         member.ready = false;
       }
-    } catch {
+    } catch (error) {
+      const { code, message } = sanitizeBackendError(error);
       member.ready = false;
+      member.unavailable = message;
+      this.options.logger?.warn("circle_member_model_failed", {
+        conversationId: this.context.conversationId,
+        wispId: member.context.wispId,
+        code,
+      });
       await member.agent.clearModel().catch(() => undefined);
     }
     return member.ready;
