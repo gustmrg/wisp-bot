@@ -91,8 +91,7 @@ own conversation.
 ## Commands in a circle
 
 A member can run commands such as git, builds, and tests in the shared
-workspace when both of these are on
-([ADR 052](decisions/052-host-execution-and-simpler-permissions.md)):
+workspace when both of these are on:
 
 - **Run commands** in the circle's **Settings → Workspace**, off by default; and
 - **Run commands** in the member's **Wisp settings → General → Commands &

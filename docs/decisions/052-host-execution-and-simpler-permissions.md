@@ -111,13 +111,7 @@ passed into agent shell environments.
   so dev servers started on `localhost` by one member are reachable by other
   members and the user.
 - Commands remain off by default per Wisp and per circle, and no longer require
-  Docker or Podman. A circle's member runs commands only when the circle's
-  **Run commands** (**Settings → Workspace**) and its own are both on. Turning
-  the circle's setting on asks for confirmation, since every such member then
-  runs commands as the server's OS user. Turning it off stops the circle's
-  background processes and any command still running. A member that cannot
-  run commands is told which setting is off and where to turn it on, so it
-  says so before taking on work that needs commands. `ContainerManager`, `egress-proxy.ts`, and
+  Docker or Podman. `ContainerManager`, `egress-proxy.ts`, and
   `container-cli.ts` remain only for the containerized browser until Phase 4
   moves the browser to the host.
 - Supersedes [ADR 017](017-container-execution.md) and
