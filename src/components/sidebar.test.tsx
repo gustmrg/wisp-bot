@@ -128,10 +128,10 @@ describe("Sidebar environments", () => {
     activity: { atlas: "Searching the web" },
   };
 
-  it("lists other environments' conversations with this one's, named by their environment", async () => {
+  it("lists other environments' conversations with this one's, marked by their environment's icon", async () => {
     const user = userEvent.setup();
     const onSelectEnvironmentChat = vi.fn();
-    render(
+    const sidebar = (environmentNames: boolean) => (
       <ActiveConnectionContext.Provider value={connections}>
         <Sidebar
           activeChatId="atlas"
@@ -139,16 +139,23 @@ describe("Sidebar environments", () => {
           currentUser={currentUser}
           width={280}
           {...callbacks}
-          otherEnvironments={[homeServer]}
+          otherEnvironments={[{ ...homeServer, icon: "house" }]}
+          environmentNames={environmentNames}
           onSelectEnvironmentChat={onSelectEnvironmentChat}
         />
-      </ActiveConnectionContext.Provider>,
+      </ActiveConnectionContext.Provider>
     );
+    const { rerender } = render(sidebar(false));
 
     const list = screen.getByRole("navigation", { name: "Wisps and circles" });
     const remote = within(list).getByText("Remote Atlas").closest("button")!;
     expect(remote).toHaveTextContent("Searching the web");
-    expect(remote).toHaveTextContent("Home server");
+    // Only the icon until names are turned on; the name shows on hover and is read out.
+    expect(within(remote).getByText("Home server")).toHaveClass("sr-only");
+    expect(remote).toHaveAccessibleName(/Home server/);
+    expect(within(remote).getByTitle("Home server").querySelector("svg.lucide-house")).not.toBeNull();
+    rerender(sidebar(true));
+    expect(within(remote).getByText("Home server")).not.toHaveClass("sr-only");
     expect(remote).not.toHaveAttribute("aria-current");
     expect(within(list).getByText("Atlas").closest("button")).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("button", { name: /Switch connection/ })).toBeNull();

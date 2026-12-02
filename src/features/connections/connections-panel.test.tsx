@@ -1,18 +1,24 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { ConnectionProfileView } from "../../../shared/connections";
 import { ConnectionsPanel } from "./connections-panel";
 
 function setup(
   testSshConnection = vi.fn().mockResolvedValue({ ok: true, value: { message: "SSH connection successful." } }),
+  profiles: ConnectionProfileView[] = [],
 ) {
-  const api = { testSshConnection, saveConnection: vi.fn(), activateConnection: vi.fn() };
+  const api = {
+    testSshConnection,
+    saveConnection: vi.fn().mockResolvedValue({ ok: true, value: {} }),
+    activateConnection: vi.fn(),
+  };
   Object.defineProperty(window, "wisp", { configurable: true, value: api });
   render(
     <ConnectionsPanel
       view={{
         activeId: "local",
-        profiles: [],
+        profiles,
         status: { profileId: "local", phase: "local", epoch: 0 },
         secureStorageAvailable: true,
       }}
@@ -67,5 +73,32 @@ describe("SSH form test", () => {
     await act(async () => finish({ ok: true, value: { message: "stale success" } }));
     expect(screen.queryByText("stale success")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
+  });
+});
+
+describe("Environment icons", () => {
+  it("gives this computer and a server the icon picked for them, without changing anything else", async () => {
+    const api = setup(undefined, [
+      { id: "local", kind: "local", name: "This computer", paired: true },
+      { id: "office", kind: "url", name: "Office", url: "https://test-host.invalid", paired: true },
+    ]);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Edit This computer" }));
+    expect(screen.getByRole("button", { name: "Laptop" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "House" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.saveConnection).toHaveBeenLastCalledWith({ id: "local", kind: "local", icon: "house" });
+
+    await user.click(await screen.findByRole("button", { name: "Edit Office" }));
+    expect(screen.getByRole("button", { name: "Server" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Office" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.saveConnection).toHaveBeenLastCalledWith({
+      id: "office",
+      kind: "url",
+      name: "Office",
+      icon: "building",
+      url: "https://test-host.invalid",
+    });
   });
 });

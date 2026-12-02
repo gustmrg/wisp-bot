@@ -3,11 +3,9 @@ import {
   CalendarClockIcon,
   ChevronLeftIcon,
   CpuIcon,
-  LaptopIcon,
   LoaderCircleIcon,
   PlusIcon,
   SearchIcon,
-  ServerIcon,
   SettingsIcon,
   ShieldAlertIcon,
   UsersIcon,
@@ -17,6 +15,7 @@ import type { ChatView, NewCircle, NewWisp, Wisp } from "@/chat-data";
 import { ApprovalSheet } from "@/components/approval-summary";
 import { ChatAvatar } from "@/components/chat-avatar";
 import { CreateChatDialog } from "@/components/create-chat-dialog";
+import { EnvironmentIcon } from "@/components/environment-icon";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { StatusDot } from "@/components/settings/settings-primitives";
 import { approvalAsk, needsReview } from "@/components/tool-approval-card";
@@ -77,11 +76,6 @@ export interface TeamOverviewProps {
   onConversations?: () => void;
   onOpenApprovals?: () => void;
   onOpenSettings?: () => void;
-}
-
-function ProfileIcon({ kind, className }: { kind: ConnectionProfileView["kind"]; className?: string }) {
-  const Icon = kind === "local" ? LaptopIcon : ServerIcon;
-  return <Icon aria-hidden="true" className={className} />;
 }
 
 function environmentPhaseText(phase: ConnectionPhase, profile: ConnectionProfileView): string {
@@ -342,7 +336,13 @@ export function TeamOverview({
                           <span className="font-semibold">{wispName}</span>
                           <span className="text-dim">{approvalAsk(item.request)}</span>
                           {effectiveScope === "all" ? (
-                            <EnvironmentPill kind={item.environmentKind} name={item.environmentName} />
+                            <EnvironmentPill
+                              profile={{
+                                kind: item.environmentKind,
+                                ...(item.environmentIcon ? { icon: item.environmentIcon } : {}),
+                              }}
+                              name={item.environmentName}
+                            />
                           ) : null}
                         </div>
                         <code className="block truncate rounded bg-muted px-2 py-1 font-mono text-xs text-foreground">
@@ -454,7 +454,7 @@ export function TeamOverview({
                   return (
                     <div key={env.profile.id} className="flex flex-col gap-2.5">
                       <div className="flex items-center gap-2 text-xs text-dim">
-                        <ProfileIcon kind={env.profile.kind} className="size-3.5 shrink-0" />
+                        <EnvironmentIcon profile={env.profile} className="size-3.5 shrink-0" />
                         <span className="font-medium text-foreground">{env.profile.name}</span>
                         <StatusDot tone={phaseTone(env.phase)} />
                         <span>{environmentPhaseText(env.phase, env.profile)}</span>
@@ -572,10 +572,10 @@ export function TeamOverview({
   );
 }
 
-function EnvironmentPill({ kind, name }: { kind: ConnectionProfileView["kind"]; name: string }) {
+function EnvironmentPill({ profile, name }: { profile: Pick<ConnectionProfileView, "kind" | "icon">; name: string }) {
   return (
     <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-dim">
-      <ProfileIcon kind={kind} className="size-3 shrink-0" />
+      <EnvironmentIcon profile={profile} className="size-3 shrink-0" />
       <span className="truncate">{name}</span>
     </span>
   );
@@ -689,7 +689,7 @@ function TeamMemberCard({
             {jobCount} {jobCount === 1 ? "job" : "jobs"}
           </span>
         ) : null}
-        {showEnvironment ? <EnvironmentPill kind={env.profile.kind} name={env.profile.name} /> : null}
+        {showEnvironment ? <EnvironmentPill profile={env.profile} name={env.profile.name} /> : null}
       </div>
     </article>
   );

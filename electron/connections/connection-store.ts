@@ -7,8 +7,10 @@ import { WispBackendError } from "../../backend/backend-error.js";
 import type { EncryptionService } from "../../backend/encrypted-credential-store.js";
 import {
   DEFAULT_SERVER_PORT,
+  isEnvironmentIcon,
   LOCAL_CONNECTION_ID,
   type ConnectionProfile,
+  type EnvironmentIconName,
   type LocalConnectionProfile,
   type RemoteConnectionProfile,
 } from "../../shared/connections.js";
@@ -28,6 +30,8 @@ interface ProfilesFile {
   /** Whether the person has chosen where Wisps run. */
   chosen: boolean;
   profiles: RemoteConnectionProfile[];
+  /** The icon chosen for this computer; the others keep theirs in their profiles. */
+  localIcon?: EnvironmentIconName;
   /** Updates of a server this app started and has not confirmed yet, by profile ID. */
   updates?: Record<string, PendingServerUpdate>;
 }
@@ -76,6 +80,8 @@ export function parseRemoteProfile(value: unknown, id: string): RemoteConnection
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
   const input = value as Record<string, unknown>;
   const name = text(input.name, 80);
+  // Only how the environment looks: an icon this build does not know is dropped rather than the profile.
+  const icon = isEnvironmentIcon(input.icon) ? { icon: input.icon } : {};
   if (input.kind === "ssh") {
     const host = text(input.host, 253);
     if (!/^[A-Za-z0-9_][A-Za-z0-9_.:%-]*$/.test(host)) throw invalid("Enter a host name, IP address, or SSH alias.");
@@ -85,6 +91,7 @@ export function parseRemoteProfile(value: unknown, id: string): RemoteConnection
       id,
       kind: "ssh",
       name,
+      ...icon,
       host,
       ...(user ? { user } : {}),
       ...(input.sshPort === undefined || input.sshPort === null ? {} : { sshPort: port(input.sshPort) }),
@@ -107,7 +114,7 @@ export function parseRemoteProfile(value: unknown, id: string): RemoteConnection
     if (url.username || url.password || url.search || url.hash || url.pathname !== "/") {
       throw invalid("Enter only the server's origin, without a path.");
     }
-    return { id, kind: "url", name, url: url.origin };
+    return { id, kind: "url", name, ...icon, url: url.origin };
   }
   throw invalid();
 }
@@ -119,6 +126,7 @@ export function parseRemoteProfile(value: unknown, id: string): RemoteConnection
  */
 export class ConnectionStore {
   private profiles: RemoteConnectionProfile[] = [];
+  private localIcon: EnvironmentIconName | undefined;
   private activeId = LOCAL_CONNECTION_ID;
   private chosen = false;
   private credentials = new Map<string, DeviceCredentials>();
@@ -145,6 +153,7 @@ export class ConnectionStore {
           // Skip a profile edited into an invalid shape; the others still load.
         }
       }
+      if (isEnvironmentIcon(profiles.localIcon)) this.localIcon = profiles.localIcon;
       if (this.get(profiles.activeId)) this.activeId = profiles.activeId;
       this.chosen = profiles.chosen === true;
       for (const [id, update] of Object.entries(profiles.updates ?? {})) {
@@ -177,7 +186,11 @@ export class ConnectionStore {
   }
 
   list(): ConnectionProfile[] {
-    return [LOCAL_PROFILE, ...this.profiles];
+    return [this.local, ...this.profiles];
+  }
+
+  private get local(): LocalConnectionProfile {
+    return this.localIcon ? { ...LOCAL_PROFILE, icon: this.localIcon } : LOCAL_PROFILE;
   }
 
   get(id: string): ConnectionProfile | undefined {
@@ -190,7 +203,7 @@ export class ConnectionStore {
   }
 
   get active(): ConnectionProfile {
-    return this.get(this.activeId) ?? LOCAL_PROFILE;
+    return this.get(this.activeId) ?? this.local;
   }
 
   async setActive(id: string): Promise<void> {
@@ -200,7 +213,14 @@ export class ConnectionStore {
     await this.persistProfiles();
   }
 
-  async save(request: unknown): Promise<RemoteConnectionProfile> {
+  async save(request: unknown): Promise<ConnectionProfile> {
+    const icon = (request as { icon?: unknown } | null)?.icon;
+    if (icon !== undefined && !isEnvironmentIcon(icon)) throw invalid("Choose one of the offered icons.");
+    if ((request as { kind?: unknown } | null)?.kind === "local") {
+      this.localIcon = icon;
+      await this.persistProfiles();
+      return this.local;
+    }
     const requestedId = (request as { id?: unknown } | null)?.id;
     const existing = typeof requestedId === "string" ? this.profiles.find(({ id }) => id === requestedId) : undefined;
     if (requestedId !== undefined && !existing)
@@ -273,6 +293,7 @@ export class ConnectionStore {
       activeId: this.activeId,
       chosen: this.chosen,
       profiles: this.profiles,
+      ...(this.localIcon ? { localIcon: this.localIcon } : {}),
       ...(this.updates.size ? { updates: Object.fromEntries(this.updates) } : {}),
     };
     return this.enqueue(path.join(this.directory, PROFILES_FILE), `${JSON.stringify(file, null, 2)}\n`);

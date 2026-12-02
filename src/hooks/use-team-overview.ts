@@ -49,6 +49,7 @@ export interface TeamApprovalItem {
   environmentId: string;
   environmentName: string;
   environmentKind: ConnectionProfileView["kind"];
+  environmentIcon?: ConnectionProfileView["icon"];
   isActiveEnvironment: boolean;
   chat: ChatView;
   request: ToolApprovalRequest;
@@ -255,6 +256,7 @@ export function useTeamOverview({
             environmentId: env.profile.id,
             environmentName: env.profile.name,
             environmentKind: env.profile.kind,
+            ...(env.profile.icon ? { environmentIcon: env.profile.icon } : {}),
             isActiveEnvironment: env.isActive,
             chat,
             request,

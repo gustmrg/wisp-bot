@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
-import { ChevronLeftIcon, LaptopIcon, Plus, ServerIcon, Settings2 } from "lucide-react";
+import { ChevronLeftIcon, Plus, Settings2 } from "lucide-react";
 
+import { EnvironmentIcon, EnvironmentIconPicker } from "@/components/environment-icon";
 import { ConfirmAction, SettingsField, StatusDot, type StatusTone } from "@/components/settings/settings-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,9 @@ import {
   type ConnectionProfileView,
   type ConnectionsView,
   type ConnectionStatus,
+  type EnvironmentIconName,
+  environmentIconOf,
+  type LocalConnectionProfile,
   type SaveConnectionRequest,
 } from "../../../shared/connections";
 import { InstallServerAction } from "./install-server-action";
@@ -87,11 +91,22 @@ export function ConnectionsPanel({
 
   const editedProfile =
     editing && editing !== "new" ? view.profiles.find((profile) => profile.id === editing) : undefined;
-  if (editing === "new" || (editedProfile && editedProfile.kind !== "local")) {
+  if (editedProfile?.kind === "local") {
+    return (
+      <LocalIconForm
+        key={editing}
+        profile={editedProfile}
+        backLabel={onExit && editing === initialEditing ? "Back" : "Connections"}
+        bare={bare}
+        onDone={leaveForm}
+      />
+    );
+  }
+  if (editing === "new" || editedProfile) {
     return (
       <ConnectionForm
         key={editing}
-        profile={editedProfile && editedProfile.kind !== "local" ? editedProfile : undefined}
+        profile={editedProfile}
         backLabel={onExit && editing === initialEditing ? "Back" : "Connections"}
         bare={bare}
         {...(connectOnSave && editing === "new"
@@ -117,11 +132,7 @@ export function ConnectionsPanel({
             return (
               <li key={profile.id} className="flex items-center gap-3 rounded-xl px-4 py-4">
                 <span className="flex size-9 flex-none items-center justify-center rounded-lg bg-muted">
-                  {profile.kind === "local" ? (
-                    <LaptopIcon className="size-4 text-dim" aria-hidden="true" />
-                  ) : (
-                    <ServerIcon className="size-4 text-dim" aria-hidden="true" />
-                  )}
+                  <EnvironmentIcon profile={profile} className="size-4 text-dim" />
                 </span>
                 <span className="min-w-0 flex-1">
                   {/* Status sits beside the name so every row keeps two lines. */}
@@ -151,18 +162,16 @@ export function ConnectionsPanel({
                     {busy === profile.id ? "Switching…" : "Switch"}
                   </Button>
                 )}
-                {profile.kind === "local" ? null : (
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="outline"
-                    aria-label={`Edit ${profile.name}`}
-                    disabled={busy !== null}
-                    onClick={() => setEditing(profile.id)}
-                  >
-                    <Settings2 aria-hidden="true" />
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label={`Edit ${profile.name}`}
+                  disabled={busy !== null}
+                  onClick={() => setEditing(profile.id)}
+                >
+                  <Settings2 aria-hidden="true" />
+                </Button>
               </li>
             );
           })}
@@ -198,6 +207,7 @@ interface Draft {
   sshPort: string;
   serverPort: string;
   url: string;
+  icon: EnvironmentIconName;
 }
 
 /** The connection a save added: the one the saved view has and `before` did not. */
@@ -215,16 +225,24 @@ function draftFrom(profile?: Exclude<ConnectionProfileView, { kind: "local" }>):
     sshPort: profile?.kind === "ssh" && profile.sshPort ? String(profile.sshPort) : "",
     serverPort: profile?.kind === "ssh" ? String(profile.serverPort) : "",
     url: profile?.kind === "url" ? profile.url : "",
+    icon: environmentIconOf(profile ?? { kind: "ssh" }),
   };
+}
+
+/** The icon to save: none for the default, so it is not stored. */
+function chosenIcon(kind: ConnectionProfileView["kind"], icon: EnvironmentIconName) {
+  return icon === environmentIconOf({ kind }) ? {} : { icon };
 }
 
 function requestFrom(draft: Draft, id?: string): SaveConnectionRequest {
   const name = draft.name.trim() || (draft.kind === "ssh" ? draft.host.trim() : draft.url.trim());
-  if (draft.kind === "url") return { ...(id ? { id } : {}), kind: "url", name, url: draft.url.trim() };
+  const icon = chosenIcon(draft.kind, draft.icon);
+  if (draft.kind === "url") return { ...(id ? { id } : {}), kind: "url", name, ...icon, url: draft.url.trim() };
   return {
     ...(id ? { id } : {}),
     kind: "ssh",
     name,
+    ...icon,
     host: draft.host.trim(),
     ...(draft.user.trim() ? { user: draft.user.trim() } : {}),
     ...(draft.sshPort.trim() ? { sshPort: Number(draft.sshPort) } : {}),
@@ -351,6 +369,7 @@ function ConnectionForm({
           onChange={(event) => update({ name: event.target.value })}
         />
       </SettingsField>
+      <IconField value={draft.icon} onChange={(icon) => update({ icon })} />
       {draft.kind === "ssh" ? (
         <>
           <SettingsField label="Host">
@@ -464,6 +483,81 @@ function ConnectionForm({
         </div>
       ) : null}
       {profile ? null : <ServerSetupGuide />}
+    </form>
+  );
+}
+
+function IconField({ value, onChange }: { value: EnvironmentIconName; onChange: (icon: EnvironmentIconName) => void }) {
+  return (
+    <div className="mb-3 flex flex-col gap-1.5">
+      <span className="text-xs text-dim" aria-hidden="true">
+        Icon
+      </span>
+      <EnvironmentIconPicker value={value} onChange={onChange} />
+    </div>
+  );
+}
+
+/** This computer has nothing to set but how it looks in the list. */
+function LocalIconForm({
+  profile,
+  backLabel,
+  bare,
+  onDone,
+}: {
+  profile: LocalConnectionProfile;
+  backLabel: string;
+  bare: boolean;
+  onDone: () => void;
+}) {
+  const formId = useId();
+  const [icon, setIcon] = useState(environmentIconOf(profile));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await window.wisp.saveConnection({ id: profile.id, kind: "local", ...chosenIcon("local", icon) });
+      if (result.ok) onDone();
+      else setError(result.error.message);
+    } catch {
+      setError("The icon could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="animate-panel-in"
+      {...(bare ? { "aria-label": `Edit ${profile.name}` } : { "aria-labelledby": `${formId}-title` })}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy) void save();
+      }}
+    >
+      {bare ? null : (
+        <>
+          <Button type="button" variant="ghost" size="sm" className="mb-3 -ml-2" onClick={onDone}>
+            <ChevronLeftIcon aria-hidden="true" />
+            {backLabel}
+          </Button>
+          <h3 id={`${formId}-title`} className="mb-3 mt-0 text-md font-medium">
+            Edit {profile.name}
+          </h3>
+        </>
+      )}
+      <IconField value={icon} onChange={setIcon} />
+      {error ? (
+        <p role="alert" className="mb-3 text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <Button type="submit" disabled={busy}>
+        {busy ? "Saving…" : "Save"}
+      </Button>
     </form>
   );
 }

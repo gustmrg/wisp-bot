@@ -112,6 +112,7 @@ function Workspace({
           id: entry.profile.id,
           name: entry.profile.name,
           kind: entry.profile.kind,
+          ...(entry.profile.icon ? { icon: entry.profile.icon } : {}),
           stale: entry.phase === "reconnecting",
           chats: entry.chats,
           statuses: entry.statuses,
@@ -123,7 +124,11 @@ function Workspace({
   const activeProfile = connectionsView?.profiles.find(({ id }) => id === activeEnvironmentId);
   const activeEnvironmentLabel =
     directory.enabled && activeProfile && activeProfile.kind !== "local"
-      ? { name: activeProfile.name, kind: activeProfile.kind }
+      ? {
+          name: activeProfile.name,
+          kind: activeProfile.kind,
+          ...(activeProfile.icon ? { icon: activeProfile.icon } : {}),
+        }
       : undefined;
   const mobile = useMobileLayout();
   const [mainView, setMainView] = useState<"chat" | "team">("chat");
@@ -435,6 +440,7 @@ function Workspace({
               onChatAction={applyChatAction}
               otherEnvironments={otherEnvironments}
               {...(activeEnvironmentLabel ? { activeEnvironment: activeEnvironmentLabel } : {})}
+              environmentNames={workspace.preferences.environmentNames}
               onSelectEnvironmentChat={selectEnvironmentChat}
               onEnvironmentChatAction={applyOtherEnvironmentChatAction}
             />

@@ -93,6 +93,31 @@ describe("ConnectionStore", () => {
     expect(reloaded.loadCredentials(profile.id)).toEqual(credentials);
   });
 
+  it("keeps the icon chosen for each environment, this computer's too, and rejects one it does not offer", async () => {
+    const { root, instance } = await store();
+    const profile = await instance.save({
+      kind: "url",
+      name: "Office",
+      icon: "building",
+      url: "https://test-host.invalid",
+    });
+    expect(profile).toMatchObject({ icon: "building" });
+    await instance.save({ id: "local", kind: "local", icon: "house" });
+    await expect(instance.save({ id: "local", kind: "local", icon: "skull" })).rejects.toThrow(/offered icons/);
+    await expect(instance.save({ ...profile, icon: "skull" })).rejects.toThrow(/offered icons/);
+    await instance.flush();
+
+    const { instance: reloaded } = await store(true, root);
+    expect(reloaded.list().map(({ id, icon }) => ({ id, icon }))).toEqual([
+      { id: "local", icon: "house" },
+      { id: profile.id, icon: "building" },
+    ]);
+    // An icon a newer build saved is dropped, not the profile.
+    expect(parseRemoteProfile({ ...profile, icon: "unknown" }, profile.id)).not.toHaveProperty("icon");
+    await reloaded.save({ id: "local", kind: "local" });
+    expect(reloaded.get("local")).not.toHaveProperty("icon");
+  });
+
   it("forgets credentials when a profile's address changes or it is removed", async () => {
     const { instance } = await store();
     const profile = await instance.save({ kind: "ssh", name: "Home", host: "pi", serverPort: 8787 });
