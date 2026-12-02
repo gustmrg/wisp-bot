@@ -289,6 +289,54 @@ function createApi(initialState: ConversationStateView): WispApi {
         defaults: { create_file: "ask" as const, modify_file: "ask" as const },
       },
     })),
+    getWispWhatsApp: vi.fn(async ({ conversationId }: { conversationId: string }) => ({
+      ok: true as const,
+      value: {
+        conversationId,
+        phase: "disconnected" as const,
+        allowedUsers: [],
+        secureStorageAvailable: true,
+      },
+    })),
+    startWispWhatsAppPairing: vi.fn(async ({ conversationId }: { conversationId: string }) => ({
+      ok: true as const,
+      value: {
+        conversationId,
+        phase: "pairing" as const,
+        allowedUsers: [],
+        secureStorageAvailable: true,
+      },
+    })),
+    cancelWispWhatsAppPairing: vi.fn(async ({ conversationId }: { conversationId: string }) => ({
+      ok: true as const,
+      value: {
+        conversationId,
+        phase: "disconnected" as const,
+        allowedUsers: [],
+        secureStorageAvailable: true,
+      },
+    })),
+    disconnectWispWhatsApp: vi.fn(async ({ conversationId }: { conversationId: string }) => ({
+      ok: true as const,
+      value: {
+        conversationId,
+        phase: "disconnected" as const,
+        allowedUsers: [],
+        secureStorageAvailable: true,
+      },
+    })),
+    saveWispWhatsAppAllowlist: vi.fn(
+      async ({ conversationId, allowedUsers }: { conversationId: string; allowedUsers: ReadonlyArray<string> }) => ({
+        ok: true as const,
+        value: {
+          conversationId,
+          phase: "disconnected" as const,
+          allowedUsers: [...allowedUsers],
+          secureStorageAvailable: true,
+        },
+      }),
+    ),
+    subscribeToWhatsAppChannels: vi.fn(() => () => undefined),
     saveWispToolPolicy: vi.fn(async (request: { conversationId: string }) => ({
       ok: true as const,
       value: {

@@ -1,3 +1,8 @@
+import {
+  MAX_WHATSAPP_ALLOWED_USERS,
+  type SaveWispWhatsAppAllowlistRequest,
+  type StartWispWhatsAppPairingRequest,
+} from "../shared/whatsapp.js";
 import type { JobRequest, SetJobMemoryRequest } from "../shared/jobs.js";
 import type { RuntimeEventLogRequest, RuntimeEventRecordingRequest } from "../shared/runtime-events.js";
 import { isContextPolicy, type ContextRequest } from "../shared/context-policy.js";
@@ -744,4 +749,29 @@ export function parseStorageCleanupConfirmation(value: unknown): StorageCleanupC
 
 export function parseStorageArchiveDeletionRequest(value: unknown): StorageArchiveDeletionRequest {
   return { ids: parseStringList(asRecord(value).ids, MAX_ARCHIVE_DELETIONS) };
+}
+
+export function parseStartWispWhatsAppPairingRequest(value: unknown): StartWispWhatsAppPairingRequest {
+  const request = asRecord(value);
+  const method = request.method;
+  if (method !== "qr" && method !== "pairing_code") throw invalidRequest();
+  if (
+    request.phoneNumber !== undefined &&
+    (typeof request.phoneNumber !== "string" || request.phoneNumber.length > 64)
+  ) {
+    throw invalidRequest();
+  }
+  return {
+    conversationId: parseId(request.conversationId),
+    method,
+    ...(request.phoneNumber !== undefined ? { phoneNumber: request.phoneNumber } : {}),
+  };
+}
+
+export function parseSaveWispWhatsAppAllowlistRequest(value: unknown): SaveWispWhatsAppAllowlistRequest {
+  const request = asRecord(value);
+  return {
+    conversationId: parseId(request.conversationId),
+    allowedUsers: parseStringList(request.allowedUsers, MAX_WHATSAPP_ALLOWED_USERS),
+  };
 }

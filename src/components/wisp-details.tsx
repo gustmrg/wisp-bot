@@ -16,6 +16,7 @@ import { WispPluginSettings } from "@/components/wisp-plugin-settings";
 import { WispSessionReportSection } from "@/components/wisp-session-report";
 import { WispBehaviorFields, WispIdentityFields, type WispSettingsDraft } from "@/components/wisp-settings-fields";
 import { WispSkillSettings } from "@/components/wisp-skill-settings";
+import { WispWhatsAppSettings } from "@/components/wisp-whatsapp-settings";
 import { WispWorkspaceSettings } from "@/components/wisp-workspace-settings";
 import type { IntegrationSettingsTarget } from "@/lib/plugin-access";
 import { sameWispAppearance } from "../../shared/wisp-appearance";
@@ -175,6 +176,9 @@ export function WispDetails({
             </SettingsAccordionSection>
             <SettingsAccordionSection value="jobs" label="Jobs">
               <WispJobSettings conversationId={chat.id} onOpenSettings={onOpenSettings} />
+            </SettingsAccordionSection>
+            <SettingsAccordionSection value="whatsapp" label="WhatsApp">
+              <WispWhatsAppSettings conversationId={chat.id} />
             </SettingsAccordionSection>
           </Accordion>
           {generalActions ? (

@@ -117,6 +117,12 @@ const WISP_IPC_CHANNELS = {
   getWispSetup: "wisp:execution:setup",
   getCircleExecution: "wisp:execution:circle:get",
   saveCircleExecution: "wisp:execution:circle:save",
+  getWispWhatsApp: "wisp:whatsapp:get",
+  startWispWhatsAppPairing: "wisp:whatsapp:pair:start",
+  cancelWispWhatsAppPairing: "wisp:whatsapp:pair:cancel",
+  disconnectWispWhatsApp: "wisp:whatsapp:disconnect",
+  saveWispWhatsAppAllowlist: "wisp:whatsapp:allowlist:save",
+  whatsappChannelChanged: "wisp:whatsapp:changed",
   openWorkspaceFolder: "wisp:workspace:open",
   openSkillsFolder: "wisp:workspace:open-skills",
   attachWorkspaceFiles: "wisp:workspace:attach",
@@ -321,6 +327,17 @@ const wispApi: WispApi = {
   getWispSetup: () => ipcRenderer.invoke(WISP_IPC_CHANNELS.getWispSetup),
   getCircleExecution: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.getCircleExecution, request),
   saveCircleExecution: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveCircleExecution, request),
+  getWispWhatsApp: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.getWispWhatsApp, request),
+  startWispWhatsAppPairing: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.startWispWhatsAppPairing, request),
+  cancelWispWhatsAppPairing: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.cancelWispWhatsAppPairing, request),
+  disconnectWispWhatsApp: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.disconnectWispWhatsApp, request),
+  saveWispWhatsAppAllowlist: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveWispWhatsAppAllowlist, request),
+  subscribeToWhatsAppChannels: (listener) => {
+    const handleChannel = (_event: Electron.IpcRendererEvent, view: Parameters<typeof listener>[0]): void =>
+      listener(view);
+    ipcRenderer.on(WISP_IPC_CHANNELS.whatsappChannelChanged, handleChannel);
+    return () => ipcRenderer.removeListener(WISP_IPC_CHANNELS.whatsappChannelChanged, handleChannel);
+  },
   openWorkspaceFolder: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.openWorkspaceFolder, request),
   openSkillsFolder: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.openSkillsFolder, request),
   attachWorkspaceFiles: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, request),

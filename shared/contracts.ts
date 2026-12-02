@@ -224,6 +224,12 @@ export const WISP_IPC_CHANNELS = {
   getWispSetup: "wisp:execution:setup",
   getCircleExecution: "wisp:execution:circle:get",
   saveCircleExecution: "wisp:execution:circle:save",
+  getWispWhatsApp: "wisp:whatsapp:get",
+  startWispWhatsAppPairing: "wisp:whatsapp:pair:start",
+  cancelWispWhatsAppPairing: "wisp:whatsapp:pair:cancel",
+  disconnectWispWhatsApp: "wisp:whatsapp:disconnect",
+  saveWispWhatsAppAllowlist: "wisp:whatsapp:allowlist:save",
+  whatsappChannelChanged: "wisp:whatsapp:changed",
   openWorkspaceFolder: "wisp:workspace:open",
   openSkillsFolder: "wisp:workspace:open-skills",
   attachWorkspaceFiles: "wisp:workspace:attach",
@@ -1046,6 +1052,28 @@ export interface WispApi {
   /** Whether a circle's members may run commands in its workspace. */
   getCircleExecution(request: ConversationRequest): Promise<BackendResult<CircleExecutionView>>;
   saveCircleExecution(request: SaveCircleExecutionRequest): Promise<BackendResult<CircleExecutionView>>;
+  /** A Wisp's dedicated WhatsApp bot channel state (ADR 053). */
+  getWispWhatsApp(
+    request: import("./whatsapp.js").GetWispWhatsAppRequest,
+  ): Promise<BackendResult<import("./whatsapp.js").WhatsAppChannelView>>;
+  /** Starts QR or 8-digit phone-code pairing for a Wisp's dedicated WhatsApp bot number. */
+  startWispWhatsAppPairing(
+    request: import("./whatsapp.js").StartWispWhatsAppPairingRequest,
+  ): Promise<BackendResult<import("./whatsapp.js").WhatsAppChannelView>>;
+  /** Cancels an in-progress WhatsApp pairing attempt. */
+  cancelWispWhatsAppPairing(
+    request: import("./whatsapp.js").CancelWispWhatsAppPairingRequest,
+  ): Promise<BackendResult<import("./whatsapp.js").WhatsAppChannelView>>;
+  /** Signs out and removes the Wisp's encrypted WhatsApp session while keeping its allowlist. */
+  disconnectWispWhatsApp(
+    request: import("./whatsapp.js").DisconnectWispWhatsAppRequest,
+  ): Promise<BackendResult<import("./whatsapp.js").WhatsAppChannelView>>;
+  /** Saves the fail-closed list of phone numbers allowed to message this Wisp on WhatsApp. */
+  saveWispWhatsAppAllowlist(
+    request: import("./whatsapp.js").SaveWispWhatsAppAllowlistRequest,
+  ): Promise<BackendResult<import("./whatsapp.js").WhatsAppChannelView>>;
+  /** Pushes live WhatsApp pairing and connection updates for any Wisp in this environment. */
+  subscribeToWhatsAppChannels(listener: (view: import("./whatsapp.js").WhatsAppChannelView) => void): () => void;
   openWorkspaceFolder(request: ConversationRequest): Promise<EmptyResult>;
   /** Opens the Wisp's skills folder, creating it on first use. */
   openSkillsFolder(request: ConversationRequest): Promise<EmptyResult>;
