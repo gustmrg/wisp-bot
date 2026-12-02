@@ -314,8 +314,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       }
       return storedWisp(wispId);
     },
-    delete: async (wispId) => {
-      await requireConversations().deleteWisp(wispId);
+    delete: async (wispId, by) => {
+      await requireConversations().deleteWisp(wispId, by ? { kind: "wisp", ...by } : undefined);
     },
     settings: async (wispId, settingsOptions) => {
       const context = conversationRepository.getAgentContext(wispId);
@@ -438,9 +438,9 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       }
       return circleSummaryOf(stored);
     },
-    updateCircle: async (circleId, changes) => {
+    updateCircle: async (circleId, changes, by) => {
       const normalized = normalizeChatChanges({ kind: "circle", ...changes });
-      await requireConversations().update(circleId, normalized);
+      await requireConversations().update(circleId, normalized, by ? { kind: "wisp", ...by } : undefined);
       const stored = conversationRepository.readChat(circleId);
       if (!stored || stored.kind !== "circle") {
         throw new WispBackendError("not_found", "The circle was not found.");

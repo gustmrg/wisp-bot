@@ -68,14 +68,20 @@ export interface WispCircleChanges {
   responder?: CircleResponder;
 }
 
+/** The Wisp that called a tool, which a circle's transcript names when it changes the circle's members. */
+export interface WispToolCaller {
+  id: string;
+  name: string;
+}
+
 /** What the Wisp tools act through; see `ConversationService` and `runtime.ts`. */
 export interface WispToolHost {
   list(): ReadonlyArray<Wisp>;
   /** Creates a Wisp with its own conversation and optional model/fallback configuration. */
   create(wisp: NewWisp, options?: WispCreateOptions): Promise<Wisp>;
   update(wispId: string, changes: WispChanges, options?: WispUpdateOptions): Promise<Wisp>;
-  /** Deletes a Wisp with its conversation, files, skills and jobs. */
-  delete(wispId: string): Promise<void>;
+  /** Deletes a Wisp with its conversation, files, skills and jobs; `by` is the Wisp that asked. */
+  delete(wispId: string, by?: WispToolCaller): Promise<void>;
   settings(wispId: string, options?: { detail?: boolean }): Promise<WispSettings>;
   /** The providers a Wisp's model can come from now, with their models. */
   listModels(): Promise<ReadonlyArray<WispModelProvider>>;
@@ -87,8 +93,8 @@ export interface WispToolHost {
   listCircles?(): Promise<ReadonlyArray<WispCircleSummary>>;
   /** Creates a circle and notifies connected clients. */
   createCircle?(circle: NewWispCircle): Promise<WispCircleSummary>;
-  /** Updates a circle and notifies connected clients. */
-  updateCircle?(circleId: string, changes: WispCircleChanges): Promise<WispCircleSummary>;
+  /** Updates a circle and notifies connected clients; `by` is the Wisp that asked. */
+  updateCircle?(circleId: string, changes: WispCircleChanges, by?: WispToolCaller): Promise<WispCircleSummary>;
   /** Consults another Wisp in an isolated turn and returns its reply. */
   ask?(request: ConsultationRequest, signal?: AbortSignal): Promise<string>;
 }
@@ -638,7 +644,7 @@ export function createWispTools(options: WispToolOptions): ToolDefinition[] {
           { action: "delete", name: wisp.name },
           signal,
         );
-        await host.delete(wisp.id);
+        await host.delete(wisp.id, { id: context.wispId, name: context.name });
         return text(`Deleted the Wisp "${wisp.name}".`);
       },
     }),
@@ -731,7 +737,7 @@ export function createWispTools(options: WispToolOptions): ToolDefinition[] {
           },
           signal,
         );
-        const updated = await host.updateCircle(current.id, changes);
+        const updated = await host.updateCircle(current.id, changes, { id: context.wispId, name: context.name });
         return text(`Updated the circle "${updated.name}".`);
       },
     }),

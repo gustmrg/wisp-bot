@@ -214,6 +214,8 @@ members share one:
   color like its replies.
 - Circle settings, in tabs: General (name, label, description,
   notifications), Members (members and lead), Workspace, and Usage.
+- Changes to who is in the circle, or who leads it, show in the transcript
+  where they happened ([ADR 053](053-circle-membership-changes.md)).
 
 ## Delivery
 

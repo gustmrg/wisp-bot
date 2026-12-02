@@ -522,6 +522,25 @@ describe("CircleConversationAgent", () => {
     expect(received[0]!.request.text).not.toContain("@Atlas start");
   });
 
+  it("never tells a member about changes to the circle's members, which are for the person", async () => {
+    const { received, messages, say } = await setup();
+    await say("m1", "@Atlas start");
+    messages.push({
+      id: "circle-change:1",
+      type: "circle_change",
+      actor: { kind: "user" },
+      added: [{ id: "vega", name: "Vega" }],
+      text: "You added Vega",
+    });
+    await say("m2", "@Nova continue");
+    received.length = 0;
+
+    await say("m3", "@Atlas wrap up");
+
+    expect(received[0]!.request.text).toContain("Ada (the user): @Nova continue");
+    expect(received[0]!.request.text).not.toContain("Vega");
+  });
+
   it("names a reply of a Wisp no longer in the circle by the name it kept", async () => {
     const { received, messages, say } = await setup();
     messages.push({

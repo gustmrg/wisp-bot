@@ -10,6 +10,7 @@ import { clockTimeOptions, formatClockTime } from "@/lib/clock-time";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { AttachmentChips } from "@/components/attachment-chips";
+import { CircleChangeGroup } from "@/components/circle-change-notice";
 import { MarkdownView } from "@/components/markdown-view";
 import { FileMentionedText } from "@/components/file-mention";
 import { MentionedText, type WispMentions } from "@/components/wisp-mention";
@@ -123,12 +124,26 @@ const MessageView = memo(function MessageView({
     );
   }
   if (message.type === "time") {
+    if (isTopicDivider(message)) {
+      return (
+        <div
+          role="separator"
+          aria-label={message.text}
+          className="mt-[17px] mb-[9px] flex items-center gap-2.5 text-2xs text-dim"
+        >
+          <span aria-hidden="true" className="h-px flex-1 bg-border" />
+          <span className="min-w-0 truncate">{message.text}</span>
+          <span aria-hidden="true" className="h-px flex-1 bg-border" />
+        </div>
+      );
+    }
     return (
       <div className="mt-[13px] mb-[5px] flex items-center justify-center text-faint text-2xs">
         <span>{message.text}</span>
       </div>
     );
   }
+  if (message.type === "circle_change") return <CircleChangeGroup messages={[message]} />;
 
   if (message.type === "card") {
     return (
@@ -278,6 +293,16 @@ const MessageView = memo(function MessageView({
     </div>
   );
 });
+
+/**
+ * Where the conversation's context was renewed: a new topic or a summary.
+ * These mark a boundary in the transcript, so they are drawn across it,
+ * apart from date and job lines. Their IDs say what they are, including
+ * ones stored before this was drawn differently.
+ */
+function isTopicDivider(message: Message): boolean {
+  return message.type === "time" && Boolean(message.id?.startsWith("context:"));
+}
 
 /**
  * Marks a message that failed, in the error colour so it stands apart from a

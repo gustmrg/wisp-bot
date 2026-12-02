@@ -17,6 +17,7 @@ import type { ToolApprovalDecision, ToolApprovalRequest } from "../../shared/too
 import { approvalWispName, chatName } from "@/lib/chat-schema";
 import { circleStarters, conversationStarters } from "@/lib/conversation-starters";
 import { withDateDividers } from "@/lib/date-dividers";
+import { CircleChangeGroup, circleChangeRuns } from "@/components/circle-change-notice";
 import { isAttached, type MessageWindow } from "@/lib/message-windows";
 import { mainPanel } from "@/lib/ui-classes";
 import { crownedLeadId, LeadCrown, LeadMark } from "@/components/lead-crown";
@@ -303,6 +304,7 @@ function ChatPanel({
       ? messages.filter((message) => !(message.type === "incoming" && message.steps?.length && !message.text))
       : messages;
   const transcriptMessages = withDateDividers(visibleMessages, new Date(), timeZone);
+  const changeRuns = circleChangeRuns(transcriptMessages);
   // What a message is rendered with stays the same object until it changes, so a reply
   // streaming in renders only itself (see `MessageView`).
   const latestProcessStates = useMemo(() => processStatesOf(messages), [messages]);
@@ -343,7 +345,7 @@ function ChatPanel({
     !transcript?.loading &&
     !transcript?.olderCursor &&
     !transcript?.newerCursor &&
-    messages.every((message) => message.type === "time") &&
+    messages.every((message) => message.type === "time" || message.type === "circle_change") &&
     !working;
   const startersReady = status === "idle" && !acknowledging;
   // A complete reply part followed by more work is text the Wisp wrote before
@@ -652,6 +654,19 @@ function ChatPanel({
               </section>
             ) : null}
             {(introducing ? [] : transcriptMessages).map((message, index) => {
+              if (changeRuns.skipped.has(index)) return null;
+              const changeRun = changeRuns.runs.get(index);
+              if (changeRun && changeRun.length > 1) {
+                return (
+                  <div
+                    key={message.id ?? `${chat.id}-${message.type}-${index}`}
+                    className={messageRow}
+                    data-message-id={message.id}
+                  >
+                    <CircleChangeGroup messages={changeRun} />
+                  </div>
+                );
+              }
               const previous = transcriptMessages[index - 1];
               // In a circle each reply carries its Wisp's name and color; consecutive ones share the name.
               const reply = message.type === "incoming" && message.authorId ? message : undefined;

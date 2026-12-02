@@ -608,6 +608,48 @@ describe("ChatPanel circles", () => {
     expect(screen.getByText("This is the beginning of the circle")).toBeInTheDocument();
   });
 
+  it("shows a change to the members as one line, and changes in a row as one line that opens", async () => {
+    const said: Message = { id: "1", type: "incoming", text: "Hello.", authorId: "quill" };
+    const change = (id: string, name: string): Message => ({
+      id,
+      type: "circle_change",
+      actor: { kind: "user" },
+      added: [{ id, name }],
+      text: `You added ${name}`,
+    });
+    const { unmount } = renderPanelIn(circleChatView("crew", [quill, forge]), [said, change("vega", "Vega")]);
+    expect(screen.getByText("Vega")).toBeInTheDocument();
+    expect(document.querySelector("[data-circle-change]")?.textContent).toBe("You added Vega");
+    unmount();
+
+    renderPanelIn(circleChatView("crew", [quill, forge]), [
+      said,
+      change("vega", "Vega"),
+      change("zai", "Zai"),
+      change("comet", "Comet"),
+    ]);
+    const group = screen.getByRole("button", { name: "3 changes to members · Show" });
+    expect(screen.queryByText("Zai")).not.toBeInTheDocument();
+    await userEvent.click(group);
+    expect(group).toHaveAttribute("aria-expanded", "true");
+    expect([...document.querySelectorAll("[data-circle-change]")].map((line) => line.textContent)).toEqual([
+      "You added Vega",
+      "You added Zai",
+      "You added Comet",
+    ]);
+  });
+
+  it("draws a new topic across the conversation, apart from other lines", () => {
+    renderPanelIn(circleChatView("crew", [quill, forge]), [
+      { id: "1", type: "incoming", text: "Hello.", authorId: "quill" },
+      { id: "context:2026-12-01T22:00:00.000Z", type: "time", text: "New topic · History preserved" },
+      { id: "job-paused", type: "time", text: "Job paused" },
+    ]);
+    expect(screen.getByRole("separator", { name: "New topic · History preserved" })).toBeInTheDocument();
+    expect(screen.queryByRole("separator", { name: "Job paused" })).not.toBeInTheDocument();
+    expect(screen.getByText("Job paused")).toBeInTheDocument();
+  });
+
   it("does not introduce a circle while its window holds only a part of the transcript", () => {
     render(
       <ChatPanel

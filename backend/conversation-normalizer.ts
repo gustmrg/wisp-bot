@@ -1,6 +1,9 @@
 import {
   type Chat,
   type ChatBase,
+  type CircleChangeActor,
+  type CircleChangeMember,
+  type CircleChangeMessage,
   type ChatChanges,
   type ChatSummary,
   type ChatSummaryCollection,
@@ -27,6 +30,8 @@ import type { BackgroundProcessAction, TurnItem, TurnItemStatus } from "../share
 import { WispBackendError } from "./backend-error.js";
 import { CONVERSATION_STORAGE_POLICY } from "./storage-policy.js";
 import { MAX_TURN_ITEM_DIFF_CHARACTERS, MAX_TURN_ITEM_OUTPUT_CHARACTERS } from "./turn-items.js";
+
+type MessageMetadataFields = Pick<CircleChangeMessage, "id" | "status" | "retryable" | "createdAt">;
 
 const ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
 const MESSAGE_STATUSES = new Set<MessageStatus>(["queued", "streaming", "complete", "failed", "cancelled"]);
@@ -284,6 +289,9 @@ export function normalizeMessage(value: unknown, fallbackId?: string): Message {
       }),
     };
   }
+  if (raw.type === "circle_change") {
+    return { ...metadata, ...normalizeCircleChange(raw) };
+  }
   if (raw.type === "prompt") {
     if (!Array.isArray(raw.options) || raw.options.length > 100) throw invalidRequest();
     return {
@@ -298,6 +306,50 @@ export function normalizeMessage(value: unknown, fallbackId?: string): Message {
     };
   }
   throw invalidRequest();
+}
+
+const MAX_CIRCLE_CHANGE_MEMBERS = 1_000;
+
+function normalizeCircleChangeMember(value: unknown): CircleChangeMember {
+  const raw = asRecord(value);
+  return { id: normalizeConversationId(raw.id), name: string(raw.name, MAX_WISP_NAME_LENGTH, false) };
+}
+
+function circleChangeMembers(value: unknown): CircleChangeMember[] {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_CIRCLE_CHANGE_MEMBERS) throw invalidRequest();
+  return value.map(normalizeCircleChangeMember);
+}
+
+function normalizeCircleChangeActor(value: unknown): CircleChangeActor {
+  const raw = asRecord(value);
+  if (raw.kind === "user") return { kind: "user" };
+  if (raw.kind !== "wisp") throw invalidRequest();
+  return { kind: "wisp", ...normalizeCircleChangeMember(raw) };
+}
+
+/** A change to a circle's members; one that names no change does not load. */
+function normalizeCircleChange(raw: Record<string, unknown>): Omit<CircleChangeMessage, keyof MessageMetadataFields> {
+  const added = raw.added === undefined ? undefined : circleChangeMembers(raw.added);
+  const removed =
+    raw.removed === undefined
+      ? undefined
+      : circleChangeMembers(raw.removed).map((member, index) =>
+          asRecord((raw.removed as unknown[])[index]).stoppedReply === true
+            ? { ...member, stoppedReply: true as const }
+            : member,
+        );
+  const lead = raw.lead === undefined ? undefined : normalizeCircleChangeMember(raw.lead);
+  if (!added && !removed && !lead) throw invalidRequest();
+  return {
+    type: "circle_change",
+    actor: normalizeCircleChangeActor(raw.actor),
+    ...(added ? { added } : {}),
+    ...(removed ? { removed } : {}),
+    ...(raw.deleted === true && removed ? { deleted: true as const } : {}),
+    ...(lead ? { lead } : {}),
+    ...(raw.leadLeft === true && lead ? { leadLeft: true as const } : {}),
+    text: string(raw.text),
+  };
 }
 
 export function normalizeWisp(value: unknown): Wisp {
