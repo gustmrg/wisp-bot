@@ -92,38 +92,36 @@ own conversation.
 
 A member can run commands such as git, builds, and tests in the shared
 workspace when both of these are on
-([ADR 041](decisions/041-commands-in-circles.md)):
+([ADR 052](decisions/052-host-execution-and-simpler-permissions.md)):
 
-- **Run commands** in the circle's **Workspace** tab, off by default; and
+- **Run commands** in the circle's **Settings → Workspace**, off by default; and
 - **Run commands** in the member's **Wisp settings → General → Commands &
   browser**.
 
-The tab names the members who can run commands. This needs Docker or Podman
-on the server.
+Turning on the circle's setting asks you to confirm first. The tab names the
+members who can run commands. A change applies from each member's next
+message, without restarting the conversation. Turning it off also stops any
+command still running and the circle's background processes.
 
-Each member gets a container of its own for this circle. It sees only the
-circle's workspace, not the Wisp's own, so a repository cloned in a Wisp's
-own conversation is not here: clone it once in the circle, and every member
-uses that clone. The container uses the member's own **Image**, **Allow local
-network**, access to the GitHub and GitLab plugins, and Block rules, so a
-member without access to the GitHub plugin cannot push. Its home folder is
-`.home/<member>` in the workspace, and members share a package cache in
-`.cache`. Both count toward the circle's size.
+When a member cannot run commands here, it is told which setting is off. If
+you ask for work that needs commands, such as cloning a repository or running
+tests, it says so before it starts, with the setting to turn on.
 
-After 30 minutes without a command, the container and its network are
-removed. The files stay, but background processes end, and the next command
-takes a little longer. Members cannot reach each other's background
-processes, such as a dev server.
+Commands run directly on the server, as the Wisp server's OS user, in the
+circle's workspace or its project directory. They use the server's toolchain,
+SSH keys, git access, and network. A repository cloned in a Wisp's own
+conversation is not here: clone it once in the circle, and every member uses
+that clone. Members share background processes, so a dev server one member
+starts on `localhost` is reachable by the others.
 
-Turn this on only for Wisps you trust together. The containers keep members'
-limits apart in normal use, but they share files:
+Turn this on only for Wisps you trust together, working on repositories you
+trust:
 
-- A script or git hook one member leaves runs with the git and network access
-  of whichever member runs it.
+- A script or git hook one member leaves runs for whichever member runs it.
 - Commands are not reviewed like file changes, so a member can change or
   delete another's work without an approval card. Keep work in git.
 - A background process keeps running during other members' turns and can
-  change files, even though only one Wisp answers at a time.
+  change files.
 
 ## Members and usage
 

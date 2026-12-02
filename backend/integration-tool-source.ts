@@ -25,7 +25,12 @@ export interface IntegrationToolSnapshot {
    * skill. They are offered like the Wisp's own skills and grant nothing.
    */
   skills?: ReadonlyArray<IntegrationSkill>;
+  /** In a circle, the settings that keep the Wisp from running commands, so it can tell the user which to turn on. */
+  commandsOff?: ReadonlyArray<CommandsOff>;
 }
+
+/** A setting that turns commands off: the circle's **Run commands**, or the Wisp's own. */
+export type CommandsOff = "circle" | "wisp";
 
 /** An application-owned skill; a Wisp's own skill with the same name takes precedence. */
 export interface IntegrationSkill {
@@ -105,11 +110,13 @@ export class CompositeIntegrationToolSource implements IntegrationToolSource {
         if (!activeNames.includes(name)) activeNames.push(name);
       }
     }
+    const commandsOff = snapshots.find((snapshot) => snapshot.commandsOff?.length)?.commandsOff;
     return {
       definitions,
       metadata,
       activeNames,
       ...(skills.size ? { skills: [...skills.values()] } : {}),
+      ...(commandsOff ? { commandsOff } : {}),
       // Definition changes (fingerprints) and grant changes both surface here
       // through the source revisions; names alone would miss schema changes.
       revision: snapshotRevision([...activeNames, ...snapshots.map(({ revision }) => revision)]),

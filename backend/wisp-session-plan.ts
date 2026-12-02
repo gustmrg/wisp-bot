@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { WispBackendError } from "./backend-error.js";
 import { normalizeUserName } from "./conversation-agent.js";
-import type { IntegrationSkill, IntegrationToolSource } from "./integration-tool-source.js";
+import type { CommandsOff, IntegrationSkill, IntegrationToolSource } from "./integration-tool-source.js";
 import { createJobTools, JOB_INSTRUCTIONS, JOB_TOOL_NAMES, type JobToolHost } from "./job-tools.js";
 import {
   deferDefinition,
@@ -192,6 +192,7 @@ export class WispSessionBuilder {
       systemPrompt: () =>
         buildSystemPrompt(context, {
           runsCommands: runsCommands && (!job || job.tools.includes(RUN_COMMAND_TOOL)),
+          commandsOff: snapshot?.commandsOff ?? [],
           browses: browses && (!job || job.tools.includes(BROWSER_TOOL)),
           ...(job ? { job: { skills: jobSkills, web: job.tools.some((name) => WEB_TOOLS.has(name)) } } : {}),
           ...(consultation ? { consultation } : {}),
@@ -361,6 +362,8 @@ function buildSystemPrompt(
   context: ConversationAgentContext,
   options: {
     runsCommands: boolean;
+    /** In a circle, the settings that keep the Wisp from running commands. */
+    commandsOff?: ReadonlyArray<CommandsOff>;
     browses?: boolean;
     /** A job run: its skills, and whether it may use a web tool. */
     job?: { skills: ReadonlyArray<SkillDraft>; web: boolean };
@@ -412,7 +415,7 @@ function buildSystemPrompt(
           "",
         ]
       : []),
-    ...(context.circle ? [...circleInstructions(context, options.runsCommands), ""] : []),
+    ...(context.circle ? [...circleInstructions(context, options.runsCommands, options.commandsOff), ""] : []),
     "## Response style",
     "Decide tone, length, and format in this order of precedence, where each level overrides only the aspects it addresses and leaves the rest to the next level:",
     options.job ? "1. The job's instructions." : "1. Explicit instructions in the user's current message.",
@@ -479,7 +482,11 @@ function buildSystemPrompt(
 }
 
 /** Who else is in the circle the Wisp answers in, and how its turns work there (ADR 011). */
-function circleInstructions(context: ConversationAgentContext, runsCommands: boolean): string[] {
+function circleInstructions(
+  context: ConversationAgentContext,
+  runsCommands: boolean,
+  commandsOff: ReadonlyArray<CommandsOff> = [],
+): string[] {
   const circle = context.circle!;
   return [
     "## Circle",
@@ -501,10 +508,32 @@ function circleInstructions(context: ConversationAgentContext, runsCommands: boo
           "Scheduled jobs are not available in a circle; offer to do that work in your own conversation with the user.",
           "Your commands run directly on the server in the circle's shared workspace. Other members who run commands see the same files, git repositories, and background processes (such as dev servers on localhost): look for a clone before cloning a repository, use a git worktree of your own when another member works in the same repository, and commit what another member will need. Do not change or delete another member's work unless the user asked for it.",
         ]
-      : [
-          "Commands and scheduled jobs are not available to you in this circle; offer to do that work in your own conversation with the user.",
-        ]),
+      : commandsOff.length
+        ? [
+            "Scheduled jobs are not available in a circle; offer to do that work in your own conversation with the user.",
+            commandsOffInstructions(commandsOff),
+          ]
+        : [
+            "Commands and scheduled jobs are not available to you in this circle; offer to do that work in your own conversation with the user.",
+          ]),
   ];
+}
+
+/**
+ * Why a circle member cannot run commands, and where the user turns them on,
+ * so it says so before taking on work that needs them instead of finding out
+ * halfway through or guessing a settings path.
+ */
+function commandsOffInstructions(commandsOff: ReadonlyArray<CommandsOff>): string {
+  const reasons = commandsOff.map((setting) =>
+    setting === "circle"
+      ? "the circle's Run commands setting is off (the user turns it on in the circle's settings, Workspace tab, Run commands)"
+      : "your own Run commands setting is off (the user turns it on in your settings, Commands & browser, Run commands)",
+  );
+  const elsewhere = commandsOff.includes("wisp")
+    ? ""
+    : ", or offer to do the work in your own conversation with the user";
+  return `You cannot run commands in this circle: ${reasons.join(", and ")}. When a request needs commands, such as cloning a repository, applying a change with git, building, or running tests, say so in your first reply, before starting any of the work: name the setting that is off and where the user turns it on${elsewhere}. Never guess other settings or paths.`;
 }
 
 /** What a job run is told on top of the Wisp's own prompt: no one is present, and what happens to its answer. */
