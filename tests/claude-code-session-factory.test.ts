@@ -57,7 +57,7 @@ async function setup(
     plan: vi.fn(async () => ({
       snapshot: { revision: "rev-7" },
       systemPrompt: () => "You are Lumen, a Wisp.",
-      // The plan reads memory itself (ADR 029); the factory appends what it returns.
+      // The plan reads memory itself; the factory appends what it returns.
       runSections: async () => ["## Memory\nPrefers short answers."],
     })),
     tools: vi.fn(

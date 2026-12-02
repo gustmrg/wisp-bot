@@ -21,7 +21,7 @@ import type { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
 import { defineWispTool } from "./tool-schema.js";
 import type { ConsultationRequest } from "./wisp-consultation.js";
 
-/** The tools a Wisp manages the person's Wisps and circles or consults other Wisps with (ADR 024, ADR 049); never offered to job runs or consultations. */
+/** The tools a Wisp manages the person's Wisps and circles or consults other Wisps with; never offered to job runs or consultations. */
 export const WISP_TOOL_NAMES: ReadonlySet<string> = new Set([
   "list_wisps",
   "list_circles",

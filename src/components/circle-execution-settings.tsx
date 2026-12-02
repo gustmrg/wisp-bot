@@ -7,7 +7,7 @@ import { FormStatus } from "@/components/ui/form-status";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { useTransientMessage } from "@/hooks/use-transient-message";
 
-/** Whether a circle's members may run commands in its workspace (ADR 041). */
+/** Whether a circle's members may run commands in its workspace. */
 export function CircleExecutionSettings({
   conversationId,
   members,

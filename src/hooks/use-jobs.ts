@@ -20,7 +20,7 @@ export interface JobsController {
   loadRuns: (jobId: string) => Promise<ReadonlyArray<JobRun> | string>;
 }
 
-/** The backend's jobs, kept current by its change events (ADR 019). */
+/** The backend's jobs, kept current by its change events. */
 export function useJobs(): JobsController {
   const api = useWispApi();
   const [available, setAvailable] = useState(false);

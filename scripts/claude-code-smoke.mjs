@@ -1,4 +1,4 @@
-// Spike (SWE-182, ADR 026): checks, against the person's own `claude` binary
+// Spike (SWE-182): checks, against the person's own `claude` binary
 // and sign-in, the Claude Agent SDK behaviors the Claude Code runtime relies
 // on. Each check runs a short conversation with a small model in a fresh
 // temporary directory, so it uses a little of the person's plan, and removes

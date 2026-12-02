@@ -1,4 +1,4 @@
-/** What a Wisp's session is built from, the same for every runtime (ADR 026). */
+/** What a Wisp's session is built from, the same for every runtime. */
 
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -51,7 +51,7 @@ const MAX_TOOL_OUTPUT_BYTES = 64_000;
 /** The web tools a job run is told about when its job may use one. */
 const WEB_TOOLS: ReadonlySet<string> = new Set(["web_search", "web_read"]);
 
-/** Tools a job run is never offered, even when the job lists them (ADR 019). */
+/** Tools a job run is never offered, even when the job lists them. */
 export const TOOLS_NEVER_IN_JOB_RUNS: ReadonlySet<string> = new Set([
   "save_skill",
   "save_memory",
@@ -78,7 +78,7 @@ export interface JobSessionSpec {
   memory: boolean;
 }
 
-/** What makes an `ask_wisp` consultation session differ from the Wisp's own conversation (ADR 049). */
+/** What makes an `ask_wisp` consultation session differ from the Wisp's own conversation. */
 export interface ConsultationSessionSpec {
   /** Names the consultation's session file. */
   runId: string;
@@ -90,14 +90,14 @@ export interface ConsultationSessionSpec {
   callerRole?: string;
 }
 
-/** What a Wisp's session is built from, whatever runs it: Pi or Claude Code (ADR 026). */
+/** What a Wisp's session is built from, whatever runs it: Pi or Claude Code. */
 export interface WispSessionPlan {
   snapshot: Awaited<ReturnType<IntegrationToolSource["getSnapshot"]>> | undefined;
   skills: SkillStore;
   findSkill(name: string): Promise<SkillDraft | undefined>;
   jobTools: string[];
   wispTools: string[];
-  /** Integration tools the model loads with tool_search instead of seeing them all (ADR 034). */
+  /** Integration tools the model loads with tool_search instead of seeing them all. */
   deferred: DeferredTools;
   /** Read again on reload, so a changed soul or profile applies. */
   systemPrompt(): string;
@@ -127,7 +127,7 @@ export interface WispSessionBuilderOptions {
 
 /**
  * Builds what a Wisp's session runs with, whatever runtime runs it (Pi or
- * Claude Code, ADR 026): its system prompt, skills, memory, and tools.
+ * Claude Code): its system prompt, skills, memory, and tools.
  */
 export class WispSessionBuilder {
   private readonly authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">;
@@ -144,7 +144,7 @@ export class WispSessionBuilder {
 
   /**
    * What a Wisp's session is built from, whatever runs it: its integrations,
-   * skills, and system prompt (ADR 026).
+   * skills, and system prompt.
    */
   async plan(
     context: ConversationAgentContext,
@@ -155,7 +155,7 @@ export class WispSessionBuilder {
        * run offers only the tools approved with it, so it defers none.
        */
       deferTools?: boolean;
-      /** Set when this session answers an `ask_wisp` consultation (ADR 049). */
+      /** Set when this session answers an `ask_wisp` consultation. */
       consultation?: ConsultationSessionSpec;
     } = {},
   ): Promise<WispSessionPlan> {
@@ -172,7 +172,7 @@ export class WispSessionBuilder {
     const findSkill = async (name: string): Promise<SkillDraft | undefined> =>
       (await skills.get(name)) ?? integrationSkills.find((skill) => skill.name === name);
     const jobSkills = job ? await loadJobSkills(findSkill, job.skills) : [];
-    // A job's own runs and consultations never manage jobs, and a job delivers to the Wisp's own conversation, not a circle's (ADR 011, ADR 049).
+    // A job's own runs and consultations never manage jobs, and a job delivers to the Wisp's own conversation, not a circle's.
     const jobTools = this.jobs && !job && !consultation && !context.circle ? [...JOB_TOOL_NAMES] : [];
     // Nor do job runs or consultations manage Wisps or call ask_wisp (prevents recursion).
     const wispTools = this.wisps && !job && !consultation ? [...WISP_TOOL_NAMES] : [];
@@ -224,7 +224,7 @@ export class WispSessionBuilder {
     };
   }
 
-  /** The tool definitions a Wisp's session offers, the same for Pi and Claude Code (ADR 026). */
+  /** The tool definitions a Wisp's session offers, the same for Pi and Claude Code. */
   async tools(
     context: ConversationAgentContext,
     plan: WispSessionPlan,
@@ -236,7 +236,7 @@ export class WispSessionBuilder {
       searchHistory: (query: string) => string | undefined | Promise<string | undefined>;
       /**
        * Wisp tools the runtime provides itself, by name, such as `web_search`
-       * from Claude Code's own search (ADR 026); allowed like the others.
+       * from Claude Code's own search; allowed like the others.
        */
       runtimeTools?: () => ReadonlyArray<string>;
     },
@@ -364,7 +364,7 @@ function buildSystemPrompt(
     browses?: boolean;
     /** A job run: its skills, and whether it may use a web tool. */
     job?: { skills: ReadonlyArray<SkillDraft>; web: boolean };
-    /** Set when answering an `ask_wisp` consultation from another Wisp (ADR 049). */
+    /** Set when answering an `ask_wisp` consultation from another Wisp. */
     consultation?: ConsultationSessionSpec;
     /** Whether the prompt has a Memory section to point to. */
     memory: boolean;
@@ -478,7 +478,7 @@ function buildSystemPrompt(
   ].join("\n");
 }
 
-/** Who else is in the circle the Wisp answers in, and how its turns work there (ADR 011). */
+/** Who else is in the circle the Wisp answers in, and how its turns work there. */
 function circleInstructions(context: ConversationAgentContext, runsCommands: boolean): string[] {
   const circle = context.circle!;
   return [
@@ -525,7 +525,7 @@ function jobRunInstructions(skills: ReadonlyArray<SkillDraft>): string[] {
   ];
 }
 
-/** What a consulted Wisp is told when answering an `ask_wisp` request (ADR 049). */
+/** What a consulted Wisp is told when answering an `ask_wisp` request. */
 function consultationInstructions(consultation: ConsultationSessionSpec): string[] {
   const caller = consultation.callerRole
     ? `${consultation.callerName} (${consultation.callerRole})`
@@ -634,7 +634,7 @@ function describeMemoryChanges(
     .join("\n");
 }
 
-/** Writes memory when the user asks, after they approve the exact change (ADR 029, SWE-153). */
+/** Writes memory when the user asks, after they approve the exact change (SWE-153). */
 function createSaveMemoryTool(
   context: ConversationAgentContext,
   authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">,
@@ -702,7 +702,7 @@ function formatJobMemory(rendered: string): string {
 
 /**
  * The Memory section, present even when memory is empty so the Wisp knows it
- * exists (ADR 029, SWE-188).
+ * exists (SWE-188).
  */
 function formatMemory(rendered: string | undefined): string {
   return [
@@ -987,7 +987,7 @@ function secureTool<TDefinition extends ToolDefinition<any, any, any>>(
       const category = configuredCategory === "create_file" && resolved.exists ? "modify_file" : configuredCategory;
       let executionPath = resolved.canonicalPath;
       if (category === "create_file" || category === "modify_file") {
-        // Checked before asking, so the user is never prompted for a change that cannot fit (O(1) statfs; ADR 052).
+        // Checked before asking, so the user is never prompted for a change that cannot fit (O(1) statfs).
         await assertDiskReserve(
           context.workspaceDirectory,
           assertMutationInputSize(parameters),
@@ -1080,8 +1080,8 @@ const PROJECT_CONTEXT_FILES = ["AGENTS.md", "CLAUDE.md"] as const;
 const MAX_PROJECT_CONTEXT_BYTES = 64 * 1024;
 
 /**
- * Loads `AGENTS.md` and `CLAUDE.md` from a bound project directory's root
- * (ADR 052). Symlinks escaping the project directory are ignored, duplicate
+ * Loads `AGENTS.md` and `CLAUDE.md` from a bound project directory's root.
+ * Symlinks escaping the project directory are ignored, duplicate
  * targets or identical contents are included once, and each file is bounded
  * to `MAX_PROJECT_CONTEXT_BYTES`.
  */

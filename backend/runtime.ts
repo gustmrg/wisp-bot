@@ -172,8 +172,8 @@ export async function createBackendRuntime(options: BackendRuntimeOptions): Prom
  * and loading every store, then closes it without activating anything: no
  * agent runs, no queued or scheduled message is sent, no job starts, no
  * request is marked failed, no container is touched and nothing is fetched.
- * A server update runs it with the new version before committing to it
- * (ADR 046). Fails when the data cannot be opened, including when the
+ * A server update runs it with the new version before committing to it.
+ * Fails when the data cannot be opened, including when the
  * database had to be set aside as unreadable, which a start would hide.
  */
 export async function prepareBackendData(options: BackendRuntimeOptions): Promise<void> {
@@ -195,7 +195,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   prepare: () => Promise<void>;
 }> {
   const { dataDirectory, encryption, logger } = options;
-  // Whether this server's `claude` can run Claude Code Wisps (ADR 026); the fake agent mode never runs it.
+  // Whether this server's `claude` can run Claude Code Wisps; the fake agent mode never runs it.
   const claudeCodeStatus = new ClaudeCodeStatusService(
     options.agentMode === "fake" ? { find: async () => undefined } : {},
   );
@@ -812,7 +812,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     logger,
     ...(options.agentMode === "fake" ? { fetch: fakeTranscriptionFetch() } : {}),
   });
-  // Ready again after `claude update` or a sign-in, or no longer ready: Wisps re-apply their models (ADR 026).
+  // Ready again after `claude update` or a sign-in, or no longer ready: Wisps re-apply their models.
   const stopFollowingClaudeCode = claudeCodeStatus.onChange(() => {
     void modelService
       .getSelection()

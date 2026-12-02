@@ -440,7 +440,7 @@ describe("ConversationRepository", () => {
       projectDirectory: null,
     });
     expect(nova!.workspaceDirectory).not.toBe(repository.getAgentContext("nova").workspaceDirectory);
-    // Commands in the circle use its folders, and know each member by its own storage ID (ADR 041).
+    // Commands in the circle use its folders, and know each member by its own storage ID.
     const target = repository.getCircleExecutionTarget("crew");
     expect(target).toMatchObject({
       conversationId: "crew",
@@ -493,7 +493,7 @@ describe("ConversationRepository", () => {
 
     expect(Object.keys(repository.getChats())).toEqual(["first"]);
     const [archive] = await readdir(path.join(directory, "deleted-conversations"));
-    // With the session its member had there (ADR 011).
+    // With the session its member had there.
     expect((await readdir(path.join(directory, "deleted-conversations", archive!))).sort()).toEqual([
       "archive.json",
       "circle-config",

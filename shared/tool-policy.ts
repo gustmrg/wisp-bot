@@ -13,14 +13,14 @@
  * autonomous mode is enabled for that Wisp.
  *
  * "save_memory" adds, changes or removes entries in the Wisp's memory, or in
- * the person's, which every Wisp sees (ADR 029). It asks unless autonomous mode
+ * the person's, which every Wisp sees. It asks unless autonomous mode
  * is enabled for that Wisp.
  *
- * "schedule_job" creates a job, or changes what one does (ADR 019). It always
+ * "schedule_job" creates a job, or changes what one does. It always
  * asks: approving the card authorizes the job's tools for its runs.
  *
- * "manage_wisp" creates, changes or deletes another Wisp or circle (ADR 024,
- * ADR 049). It always asks: a soul becomes another agent's standing
+ * "manage_wisp" creates, changes or deletes another Wisp or circle.
+ * It always asks: a soul becomes another agent's standing
  * instructions, and deleting a Wisp removes its conversation.
  */
 export type ToolActionCategory =
@@ -121,7 +121,7 @@ export function withWorkspaceFileBehavior<Rule extends ToolPolicyRule>(
 }
 
 /**
- * A Wisp's own permissions, kept in its config folder (ADR 023, ADR 052).
+ * A Wisp's own permissions, kept in its config folder.
  */
 export interface WispToolPolicy {
   /** File changes in the Wisp's workspace; a category left out defaults to allow. */
@@ -196,7 +196,7 @@ export interface JobApprovalDetails {
   tools: ReadonlyArray<string>;
 }
 
-/** A Wisp or circle as its approval card shows it (ADR 024, ADR 049). */
+/** A Wisp or circle as its approval card shows it. */
 export interface WispApprovalDetails {
   /** Absent means "wisp", matching servers before circle management tools. */
   target?: "wisp" | "circle";

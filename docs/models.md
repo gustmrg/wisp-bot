@@ -1,6 +1,6 @@
 # AI models
 
-Wisp conversations run on the [Pi agent runtime](decisions/001-agent-runtime.md)
+Wisp conversations run on the Pi agent runtime
 with a provider API key or, for OpenAI, a ChatGPT subscription sign-in
 configured in the app, or on Claude Code with the person's own Claude plan (see
 [Claude Code](#claude-code)). Credentials are encrypted at rest and never
@@ -40,8 +40,7 @@ the model themselves show no logo.
 
 For OpenAI, **Settings → Providers → OpenAI → Sign in with ChatGPT** uses the
 person's ChatGPT plan instead of an API key: requests count against the plan's
-usage limits rather than being billed per token
-([ADR 025](decisions/025-provider-subscription-sign-in.md)). Other providers'
+usage limits rather than being billed per token. Other providers'
 subscription sign-ins that Pi has are not offered, because they sign in as
 another vendor's own client; a Claude plan runs Wisps through
 [Claude Code](#claude-code) instead.
@@ -68,8 +67,7 @@ another vendor's own client; a Claude plan runs Wisps through
 ## Claude Code
 
 The **Claude Code** provider runs Wisps on the person's own Claude Code and
-Claude plan, through the official Claude Agent SDK
-([ADR 026](decisions/026-claude-code-runtime.md)). Wisp never asks for a Claude
+Claude plan, through the official Claude Agent SDK. Wisp never asks for a Claude
 password or token.
 
 - **Setup:** install Claude Code on the computer that runs Wisp (the desktop
@@ -83,8 +81,7 @@ password or token.
   `claude update` brings an older one up to date. **Check again** reads the
   status after a fix.
 - **Updating:** **Update Claude Code** in the same place updates it on the
-  server's computer, with the native installer or npm that installed it
-  ([ADR 047](decisions/047-updating-claude-code.md)). It waits until no
+  server's computer, with the native installer or npm that installed it. It waits until no
   Claude Code Wisp is answering, and can take a few minutes. Other installs,
   and npm installs that need administrator rights, show the command to run
   there instead.
@@ -143,9 +140,7 @@ change.
 
 ## Fallback models
 
-A fallback model answers when a Wisp's model fails before answering
-([ADR 021](decisions/021-fallback-models.md),
-[ADR 032](decisions/032-fallback-after-retries.md)):
+A fallback model answers when a Wisp's model fails before answering:
 
 - at once when it fails for good, for example when the provider is out of
   credits, rejects the key, or no longer serves the model;
@@ -181,7 +176,7 @@ changed, stays saved but is not used, and the setting says why.
 
 Some models cannot see images. **Settings → AI Model → Background tasks →
 Reading images** chooses a second model that reads images for Wisps on
-such models ([ADR 012](decisions/012-auxiliary-models.md)). It is **Off** by
+such models. It is **Off** by
 default, lists only models that accept images from providers with a saved key,
 and is used only while a Wisp's own model lacks image input.
 

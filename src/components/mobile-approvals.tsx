@@ -29,7 +29,7 @@ export function pendingApprovals(
     .sort((left, right) => Date.parse(right.expiresAt) - Date.parse(left.expiresAt));
 }
 
-/** Every pending tool approval in one place, for the mobile Approvals tab (ADR 015). */
+/** Every pending tool approval in one place, for the mobile Approvals tab. */
 export function MobileApprovals({
   chats,
   approvals,

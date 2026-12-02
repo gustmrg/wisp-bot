@@ -1,7 +1,7 @@
 import { getToolMetadata } from "../shared/tool-catalog.js";
 import { resultText, type ToolCallResult } from "./turn-items.js";
 
-/** Failures in a row of one tool with the same error after which a Wisp's turn stops (ADR 033). */
+/** Failures in a row of one tool with the same error after which a Wisp's turn stops. */
 export const MAX_REPEATED_TOOL_FAILURES = 3;
 const MAX_ERROR_CHARACTERS = 300;
 

@@ -12,7 +12,7 @@ import { FormStatus } from "@/components/ui/form-status";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { useTransientMessage } from "@/hooks/use-transient-message";
 
-/** The Commands & browser section of a Wisp's settings (ADR 052). */
+/** The Commands & browser section of a Wisp's settings. */
 export function WispExecutionSettings({ conversationId }: { conversationId: string }) {
   return <ExecutionPanel key={conversationId} conversationId={conversationId} />;
 }

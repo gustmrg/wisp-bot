@@ -337,7 +337,7 @@ function ModelSection({
           &amp; memory.
         </p>
       ) : null}
-      {/* Claude Code manages its own output limit (ADR 026). */}
+      {/* Claude Code manages its own output limit. */}
       {override && override.providerId !== CLAUDE_CODE_PROVIDER ? (
         <AdvancedSettings defaultOpen={override.maxOutputTokens !== undefined}>
           <MaxOutputTokensField

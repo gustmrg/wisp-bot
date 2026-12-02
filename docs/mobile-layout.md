@@ -9,8 +9,7 @@ Electron window can be resized down to 360px wide to use this layout locally.
 
 A phone stays in this layout on its side, without the sidebar, and the keyboard
 does not change the layout. A device counts as a phone when a side of its
-screen is shorter than 600px; see
-[ADR 038](decisions/038-phone-layout-in-any-orientation.md).
+screen is shorter than 600px.
 
 ## Each Wisp's color
 
@@ -39,8 +38,7 @@ the Wisp, or one derived from its name:
 
 ## Bottom bar and Approvals
 
-The bottom bar has Wisps, Approvals, and Settings (see
-[ADR 015](decisions/015-mobile-bottom-bar.md)). It floats as a pill near the
+The bottom bar has Wisps, Approvals, and Settings. It floats as a pill near the
 bottom edge, at the same distance on every tab, even while the conversation
 list scrolls under it; only the current tab shows its name. Wisps shows how many
 conversations are unread and Approvals how many tool approvals are pending.
@@ -59,14 +57,12 @@ screen while the rest scroll: above the bottom bar on the Approvals screen, and
 above the composer in the chat, on the desktop too. An approval answered there,
 from the list, or in the chat leaves all of them. An approval left unanswered
 keeps waiting wherever the person goes, until it expires and counts as denied.
-See [ADR 039](decisions/039-small-approval-cards-on-a-phone.md).
 
 ## Conversation list
 
 The list starts with the title Wisps and buttons for search and creating a
 Wisp. The conversations follow right after, so a small phone shows most of
-them without scrolling (see
-[ADR 048](decisions/048-simpler-mobile-conversation-list.md)). The filters
+them without scrolling. The filters
 All, Unread with its count, and Active sit above them. Tapping **Wisps** in
 the bottom bar while on the list goes back to All and scrolls to the top.
 
@@ -107,8 +103,7 @@ opens its settings.
 
 ## Settings
 
-The Settings overview starts with a profile card (see
-[ADR 014](decisions/014-mobile-identity.md)). One row shows the person's name
+The Settings overview starts with a profile card. One row shows the person's name
 and opens General. The other shows where the Wisps run, the connection state,
 and, in the browser app, this device's name, and opens Connections. Under it,
 a row of the Wisps in their colors, with how many there are, leads back to

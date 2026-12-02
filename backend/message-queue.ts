@@ -11,7 +11,7 @@ export interface MessageQueueOptions {
   repository: Pick<ConversationRepository, "listQueuedMessages" | "addQueuedMessage" | "changeQueuedMessage">;
   /** Whether the Wisp can take a message now; see `AgentRegistry.isAvailable`. */
   isAvailable: (conversationId: string) => boolean;
-  /** Whether the next message can start before the one before it ends, as in a circle (ADR 042). */
+  /** Whether the next message can start before the one before it ends, as in a circle. */
   takesSideBySide?: (conversationId: string) => boolean;
   /**
    * Hands the Wisp its oldest waiting message; see

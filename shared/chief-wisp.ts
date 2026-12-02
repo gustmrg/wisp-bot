@@ -2,7 +2,7 @@ import type { NewWisp } from "./conversations.js";
 import { DEFAULT_WISP_APPEARANCE } from "./wisp-appearance.js";
 
 /**
- * The Wisp created when onboarding finishes with no Wisps yet (ADR 024). It is
+ * The Wisp created when onboarding finishes with no Wisps yet. It is
  * an ordinary Wisp: every Wisp can create Wisps, and only its soul makes this
  * one start by building the person's team. A built-in template offers it too,
  * so someone who deleted it can have it back.

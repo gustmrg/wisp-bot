@@ -231,7 +231,7 @@ describe("SdkPiSessionFactory", () => {
     expect(prompt).not.toContain("coding agent");
     expect(prompt).toContain("Mention an operational limitation only when it materially affects the user's request");
     expect(prompt).toContain("## Relationship with the user");
-    // Background and response preferences are memory now (ADR 029), added on every run instead.
+    // Background and response preferences are memory now, added on every run instead.
     expect(prompt).not.toContain("## User profile");
     expect(prompt).toContain("3. The user's general response preferences, as saved under Memory.");
     expect(prompt).toContain('The user\'s preferred name is "John".');
@@ -1249,7 +1249,7 @@ describe("SdkPiSessionFactory", () => {
     const runPrompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
     expect(runPrompt).not.toContain("## Jobs");
 
-    // A job delivers to the Wisp's own conversation, so a circle has no job tools (ADR 011).
+    // A job delivers to the Wisp's own conversation, so a circle has no job tools.
     await factory.create(
       {
         ...context,

@@ -71,7 +71,7 @@ export function hostCommandEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS
 
 /**
  * Runs foreground commands and manages background processes directly on the
- * host (ADR 052). Each Wisp or circle runs in its own working directory and
+ * host. Each Wisp or circle runs in its own working directory and
  * shares background processes within its scopeKey (so circle members can reach
  * each other's dev servers and watchers on localhost).
  */

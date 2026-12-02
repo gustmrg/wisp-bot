@@ -19,12 +19,12 @@ export interface ClaudeCodeJobSessionOptions {
   /** The run's query options: the job's tools and skills, and no session to keep. */
   queryOptions: () => Promise<ClaudeCodeQueryOptions>;
   toolNames: ReadonlyArray<string>;
-  /** Counts the run as a running turn, so `claude` is not updated under it (ADR 047). */
+  /** Counts the run as a running turn, so `claude` is not updated under it. */
   activity?: ClaudeCodeActivity;
 }
 
 /**
- * One run of a Claude Code Wisp's job (ADR 019, ADR 026): a single turn in a
+ * One run of a Claude Code Wisp's job: a single turn in a
  * Claude Code process that keeps no session. The process starts in `prompt`,
  * so tool calls run within the authorization broker's unattended run the job
  * runner wraps it in.

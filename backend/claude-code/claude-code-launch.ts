@@ -1,7 +1,7 @@
 /**
  * How Wisp runs a Wisp's conversation on the unmodified Claude Code binary
- * through the Claude Agent SDK, and how it reads whether the person signed in
- * (ADR 026). Wisp never reads, stores, or passes on Claude Code's
+ * through the Claude Agent SDK, and how it reads whether the person signed in.
+ * Wisp never reads, stores, or passes on Claude Code's
  * credentials: the person signs in with `claude auth login` on the server's
  * computer, and the binary finds its own login.
  *

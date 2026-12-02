@@ -48,7 +48,7 @@ export interface JobLastRun {
 
 /**
  * A task a Wisp runs in its own background session on a schedule; only its
- * result reaches the conversation. See ADR 019.
+ * result reaches the conversation.
  */
 export interface Job {
   id: string;

@@ -614,7 +614,7 @@ export function describeSetup(result: SetupResult): string {
 
 /**
  * Moves the service from the archive version it ran to this one as a
- * transaction over its data (ADR 046). With enough free space for a copy of
+ * transaction over its data. With enough free space for a copy of
  * the data, it stops the service, snapshots the data under the data
  * directory's lock, and has the new version open the data in a process of
  * its own, which upgrades the databases without starting anything. If that

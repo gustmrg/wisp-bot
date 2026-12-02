@@ -28,7 +28,7 @@ export interface ServerUpdateRecord {
  * starts the service on it. completed: the server answered at the target
  * version. failed: the setup stopped with an error. rolled-back: the target
  * version could not open the data, so the copy and the previous version were
- * restored (ADR 046). interrupted: its process ended before finishing, for
+ * restored. interrupted: its process ended before finishing, for
  * example when the machine restarted.
  */
 export type ServerUpdateState =

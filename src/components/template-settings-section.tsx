@@ -164,7 +164,7 @@ export function TemplateSettingsSection({
 
   async function copyToEnvironment(template: WispTemplate, target: ConnectionProfileView): Promise<string | null> {
     if (!settingsEnv) return "Could not copy the template.";
-    // Strip access requests so only the credential-free, grant-free definition crosses environments (ADR 040).
+    // Strip access requests so only the credential-free, grant-free definition crosses environments.
     const { access: _access, ...portable } = template;
     try {
       const targetApi = createEnvironmentApi(target.id, settingsEnv.activeEnvironmentId);
@@ -192,7 +192,7 @@ export function TemplateSettingsSection({
 
   /**
    * A skill becomes the Wisp's standing instructions, so the person approves
-   * its exact content (ADR 008). Built-in ones come with the app; a saved one
+   * its exact content. Built-in ones come with the app; a saved one
    * may come from a file, so its preview opens first, and choosing there is
    * the approval.
    */

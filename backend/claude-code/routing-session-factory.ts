@@ -14,7 +14,7 @@ function isClaudeCode(selection: ModelSelection): boolean {
 
 /**
  * Gives Wisps on the `claude-code` provider Claude Code sessions, for their
- * conversations, job runs, and consultations, and every other Wisp Pi's (ADR 026, ADR 049).
+ * conversations, job runs, and consultations, and every other Wisp Pi's.
  */
 export class RoutingSessionFactory implements RuntimeSessionFactory, JobSessionFactory, ConsultationSessionFactory {
   constructor(

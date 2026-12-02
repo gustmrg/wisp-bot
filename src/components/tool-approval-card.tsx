@@ -78,7 +78,7 @@ function remainingLabel(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** Everything a job may do while no one is present, as its approval card shows it (ADR 019). */
+/** Everything a job may do while no one is present, as its approval card shows it. */
 function JobDetails({ job }: { job: JobApprovalDetails }) {
   const timeZone = useTimeZone();
   const timeFormat = useTimeFormat();
@@ -117,7 +117,7 @@ function JobDetails({ job }: { job: JobApprovalDetails }) {
   );
 }
 
-/** The Wisp or circle to create, change or delete, as its approval card shows it (ADR 024, ADR 049). */
+/** The Wisp or circle to create, change or delete, as its approval card shows it. */
 function WispDetails({ wisp }: { wisp: WispApprovalDetails }) {
   const changes = wisp.changes ?? {};
   const isUpdate = wisp.action === "update";

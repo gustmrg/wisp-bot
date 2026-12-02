@@ -37,7 +37,7 @@ const systemProbe: InstallProbe = {
 };
 
 /**
- * Only an installer the path proves runs (ADR 047): Claude Code's native
+ * Only an installer the path proves runs: Claude Code's native
  * installer keeps versions under `…/claude/versions/`, and npm under
  * `<prefix>/lib/node_modules/@anthropic-ai/claude-code/`. Anything else, or an
  * npm prefix this server cannot write, is updated by the person.
@@ -92,7 +92,7 @@ export interface ClaudeCodeUpdateServiceOptions {
 }
 
 /**
- * Updates this server's `claude` with the installer that owns it (ADR 047):
+ * Updates this server's `claude` with the installer that owns it:
  * one update at a time, never while a Claude Code turn runs. The update goes
  * on in the background; the settings view reports it and its result.
  */

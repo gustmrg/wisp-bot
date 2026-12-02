@@ -12,7 +12,7 @@ import type {
   MemoryWriteContext,
 } from "./types.js";
 
-/** Characters each scope may hold in active entries (ADR 029). */
+/** Characters each scope may hold in active entries. */
 export const MEMORY_LIMITS: Readonly<Record<MemoryScope, number>> = { user: 1500, wisp: 4000 };
 
 const SCOPES: readonly MemoryScope[] = ["user", "wisp"];
@@ -103,7 +103,7 @@ function entryOf(row: EntryRow): MemoryEntry {
 
 /**
  * A person's and their Wisps' memory: one-line entries in tables of their own,
- * in a database the caller opens and passes in (ADR 029). Nothing here knows
+ * in a database the caller opens and passes in. Nothing here knows
  * what a Wisp is beyond its ID.
  */
 export class MemoryStore {

@@ -134,7 +134,7 @@ export interface ConversationRepositoryOptions {
 /**
  * Conversations and their transcripts. The in-memory state is the read model
  * of the Wisps and conversations, without their messages; SQLite is the
- * durable store, and messages are read from it on demand (ADR 006). Each
+ * durable store, and messages are read from it on demand. Each
  * mutation builds its next state, writes only the rows it changed in one
  * transaction, and adopts the next state only after the commit succeeds, so a
  * failed write never leaves memory and disk apart.
@@ -219,7 +219,7 @@ export class ConversationRepository {
   }
 
   /**
-   * The memory a Wisp's own conversation sees, in every status, for settings (ADR 029).
+   * The memory a Wisp's own conversation sees, in every status, for settings.
    * Without a conversation, the person's own memory: the `user` scope every Wisp shares.
    */
   async getMemory(conversationId?: string): Promise<MemoryView> {
@@ -290,7 +290,7 @@ export class ConversationRepository {
     };
   }
 
-  /** The memory a Wisp's prompt holds, rendered (ADR 029). */
+  /** The memory a Wisp's prompt holds, rendered. */
   async renderMemory(wispId: string): Promise<string> {
     const memory = await this.openMemory();
     return renderMemoryForPrompt(memory.active(wispId), memory.usage(wispId));
@@ -379,14 +379,14 @@ export class ConversationRepository {
     );
   }
 
-  /** Every circle's agent context (ADR 011). */
+  /** Every circle's agent context. */
   listCircleAgentContexts(): ReadonlyArray<CircleAgentContext> {
     return Object.values(this.state.conversations).flatMap(({ chat }) =>
       chat.kind === "circle" ? [this.getCircleAgentContext(chat.id)] : [],
     );
   }
 
-  /** A circle's agent context: each member's, in member order, the lead first (ADR 011). */
+  /** A circle's agent context: each member's, in member order, the lead first. */
   getCircleAgentContext(conversationId: string): CircleAgentContext {
     const record = this.require(conversationId);
     const { chat } = record;
@@ -414,7 +414,7 @@ export class ConversationRepository {
     };
   }
 
-  /** Where a circle's members run commands: its workspace, its settings, and who is in it (ADR 041). */
+  /** Where a circle's members run commands: its workspace, its settings, and who is in it. */
   getCircleExecutionTarget(conversationId: string): CircleExecutionTarget {
     const record = this.require(conversationId);
     if (record.chat.kind !== "circle") {
@@ -688,7 +688,7 @@ export class ConversationRepository {
       if (chat.kind !== "circle") {
         throw new WispBackendError("invalid_request", "A Wisp's conversation is created with the Wisp.");
       }
-      // Each member gets its session in the circle (ADR 011).
+      // Each member gets its session in the circle.
       const record = this.newConversationRecord(chat, this.now().toISOString(), chat.memberIds);
       const result = applyWorkspaceAction(this.state, { type: "create", record });
       await this.adopt(result, { ensure: { conversations: [record] }, messages: { [chat.id]: created.messages } });
@@ -697,7 +697,7 @@ export class ConversationRepository {
 
   /**
    * Changes a conversation. Wisps joining a circle get a session there, and
-   * the sessions of those leaving it are archived (ADR 011).
+   * the sessions of those leaving it are archived.
    */
   async update(conversationId: string, changes: ChatChanges): Promise<void> {
     await this.enqueue(async () => {
@@ -1061,7 +1061,7 @@ export class ConversationRepository {
   /** Queues a message for an existing Wisp; with a `limit`, only while it has fewer waiting. */
   async addQueuedMessage(message: QueuedMessage, limit?: number): Promise<void> {
     await this.enqueue(async () => {
-      // A Wisp's own conversation, or a circle, which routes the message when it takes it (ADR 011).
+      // A Wisp's own conversation, or a circle, which routes the message when it takes it.
       if (!this.state.conversations[message.conversationId]) {
         throw new WispBackendError("not_found", "The conversation was not found.");
       }
@@ -1293,7 +1293,7 @@ export class ConversationRepository {
     return this.store;
   }
 
-  /** Memory keeps its own tables in the conversations database (ADR 029). */
+  /** Memory keeps its own tables in the conversations database. */
   private async openMemory(): Promise<MemoryStore> {
     if (!this.memory) {
       const { database } = await this.openStore();

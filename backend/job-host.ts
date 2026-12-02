@@ -2,7 +2,7 @@ import type { Job } from "../shared/jobs.js";
 import { describeSchedule } from "../shared/schedule.js";
 import { isTimeZone } from "../shared/time-zone.js";
 
-/** The card a created or changed job leaves in its conversation, with its next run (ADR 019). */
+/** The card a created or changed job leaves in its conversation, with its next run. */
 export function jobCardItems(job: Job, change: "created" | "updated"): Array<{ label: string; text: string }> {
   return [
     { label: change === "created" ? "New job" : "Job changed", text: job.title },

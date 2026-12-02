@@ -47,7 +47,7 @@ export interface SnapshotToolMetadata {
   /**
    * The integration the tool belongs to, as the person named or knows it
    * ("Linear", "GitHub"); set for plugin and MCP tools, which a Wisp with many
-   * of them finds with tool_search (ADR 034).
+   * of them finds with tool_search.
    */
   group?: string;
 }
@@ -56,7 +56,7 @@ export interface SnapshotToolMetadata {
  * The Wisp a tool runs for, and the conversation it runs in. Grants,
  * permissions, and settings belong to the Wisp; approval cards and the
  * workspace to the conversation. In a Wisp's own conversation the two IDs are
- * the same; in a circle they differ (ADR 011).
+ * the same; in a circle they differ.
  */
 export interface AgentScope {
   conversationId: string;

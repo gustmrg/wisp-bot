@@ -46,7 +46,7 @@ export interface WispConsultationRunnerOptions {
 }
 
 /**
- * Runs a single isolated `ask_wisp` consultation (ADR 049).
+ * Runs a single isolated `ask_wisp` consultation.
  *
  * The consulted Wisp runs with its own identity, soul, memory (if enabled),
  * skills, model, and workspace, without touching its own conversation session.

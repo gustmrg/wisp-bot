@@ -1,6 +1,6 @@
 /**
  * The session a Wisp's conversation agent works through, whatever runtime
- * runs it: Pi, or Claude Code shaped as a Pi session (ADR 026).
+ * runs it: Pi, or Claude Code shaped as a Pi session.
  */
 
 import type { ContextCommand, ContextView } from "../shared/context-policy.js";
@@ -55,7 +55,7 @@ export interface RuntimeSessionFactory {
   getToolRevision(scope: AgentScope): Promise<string | null>;
   /**
    * Whether one session can switch between two selections' models. When it
-   * cannot, as between Pi and Claude Code (ADR 026), the session closes and
+   * cannot, as between Pi and Claude Code, the session closes and
    * the next message opens one for the new model. Missing means always.
    */
   sameRuntime?(current: ModelSelection, next: ModelSelection): boolean;

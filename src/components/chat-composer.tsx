@@ -133,7 +133,7 @@ export function ChatComposer({
   // Attaching picks files on this computer, so a server elsewhere cannot use them.
   const working = status === "working";
   const needsConfiguration = status === "configuration_required";
-  // A circle answers once it has members (ADR 011).
+  // A circle answers once it has members.
   const emptyCircle = chat.kind === "circle" && !chat.members.length;
   const canSend = (status === "idle" || working) && !acknowledging && !emptyCircle;
   const vision = useModelVision(chat.kind === "wisp" ? chat.id : null);

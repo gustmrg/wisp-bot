@@ -36,11 +36,11 @@ export interface ParticipantSession {
 }
 
 export interface ConversationRecord {
-  /** The conversation without its transcript, which is read from the database a page at a time (ADR 006). */
+  /** The conversation without its transcript, which is read from the database a page at a time. */
   chat: ChatSummary;
   /** Names the conversation's managed workspace directory, shared by the Wisps in it. */
   storageId: string;
-  /** Optional external directory on the server bound as this conversation's workspace (ADR 052). */
+  /** Optional external directory on the server bound as this conversation's workspace. */
   projectDirectory?: string | null;
   /** The agent session of each Wisp in this conversation that has one. */
   sessions: Readonly<Record<WispId, ParticipantSession>>;
@@ -63,7 +63,7 @@ export type WorkspaceAction =
       type: "replace-circle-members";
       conversationId: string;
       memberIds: ReadonlyArray<string>;
-      /** Sessions for the Wisps joining; those leaving lose theirs (ADR 011). */
+      /** Sessions for the Wisps joining; those leaving lose theirs. */
       newSessions?: Readonly<Record<WispId, ParticipantSession>>;
       updatedAt: string;
     }

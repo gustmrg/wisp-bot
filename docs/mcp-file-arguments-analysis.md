@@ -1,6 +1,6 @@
 # MCP file arguments analysis
 
-Date: 2026-10-09. Status: implemented; see [ADR 016](decisions/016-mcp-file-arguments.md) for the decision as built.
+Date: 2026-10-09. Status: implemented.
 
 ## Problem
 
@@ -81,8 +81,7 @@ would have to transcribe it. Expansion makes that possible, so:
   files always asks, even for a tool marked "Always allow";
 - the tool audit log records the file path and size, never its contents.
 
-This changes what can leave the workspace, so it is recorded in
-[ADR 016](decisions/016-mcp-file-arguments.md).
+This changes what can leave the workspace.
 
 ## Alternatives considered
 

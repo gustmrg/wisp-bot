@@ -84,8 +84,8 @@ export interface QueuedRun {
 }
 
 /**
- * Runs jobs when they are due, whether or not any client is connected (ADR
- * 019). An occurrence is claimed (the job advanced) before its run starts, so
+ * Runs jobs when they are due, whether or not any client is connected.
+ * An occurrence is claimed (the job advanced) before its run starts, so
  * a crash in between can lose a run but never repeat one. Occurrences missed
  * while the backend was stopped collapse into one run as soon as it starts.
  * Each job runs once at a time, and a few runs at most go at once.

@@ -79,13 +79,13 @@ export interface CircleChat extends ChatBase {
   name: string;
   label: string;
   description: string;
-  /** The Wisps in the circle, in order. The first is its lead (ADR 011). */
+  /** The Wisps in the circle, in order. The first is its lead. */
   memberIds: ReadonlyArray<WispId>;
-  /** Set when the decision model chooses who answers; absent, the lead does (ADR 011). */
+  /** Set when the decision model chooses who answers; absent, the lead does. */
   responder?: "auto";
 }
 
-/** The member that answers a message mentioning no one: the first (ADR 011). */
+/** The member that answers a message mentioning no one: the first. */
 export function circleLeadId(circle: Pick<CircleChat, "memberIds">): WispId | undefined {
   return circle.memberIds[0];
 }
@@ -95,7 +95,7 @@ export function withCircleLead(memberIds: ReadonlyArray<WispId>, leadId: WispId)
   return memberIds.includes(leadId) ? [leadId, ...memberIds.filter((id) => id !== leadId)] : [...memberIds];
 }
 
-/** The job run that produced a Wisp's message (ADR 019). */
+/** The job run that produced a Wisp's message. */
 export interface JobOrigin {
   jobId: string;
   runId: string;
@@ -265,7 +265,7 @@ export interface ConversationStateView {
 
 /**
  * The Wisps and every conversation's summary, pushed after a Wisp was created,
- * changed or deleted, so every device sees it, including changes a Wisp made (ADR 024).
+ * changed or deleted, so every device sees it, including changes a Wisp made.
  */
 export interface WispsView {
   wisps: WispCollection;

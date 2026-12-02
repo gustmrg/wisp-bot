@@ -3,7 +3,7 @@
 A job is a task a Wisp runs on its own on a schedule, such as "every day at
 10:00, search for job openings that match me and send me what you found".
 Each run happens in a background session of its own, and only its result
-reaches the Wisp's conversation ([ADR 019](decisions/019-scheduled-jobs.md)).
+reaches the Wisp's conversation.
 To send your own message later instead, see
 [scheduled messages](scheduled-messages.md).
 

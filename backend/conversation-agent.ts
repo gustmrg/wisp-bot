@@ -23,7 +23,7 @@ export interface ConversationAgent {
   subscribe(listener: ConversationAgentListener): () => void;
   /**
    * Adds what one of the Wisp's jobs delivered to its context, without
-   * starting a turn, so the person can follow up on it (ADR 019).
+   * starting a turn, so the person can follow up on it.
    */
   rememberJobResult?(text: string): Promise<void>;
   /**
@@ -34,7 +34,7 @@ export interface ConversationAgent {
    */
   steer?(request: SendMessageRequest): Promise<boolean>;
   /**
-   * Set by an agent that takes requests side by side (ADR 042): whether the one
+   * Set by an agent that takes requests side by side: whether the one
    * this text would become can start now. The registry then sends it without
    * waiting for the requests before it.
    */
@@ -51,13 +51,13 @@ export interface ConversationAgent {
   withdrawFollowUps?(): string[];
   /**
    * Applies the app's model to an agent whose members each answer with their
-   * own, a circle's (ADR 011), in place of `applyModel` and `clearModel`.
+   * own, a circle's, in place of `applyModel` and `clearModel`.
    * Resolves whether any member can answer.
    */
   applyAppModel?(model: ModelSelection | null): Promise<boolean>;
 }
 
-/** The circle a Wisp's agent answers in, as its system prompt describes it (ADR 011). */
+/** The circle a Wisp's agent answers in, as its system prompt describes it. */
 export interface CircleSetting {
   name: string;
   description: string;
@@ -65,7 +65,7 @@ export interface CircleSetting {
   members: ReadonlyArray<{ id: string; name: string; role: string }>;
 }
 
-/** What a Wisp's session reads and writes of its memory (ADR 029). */
+/** What a Wisp's session reads and writes of its memory. */
 export interface WispMemoryAccess {
   /** The memory as the prompt shows it. */
   render(): Promise<string>;
@@ -93,7 +93,7 @@ export interface ConversationAgentContext {
   /** Markdown that defines the Wisp's identity, personality, and behavior. */
   soul: string;
   userName?: string;
-  /** The Wisp's memory, read on every run so a change applies at once (ADR 029). */
+  /** The Wisp's memory, read on every run so a change applies at once. */
   memory?: WispMemoryAccess;
   /**
    * Set when the Wisp runs without memory: its prompt has no Memory section and
@@ -123,7 +123,7 @@ export interface ConversationAgentContext {
   circle?: CircleSetting;
 }
 
-/** A circle's agent: one agent per member, which answer one turn at a time (ADR 011). */
+/** A circle's agent: one agent per member, which answer one turn at a time. */
 export interface CircleAgentContext {
   kind: "circle";
   conversationId: string;

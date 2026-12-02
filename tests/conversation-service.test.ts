@@ -138,7 +138,7 @@ describe("ConversationService", () => {
     const initialized = await seedConversations(repository, { one: chat("one"), circle: chat("circle", true) }).then(
       () => service.initialize(),
     );
-    // A circle's agent is its members' (ADR 011).
+    // A circle's agent is its members'.
     expect(registry.list()).toEqual(["one", "circle"]);
     expect(initialized.statuses).toEqual({ one: "configuration_required", circle: "configuration_required" });
 

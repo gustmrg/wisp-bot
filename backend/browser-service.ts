@@ -184,7 +184,7 @@ export interface BrowserServiceOptions {
 }
 
 /**
- * Gives Wisps that have one a host-driven browser (ADR 052): headless Chromium
+ * Gives Wisps that have one a host-driven browser: headless Chromium
  * driven over standard input via a local Node Playwright subprocess, with
  * downloads into the workspace and optional persistent profiles.
  */
@@ -194,7 +194,7 @@ export class BrowserService implements IntegrationToolSource {
 
   constructor(private readonly options: BrowserServiceOptions) {}
 
-  /** The browser runs only in a Wisp's own conversation, like its commands (ADR 011). */
+  /** The browser runs only in a Wisp's own conversation, like its commands. */
   async getSnapshot({ conversationId, wispId }: AgentScope): Promise<IntegrationToolSnapshot> {
     if (conversationId !== wispId) return emptySnapshot();
     let wisp: ExecutionWisp;
@@ -404,8 +404,7 @@ const BROWSER_SUMMARIES: Record<Exclude<BrowserRequest["action"], "click" | "typ
 /**
  * What the user must approve before a click or typing, or undefined when it
  * only reads or navigates: a form sent with POST, or with a password, sends
- * what was typed. Ordinary buttons (tabs, menus, banners) run without asking
- * (ADR 052).
+ * what was typed. Ordinary buttons (tabs, menus, banners) run without asking.
  */
 export function sensitiveAction(
   request: { action: "click" } | { action: "type"; submit: boolean },

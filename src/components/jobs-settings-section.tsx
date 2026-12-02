@@ -50,7 +50,7 @@ function errorText(code: string | undefined): string | undefined {
 }
 
 /**
- * Every Wisp's jobs (ADR 019): when they run next, how their last run went,
+ * Every Wisp's jobs: when they run next, how their last run went,
  * and their recent runs. People pause, resume, run and delete jobs here; only
  * Wisps create or change them, when asked in their conversation. Finished
  * jobs stay stored but are not listed.

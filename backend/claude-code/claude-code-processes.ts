@@ -15,7 +15,7 @@ const EXIT_WAIT_MS = 10_000;
 /**
  * The Claude Code processes Wisp started, by workspace, so a deleted Wisp's
  * Claude Code data is purged only after its processes exited: a process that
- * is still closing would write its transcript again (ADR 026).
+ * is still closing would write its transcript again.
  */
 export class ClaudeCodeProcesses {
   private readonly running = new Map<string, Set<Promise<void>>>();

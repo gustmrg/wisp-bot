@@ -56,9 +56,9 @@ export interface ConversationServiceOptions {
   onWispsChanged?: (view: WispsView) => void;
   /**
    * Asked before agent sessions end, for what to delete outside Wisp's data
-   * once they are gone, such as what Claude Code keeps for them (ADR 026):
+   * once they are gone, such as what Claude Code keeps for them:
    * whole workspaces, when a Wisp or a circle is deleted, and single sessions
-   * in a circle's shared workspace, when a member leaves it (ADR 011).
+   * in a circle's shared workspace, when a member leaves it.
    */
   onSessionsEnding?: (ending: EndingSessions) => Promise<(() => void) | undefined>;
 }
@@ -282,7 +282,7 @@ export class ConversationService {
 
   /**
    * In a circle, one member failing fails only its reply: the person's
-   * message was sent, and the other members answer it (ADR 011). The person
+   * message was sent, and the other members answer it. The person
    * mentions the Wisp again to ask once more.
    */
   private persistMemberFailure(
@@ -537,7 +537,7 @@ export class ConversationService {
 
   /**
    * Changes a conversation. A circle's agent follows its name, purpose, and
-   * members; the sessions of members who left end first (ADR 011).
+   * members; the sessions of members who left end first.
    */
   async update(conversationId: string, changes: ChatChanges): Promise<ConversationStateView> {
     const before =
@@ -591,7 +591,7 @@ export class ConversationService {
    * marks it failed, so it can be retried from the transcript.
    */
   async deliverNextQueued(conversationId: string, onTaken: () => void): Promise<QueuedMessage | undefined> {
-    // In a circle, a message can pass one that waits for a member who is busy (ADR 042).
+    // In a circle, a message can pass one that waits for a member who is busy.
     const next = (await this.repository.listQueuedMessages()).find(
       (queued) => queued.conversationId === conversationId && this.registry.canTake(conversationId, queued.text),
     );
@@ -628,8 +628,8 @@ export class ConversationService {
 
   /**
    * Adds a job run's message as the Wisp's own, unread and notifying like a
-   * reply, and then to the Wisp's context once its current turn ends (ADR
-   * 019). Resolves with the message's ID once it is saved.
+   * reply, and then to the Wisp's context once its current turn ends.
+   * Resolves with the message's ID once it is saved.
    */
   async deliverJobMessage(conversationId: string, text: string, origin: JobOrigin, context: string): Promise<string> {
     const message: Message & { id: string } = {

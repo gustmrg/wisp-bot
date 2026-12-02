@@ -98,7 +98,7 @@ function builtIn(soul: SoulTemplate): { id: string; template: WispTemplate } {
   };
 }
 
-/** Chief, the Wisp onboarding creates, which is otherwise lost once deleted (ADR 024). */
+/** Chief, the Wisp onboarding creates, which is otherwise lost once deleted. */
 const CHIEF_TEMPLATE: { id: string; template: WispTemplate } = {
   id: `${BUILTIN_WISP_TEMPLATE_PREFIX}chief`,
   template: { ...CHIEF_WISP, description: "Suggests the Wisps you need and creates them with you" },

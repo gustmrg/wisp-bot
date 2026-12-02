@@ -1,6 +1,6 @@
 import type { MemoryEntry, MemoryScope, MemoryUsage } from "./types.js";
 
-/** The rendered block of each scope and the exported file's name (ADR 029). */
+/** The rendered block of each scope and the exported file's name. */
 export const MEMORY_FILE_NAMES: Readonly<Record<MemoryScope, string>> = { user: "USER.md", wisp: "MEMORY.md" };
 
 const SCOPES: readonly MemoryScope[] = ["user", "wisp"];

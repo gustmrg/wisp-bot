@@ -4,7 +4,7 @@ Each release ships an x64 installer, `Wisp-Bot-<version>-win-x64.exe`, for Windo
 
 ## First install
 
-The installer is not code-signed ([ADR 031](decisions/031-unsigned-windows-release.md)), so Windows warns before it runs:
+The installer is not code-signed, so Windows warns before it runs:
 
 1. If the browser warns that the file is not commonly downloaded, keep it. In Edge, open the download's **…** menu and choose **Keep**, then **Show more → Keep anyway**.
 2. Open the installer. When SmartScreen shows "Windows protected your PC", choose **More info**, check that the app is `Wisp-Bot-<version>-win-x64.exe`, and choose **Run anyway**.

@@ -96,7 +96,7 @@ export interface ConversationsController {
   windows: Record<string, MessageWindow>;
   statuses: Record<string, ManagedConversationStatus>;
   activity: Record<string, string | undefined>;
-  /** In a circle, the members whose turns are running (ADR 042). */
+  /** In a circle, the members whose turns are running. */
   workingMembers: Record<string, ReadonlyArray<string> | undefined>;
   conversationErrors: Record<string, BackendError | undefined>;
   acknowledging: Record<string, boolean | undefined>;
@@ -519,7 +519,7 @@ export function useConversations(): ConversationsController {
   );
 
   const views = useMemo(() => chatViews(chats, wisps), [chats, wisps]);
-  // In a circle the activity names the members whose turns are running (ADR 042).
+  // In a circle the activity names the members whose turns are running.
   const activity = useMemo(() => {
     const turns = Object.entries(runtime.turns).filter(([, wispIds]) => wispIds?.length);
     if (!turns.length) return runtime.activity;

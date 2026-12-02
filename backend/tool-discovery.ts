@@ -8,7 +8,7 @@ export const TOOL_SEARCH_TOOL = "tool_search";
 
 /**
  * Up to this many granted integration tools, a Wisp's model sees every one;
- * above it, it loads the ones it needs with tool_search (ADR 034). A plugin
+ * above it, it loads the ones it needs with tool_search. A plugin
  * or two stay as they were; a large MCP server, or several plugins, do not
  * fill every request with schemas.
  */

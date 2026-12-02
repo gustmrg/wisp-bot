@@ -1,4 +1,4 @@
-/** The provider of Wisps that run on the person's Claude Code (ADR 026). */
+/** The provider of Wisps that run on the person's Claude Code. */
 export const CLAUDE_CODE_PROVIDER = "claude-code";
 
 /**
@@ -21,7 +21,7 @@ export type ClaudeCodeStatusView =
     };
 
 /**
- * How Wisp can update the server's `claude` (ADR 047): with the native
+ * How Wisp can update the server's `claude`: with the native
  * installer or npm that owns it, or not at all, when the person updates it.
  */
 export interface ClaudeCodeUpdateView {

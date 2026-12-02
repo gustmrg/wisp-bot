@@ -16,7 +16,7 @@ it("saves the name when the field loses focus, keeping the fields that moved to 
       }}
     />,
   );
-  // Background and response preferences are memory entries now (ADR 029).
+  // Background and response preferences are memory entries now.
   expect(screen.queryByLabelText("About you (optional)")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Save profile" })).not.toBeInTheDocument();
   await user.clear(screen.getByLabelText("Name"));

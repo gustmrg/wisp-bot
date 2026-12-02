@@ -11,7 +11,7 @@ interface MobileNavigationProps {
   approvalCount?: number;
 }
 
-/** The mobile bottom bar (ADR 015): Wisps, Approvals, and Settings. */
+/** The mobile bottom bar: Wisps, Approvals, and Settings. */
 export function MobileNavigation({
   current,
   onConversations,

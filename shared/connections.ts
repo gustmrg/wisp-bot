@@ -158,7 +158,7 @@ export interface ConnectionStatus {
  * - confirmed: the server answers at the target version.
  * - failed: the setup failed, or the server still answers at another version.
  * - rolled-back: the new version could not open the server's data, so the
- *   previous version and its data were restored (ADR 046).
+ *   previous version and its data were restored.
  * - interrupted: the setup's process ended before it finished.
  */
 export interface ServerUpdateView {

@@ -192,7 +192,7 @@ export async function measureDirectory(directory: string): Promise<number> {
 /**
  * Throws when writing `incomingBytes` into a workspace would leave less than
  * the reserve free on its disk. It asks the operating system once and reads no
- * files, so it costs far less than measuring the workspace (ADR 052).
+ * files, so it costs far less than measuring the workspace.
  */
 export async function assertDiskReserve(
   workspaceDirectory: string,
@@ -213,8 +213,8 @@ function normalizeForComparison(filePath: string): string {
 }
 
 /**
- * Validates and canonicalizes an external project directory path on the server
- * (ADR 052). The folder must already exist, be a real directory, not be the
+ * Validates and canonicalizes an external project directory path on the server.
+ * The folder must already exist, be a real directory, not be the
  * filesystem root, and neither sit inside nor contain Wisp's own data directory.
  */
 export async function validateProjectDirectory(rawPath: string, dataDirectory?: string): Promise<string> {
@@ -353,7 +353,7 @@ export class WorkspaceService {
 
   /**
    * Compatibility no-op for older clients: workspaces no longer enforce size
-   * quotas and are bounded only by the disk reserve (ADR 052).
+   * quotas and are bounded only by the disk reserve.
    */
   async setQuota(conversationId: string, quotaBytes: number | null): Promise<WorkspaceView> {
     if (quotaBytes !== null && !WORKSPACE_QUOTA_PRESETS.includes(quotaBytes)) {
@@ -364,7 +364,7 @@ export class WorkspaceService {
 
   /**
    * Binds a Wisp or circle to an existing directory on the server, or clears
-   * the binding (`null`) so it uses its managed workspace again (ADR 052).
+   * the binding (`null`) so it uses its managed workspace again.
    */
   async setProjectDirectory(conversationId: string, projectDirectory: string | null): Promise<WorkspaceView> {
     this.workspace(conversationId);

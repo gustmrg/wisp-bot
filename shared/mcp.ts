@@ -15,7 +15,7 @@ export type McpConnectionState = "configured" | "connected" | "needs_sign_in" | 
  * except tools the user chose to always allow for that Wisp (see
  * McpGrant.alwaysAllowedTools). With "allow_all" no call asks, including tools
  * the server adds or changes later; a call that sends workspace files still
- * asks (ADR 016), and Block rules still win.
+ * asks, and Block rules still win.
  */
 export type McpAccess = "none" | "use_with_approval" | "allow_all";
 
