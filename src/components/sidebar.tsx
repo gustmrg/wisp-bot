@@ -466,14 +466,6 @@ function Sidebar({
                     state={pendingApproval ? "approval" : failed ? "error" : working ? "working" : "idle"}
                   />
                   {chat.unread && !mobile ? <span className={unreadIndicator} aria-label="Unread activity" /> : null}
-                  {rail && label ? (
-                    <span
-                      className="absolute -bottom-0.5 -left-0.5 flex size-4 items-center justify-center rounded-full border border-sidebar bg-muted text-dim [&_svg]:size-2.5"
-                      aria-hidden="true"
-                    >
-                      <EnvironmentIcon kind={label.kind} />
-                    </span>
-                  ) : null}
                 </span>
                 {rail ? null : (
                   <span className="flex min-w-0 flex-1 flex-col">

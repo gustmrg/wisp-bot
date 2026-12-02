@@ -158,6 +158,27 @@ describe("Sidebar environments", () => {
     expect(callbacks.onSelectChat).not.toHaveBeenCalled();
   });
 
+  it("names the environment only on hover once folded, with no badge on the avatar", () => {
+    render(
+      <ActiveConnectionContext.Provider value={connections}>
+        <Sidebar
+          activeChatId="atlas"
+          chats={localChats}
+          currentUser={currentUser}
+          width={280}
+          collapsed
+          onToggleCollapsed={vi.fn()}
+          {...callbacks}
+          otherEnvironments={[homeServer]}
+        />
+      </ActiveConnectionContext.Provider>,
+    );
+
+    const remote = screen.getByTitle("Remote Atlas · Home server");
+    expect(remote).toHaveAccessibleName(/Home server/);
+    expect(remote.querySelector("svg.lucide-server")).toBeNull();
+  });
+
   it("sends a list action on another environment's conversation to that environment", async () => {
     const onChatAction = vi.fn();
     const onEnvironmentChatAction = vi.fn();
