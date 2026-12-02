@@ -202,8 +202,10 @@ short list of accidental destructive patterns (such as wiping the workspace or
 fork bombs).
 
 A circle's members run commands only when the circle allows them and their own
-**Run commands** setting is on. The choice is kept in the circle's config
-directory, outside the workspace, so a Wisp cannot change it. Members in a
+**Run commands** setting is on. Turning on the circle's setting asks for
+confirmation, and turning it off stops commands still running there. The
+choice is kept in the circle's config directory, outside the workspace, so a
+Wisp cannot change it. Members in a
 circle share the circle's workspace and background processes (such as dev
 servers on `localhost`).
 

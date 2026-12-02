@@ -236,6 +236,37 @@ describe("ExecutionService", () => {
     expect(runner.stopScope).toHaveBeenCalledWith(circleScopeKey("c1"));
   });
 
+  it("tells a circle member which settings keep it from running commands, and runs them in the circle's scope", async () => {
+    const { service, runner, circle } = await setup();
+    const snapshot = () => service.getSnapshot({ conversationId: "crew", wispId: "atlas" });
+
+    const bothOff = await snapshot();
+    expect(bothOff.commandsOff).toEqual(["circle", "wisp"]);
+    expect((await service.getSnapshot(ownConversation("atlas"))).commandsOff).toBeUndefined();
+
+    await service.save({ conversationId: "atlas", mode: "host", image: null, localNetwork: false });
+    const circleOff = await snapshot();
+    expect(circleOff.commandsOff).toEqual(["circle"]);
+
+    await service.saveCircle({ conversationId: "crew", commands: true });
+    await service.save({ conversationId: "atlas", mode: "off", image: null, localNetwork: false });
+    const wispOff = await snapshot();
+    expect(wispOff.commandsOff).toEqual(["wisp"]);
+    // A changed reason rebuilds the session, so the Wisp is told the current one.
+    expect(new Set([bothOff.revision, circleOff.revision, wispOff.revision]).size).toBe(3);
+
+    await service.save({ conversationId: "atlas", mode: "host", image: null, localNetwork: false });
+    const on = await snapshot();
+    expect(on.commandsOff).toBeUndefined();
+    const runTool = on.definitions.find(({ name }) => name === RUN_COMMAND_TOOL)!;
+    await runTool.execute("call-1", { command: "git status" }, undefined, undefined, {} as never);
+    expect(runner.exec).toHaveBeenCalledWith(
+      "git status",
+      circle.workspaceDirectory,
+      expect.objectContaining({ scopeKey: circleScopeKey("c1") }),
+    );
+  });
+
   it("reconciles active process scopes", async () => {
     const { service, runner } = await setup();
     await service.saveCircle({ conversationId: "crew", commands: true });

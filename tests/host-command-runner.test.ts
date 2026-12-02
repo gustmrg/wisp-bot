@@ -65,6 +65,24 @@ describe("HostCommandRunner", () => {
     expect(combined).toContain("err-line");
   });
 
+  it("stops a running foreground command with its scope", async () => {
+    const cwd = await tempDir("wisp-host-stop-scope-");
+    const runner = createRunner();
+    let started!: () => void;
+    const output = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+
+    const running = runner.exec(nodeCommand("console.log('ready'); setTimeout(() => {}, 30000)"), cwd, {
+      onData: () => started(),
+      scopeKey: "circle:c1",
+    });
+    await output;
+    await runner.stopScope("circle:c1");
+
+    await expect(running).rejects.toThrow("commands were turned off");
+  });
+
   it("returns non-zero exit codes and cancels on abort or timeout", async () => {
     const cwd = await tempDir("wisp-host-cancel-");
     const runner = createRunner();

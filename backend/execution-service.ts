@@ -31,6 +31,7 @@ import { MAX_BACKGROUND_PROCESSES, type HostCommandRunner } from "./host-command
 import {
   snapshotRevision,
   type AgentScope,
+  type CommandsOff,
   type IntegrationToolSnapshot,
   type IntegrationToolSource,
 } from "./integration-tool-source.js";
@@ -301,10 +302,9 @@ export class ExecutionService implements IntegrationToolSource {
       return emptySnapshot();
     }
     const target = await this.targetOf(scope, wisp);
-    if (!target) return emptySnapshot();
     // Unreadable settings leave commands off rather than preventing the Wisp from starting.
     const settings = await readExecutionSettings(wisp.configDirectory).catch(() => DEFAULT_SETTINGS);
-    if (settings.mode !== "host") return emptySnapshot();
+    if (!target || settings.mode !== "host") return emptySnapshot(await this.circleCommandsOff(scope, settings));
     return {
       definitions: [
         await this.createRunCommandTool(conversationId, target),
@@ -314,6 +314,25 @@ export class ExecutionService implements IntegrationToolSource {
       activeNames: [RUN_COMMAND_TOOL, PROCESS_TOOL],
       revision: snapshotRevision([RUN_COMMAND_TOOL, "host"]),
     };
+  }
+
+  /** In a circle, which settings keep a member from running commands there. */
+  private async circleCommandsOff(
+    { conversationId, wispId }: AgentScope,
+    settings: ExecutionSettings,
+  ): Promise<CommandsOff[]> {
+    if (conversationId === wispId) return [];
+    let circle: CircleExecutionTarget;
+    try {
+      circle = this.requireCircle(conversationId);
+    } catch {
+      return [];
+    }
+    if (!circle.members.some((member) => member.wispId === wispId)) return [];
+    const off: CommandsOff[] = [];
+    if (!(await readCircleCommands(circle.settingsDirectory))) off.push("circle");
+    if (settings.mode !== "host") off.push("wisp");
+    return off;
   }
 
   /** Stops background processes for deleted Wisps and circles. */
@@ -332,6 +351,7 @@ export class ExecutionService implements IntegrationToolSource {
       exec: async (command, cwd, { onData, signal, timeout }) =>
         this.options.runner.exec(command, cwd, {
           onData,
+          scopeKey: target.scopeKey,
           ...(signal ? { signal } : {}),
           ...(timeout === undefined ? {} : { timeout }),
         }),
@@ -645,8 +665,15 @@ export async function readCircleCommands(settingsDirectory: string): Promise<boo
   }
 }
 
-function emptySnapshot(): IntegrationToolSnapshot {
-  return { definitions: [], metadata: [], activeNames: [], revision: snapshotRevision([]) };
+/** No commands; the reasons are part of the revision, so the Wisp is told again when they change. */
+function emptySnapshot(commandsOff: ReadonlyArray<CommandsOff> = []): IntegrationToolSnapshot {
+  return {
+    definitions: [],
+    metadata: [],
+    activeNames: [],
+    revision: snapshotRevision(commandsOff.map((setting) => `commands-off:${setting}`)),
+    ...(commandsOff.length ? { commandsOff } : {}),
+  };
 }
 
 function invalid(): WispBackendError {

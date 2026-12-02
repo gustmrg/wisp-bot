@@ -30,20 +30,38 @@ function install(view: CircleExecutionView) {
   return saveCircleExecution;
 }
 
-it("starts off, warns about trust, and names who can run commands once on", async () => {
+it("starts off, asks before turning on, and names who can run commands once on", async () => {
   const user = userEvent.setup();
   const save = install(VIEW);
   render(<CircleExecutionSettings conversationId="crew" members={MEMBERS} />);
 
   const toggle = await screen.findByRole("switch", { name: "Run commands in this circle" });
   expect(toggle).toHaveAttribute("aria-checked", "false");
-  expect(screen.getByText(/Wisps you trust together/)).toBeInTheDocument();
   expect(screen.queryByText(/Can run commands here/)).not.toBeInTheDocument();
 
   await user.click(toggle);
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(save).not.toHaveBeenCalled();
+
+  await user.click(toggle);
+  expect(await screen.findByRole("dialog", { name: "Turn on commands in this circle?" })).toHaveTextContent(
+    /directly on the server as its user/,
+  );
+  await user.click(screen.getByRole("button", { name: "Turn on commands" }));
 
   expect(save).toHaveBeenCalledWith({ conversationId: "crew", commands: true });
   expect(await screen.findByText("Can run commands here: Nova.")).toBeInTheDocument();
+});
+
+it("turns off without asking", async () => {
+  const user = userEvent.setup();
+  const save = install({ ...VIEW, commands: true });
+  render(<CircleExecutionSettings conversationId="crew" members={MEMBERS} />);
+
+  await user.click(await screen.findByRole("switch", { name: "Run commands in this circle" }));
+
+  expect(save).toHaveBeenCalledWith({ conversationId: "crew", commands: false });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("says so when no member has its own setting on", async () => {
