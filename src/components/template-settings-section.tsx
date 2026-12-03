@@ -1,16 +1,7 @@
+import { ArrowLeftIcon, CopyIcon, DownloadIcon, PlusIcon, SearchIcon, SendIcon, UploadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowLeftIcon,
-  CopyIcon,
-  DownloadIcon,
-  LaptopIcon,
-  PlusIcon,
-  SearchIcon,
-  SendIcon,
-  ServerIcon,
-  UploadIcon,
-} from "lucide-react";
 
+import { EnvironmentIcon } from "@/components/environment-icon";
 import { MarkdownView } from "@/components/markdown-view";
 import {
   environmentPhase,
@@ -24,9 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Wisp } from "@/components/wisp";
+import type { TemplateUseResult } from "@/lib/create-wisp-from-template";
 import { downloadTextFile } from "@/lib/download-file";
 import { createEnvironmentApi, useWispApi } from "@/lib/environment-api";
-import type { TemplateUseResult } from "@/lib/create-wisp-from-template";
 import type { ConnectionProfileView } from "../../shared/connections";
 import { WISP_NAME_MAX_LENGTH } from "../../shared/conversations";
 import { pluginCatalogEntry } from "../../shared/plugins";
@@ -568,21 +559,18 @@ function TemplatePreview({
                 />
                 <PopoverContent side="bottom" align="start" className="w-56 p-1">
                   <ul className="m-0 flex list-none flex-col gap-0.5 p-0" aria-label="Copy template to environment">
-                    {otherEnvironments.map((target) => {
-                      const Icon = target.kind === "local" ? LaptopIcon : ServerIcon;
-                      return (
-                        <li key={target.id}>
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => void handleCopyTo(target)}
-                          >
-                            <Icon aria-hidden="true" className="size-3.5 shrink-0 text-dim" />
-                            <span className="truncate">{target.name}</span>
-                          </button>
-                        </li>
-                      );
-                    })}
+                    {otherEnvironments.map((target) => (
+                      <li key={target.id}>
+                        <button
+                          type="button"
+                          className="flex w-full items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                          onClick={() => void handleCopyTo(target)}
+                        >
+                          <EnvironmentIcon profile={target} className="size-3.5 shrink-0 text-dim" />
+                          <span className="truncate">{target.name}</span>
+                        </button>
+                      </li>
+                    ))}
                   </ul>
                 </PopoverContent>
               </Popover>
