@@ -120,6 +120,16 @@ export function ChatComposer({
   // Files dragged over the composer, while it can take them. Counted, since entering a child leaves the parent.
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
+  useEffect(() => {
+    if (!dragging) return;
+    // A drag cancelled over the composer may end without a dragleave; the page gets no pointer moves until it ends.
+    const reset = () => {
+      dragDepth.current = 0;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", reset);
+    return () => window.removeEventListener("pointermove", reset);
+  }, [dragging]);
   // Cancels the attach in progress; a result that arrives after it is ignored.
   const attachAbort = useRef<AbortController | null>(null);
   useEffect(() => () => attachAbort.current?.abort(), []);
