@@ -276,7 +276,12 @@ export function normalizeMessage(value: unknown, fallbackId?: string): Message {
     };
   }
   if (raw.type === "time") {
-    return { ...metadata, type: "time", text: string(raw.text) };
+    return {
+      ...metadata,
+      type: "time",
+      text: string(raw.text),
+      ...(raw.circleTopic === true ? { circleTopic: true as const } : {}),
+    };
   }
   if (raw.type === "card") {
     if (!Array.isArray(raw.items) || raw.items.length > 100) throw invalidRequest();

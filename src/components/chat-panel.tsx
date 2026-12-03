@@ -206,7 +206,7 @@ interface ChatPanelProps {
   scheduledMessages?: ScheduledMessagesController;
   /** Messages waiting for every Wisp; absent when the backend has no queue. */
   messageQueue?: MessageQueueController;
-  /** Starts a new topic in a Wisp; resolves with an error message, or null. */
+  /** Starts a new topic in a Wisp or a circle; resolves with an error message, or null. */
   onNewTopic?: (conversationId: string) => Promise<string | null>;
   /** The person has no other Wisp, so an empty conversation suggests building the team first. */
   soleWisp?: boolean;

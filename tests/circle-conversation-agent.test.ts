@@ -96,6 +96,9 @@ async function setup(
   );
   agent.subscribe((event) => {
     events.push(event);
+    if (event.type === "conversation_context_renewed" && !event.wispId) {
+      messages.push({ id: `context:${event.createdAt}`, type: "time", text: "New topic", circleTopic: true });
+    }
     if (event.type === "assistant_text_delta")
       replies.set(event.messageId, `${replies.get(event.messageId) ?? ""}${event.delta}`);
     if (event.type === "assistant_message_completed") {
@@ -306,6 +309,33 @@ describe("CircleConversationAgent with members working at the same time", () => 
     );
     await finish("nova");
     await first;
+  });
+
+  it("refuses a new topic while a member works, and holds new messages while one starts", async () => {
+    const { say, agent, agents, finish, started } = await heldSetup();
+    const first = say("m1", "@Nova hi");
+    await vi.waitFor(() => expect(started("nova")).toBe(1));
+    await expect(agent.manageContext({ action: "new_topic" })).rejects.toMatchObject({ code: "invalid_request" });
+    await finish("nova");
+    await first;
+
+    let release!: () => void;
+    const manageContext = agents.get("atlas")!.manageContext.bind(agents.get("atlas")!);
+    agents.get("atlas")!.manageContext = async (command) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return manageContext(command);
+    };
+    const renewal = agent.manageContext({ action: "new_topic" });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(agent.canTake("@Nova again")).toBe(false);
+    const second = say("m2", "@Nova again");
+    await Promise.resolve();
+    expect(started("nova")).toBe(1);
+    release();
+    await renewal;
+    expect(agent.canTake("@Atlas next")).toBe(true);
+    await finish("nova");
+    await second;
   });
 });
 
@@ -530,6 +560,54 @@ describe("CircleConversationAgent", () => {
       "Ada (the user): @Nova continue\n\nNova: Nova here\n\nAda (the user): @Atlas wrap up",
     );
     expect(received[0]!.request.text).not.toContain("@Atlas start");
+  });
+
+  it("starts a new topic for every member with a model, noted once for the circle", async () => {
+    const { agent, agents, events } = await setup(
+      [member("atlas", "Atlas"), member("nova", "Nova"), member("vega", "Vega")],
+      {
+        modelFailure: (wispId) =>
+          wispId === "vega"
+            ? new WispBackendError("configuration_required", "Claude Code is not signed in.")
+            : undefined,
+      },
+    );
+    const commands = new Map<string, unknown[]>();
+    for (const [wispId, fake] of agents) {
+      const manageContext = fake.manageContext.bind(fake);
+      fake.manageContext = async (command) => {
+        commands.set(wispId, [...(commands.get(wispId) ?? []), command]);
+        return manageContext(command);
+      };
+    }
+
+    await agent.manageContext({ action: "new_topic" });
+
+    expect(Object.fromEntries(commands)).toEqual({
+      atlas: [{ action: "new_topic" }],
+      nova: [{ action: "new_topic" }],
+    });
+    const notices = events.filter((event) => event.type === "conversation_context_renewed");
+    expect(notices).toEqual([expect.objectContaining({ conversationId: "crew", kind: "new_topic" })]);
+    expect(notices[0]).not.toHaveProperty("wispId");
+    await expect(agent.manageContext({ action: "compact" })).rejects.toMatchObject({ code: "invalid_request" });
+  });
+
+  it("tells a member nothing said before a new topic, though a member's own renewal does not cut it short", async () => {
+    const { agent, received, messages, say } = await setup();
+    await say("m1", "@Atlas start");
+    await say("m2", "@Nova continue");
+    await agent.manageContext({ action: "new_topic" });
+    await say("m3", "@Nova next topic");
+    messages.push({ id: "context:nova", type: "time", text: "New topic" });
+    received.length = 0;
+
+    await say("m4", "@Atlas wrap up");
+
+    expect(received[0]!.request.text).toContain(
+      "Ada (the user): @Nova next topic\n\nNova: Nova here\n\nAda (the user): @Atlas wrap up",
+    );
+    expect(received[0]!.request.text).not.toContain("continue");
   });
 
   it("never tells a member about changes to the circle's members, which are for the person", async () => {

@@ -1,6 +1,7 @@
 /** A circle's agent: its members' own agents, each answering one message at a time. */
 
 import { circleRecipients, mentionedMembers } from "../shared/circle-mentions.js";
+import type { ContextCommand, ContextView } from "../shared/context-policy.js";
 import type { ConversationAgentEvent, ModelSelection, SendMessageRequest } from "../shared/contracts.js";
 import { assistantMessageId, type Message, type MessagePage } from "../shared/conversations.js";
 import { sanitizeBackendError, WispBackendError } from "./backend-error.js";
@@ -98,6 +99,10 @@ export class CircleConversationAgent implements ConversationAgent {
   private waitingListener: (requestId: string, waiting: boolean) => void = () => undefined;
   private started = false;
   private disposed = false;
+  /** A new topic being started; messages wait for it. */
+  private renewing: Promise<void> | null = null;
+  /** Set while members start a new topic, whose own notices give way to the circle's one. */
+  private startingTopic = false;
   /** Membership and model changes, one at a time. */
   private mutation: Promise<void> = Promise.resolve();
 
@@ -138,7 +143,7 @@ export class CircleConversationAgent implements ConversationAgent {
 
   /** A message can start once the first member it goes to is free; left to the model, once any is. */
   canTake(text: string): boolean {
-    if (this.disposed) return false;
+    if (this.disposed || this.renewing) return false;
     if (this.leftToModel(text)) return this.freeMembers().length > 0;
     const [first] = circleRecipients(
       text,
@@ -217,6 +222,7 @@ export class CircleConversationAgent implements ConversationAgent {
     if (this.rounds.has(request.requestId)) {
       throw new WispBackendError("invalid_request", "This request is already being answered.");
     }
+    if (this.renewing) await this.renewing;
     this.reserve(request);
     const queue = this.reservations.get(request.requestId) ?? [];
     this.reservations.delete(request.requestId);
@@ -349,7 +355,7 @@ export class CircleConversationAgent implements ConversationAgent {
       conversationId: this.context.conversationId,
       circle: { name: setting?.name ?? "", description: setting?.description ?? "" },
       members: present.map(({ wispId, name, role, soul }) => ({ id: wispId, name, role, soul })),
-      transcript: messages.flatMap((message) =>
+      transcript: sinceNewTopic(messages).flatMap((message) =>
         (message.type === "incoming" || message.type === "outgoing") &&
         message.id !== request.requestId &&
         message.status !== "streaming" &&
@@ -443,7 +449,7 @@ export class CircleConversationAgent implements ConversationAgent {
     } catch {
       return alone;
     }
-    const unseen = unseenMessages(messages, context.wispId);
+    const unseen = unseenMessages(sinceNewTopic(messages), context.wispId);
     if (!unseen.length || (unseen.length === 1 && unseen[0]!.id === request.requestId)) return alone;
     const lines: string[] = [];
     let length = 0;
@@ -473,6 +479,74 @@ export class CircleConversationAgent implements ConversationAgent {
     );
     if (!names.length) return undefined;
     return `Working on something else right now, and will reply when finished: ${names.join(", ")}. Do not do that work again.`;
+  }
+
+  /**
+   * Starts a new topic for every member that has a model: each answers the
+   * next message without the context so far, and is told nothing said
+   * before it. The transcript keeps every message. A circle's other context
+   * settings belong to each Wisp.
+   */
+  async manageContext(command: ContextCommand): Promise<ContextView> {
+    this.assertNotDisposed();
+    if (command.action !== "new_topic") {
+      throw new WispBackendError("invalid_request", "A circle's context settings belong to each of its Wisps.");
+    }
+    if (this.rounds.size || this.renewing) {
+      throw new WispBackendError("invalid_request", "Wait for the Wisps to finish before starting a new topic.");
+    }
+    const renewal = this.enqueue(() => this.startNewTopic());
+    this.renewing = renewal.then(
+      () => undefined,
+      () => undefined,
+    );
+    try {
+      return await renewal;
+    } finally {
+      this.renewing = null;
+      this.capacityListener();
+    }
+  }
+
+  private async startNewTopic(): Promise<ContextView> {
+    this.assertNotDisposed();
+    const members = this.present().flatMap(({ wispId }) => {
+      const member = this.members.get(wispId);
+      return member?.ready && member.agent.manageContext ? [member] : [];
+    });
+    if (!members.length) {
+      throw new WispBackendError("configuration_required", "None of this circle's Wisps has a model to answer with.");
+    }
+    let view: ContextView | undefined;
+    let failure: WispBackendError | undefined;
+    this.startingTopic = true;
+    try {
+      for (const member of members) {
+        try {
+          const renewed = await member.agent.manageContext!({ action: "new_topic" });
+          view ??= renewed;
+        } catch (error) {
+          const { code, message, retryable } = sanitizeBackendError(error);
+          failure ??= new WispBackendError(
+            code,
+            `${member.context.name} could not start a new topic: ${message}`,
+            retryable,
+          );
+        }
+      }
+    } finally {
+      this.startingTopic = false;
+    }
+    if (view) {
+      this.emit({
+        type: "conversation_context_renewed",
+        conversationId: this.context.conversationId,
+        kind: "new_topic",
+        createdAt: new Date().toISOString(),
+      });
+    }
+    if (failure) throw failure;
+    return view!;
   }
 
   /** Stops every message being answered. */
@@ -636,6 +710,7 @@ export class CircleConversationAgent implements ConversationAgent {
       return;
     }
     if (event.type === "conversation_model_changed" || event.type === "follow_up_taken") return;
+    if (event.type === "conversation_context_renewed" && this.startingTopic) return;
     if ("requestId" in event && event.requestId !== undefined) {
       const round = [...this.rounds.values()].find(
         ({ current, currentTurnId }) => current === wispId && currentTurnId === event.requestId,
@@ -666,6 +741,15 @@ export class CircleConversationAgent implements ConversationAgent {
   private emit(event: ConversationAgentEvent): void {
     for (const listener of this.listeners) listener(event);
   }
+}
+
+/** The messages since the circle last started a new topic, or all of them. */
+function sinceNewTopic(messages: ReadonlyArray<Message>): ReadonlyArray<Message> {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.type === "time" && message.circleTopic) return messages.slice(index + 1);
+  }
+  return messages;
 }
 
 /**

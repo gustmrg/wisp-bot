@@ -177,6 +177,27 @@ describe("ConversationService noting changes to a circle's members", () => {
     await service.dispose();
   });
 
+  it("notes a circle's new topic once, as where its members' context starts, unlike a member's own renewal", async () => {
+    const { service, registry } = await circleService();
+
+    await registry.manageContext({ conversationId: "crew", command: { action: "new_topic" } });
+    service.handleAgentEvent({
+      type: "conversation_context_renewed",
+      conversationId: "crew",
+      kind: "new_topic",
+      createdAt: "2026-12-03T12:00:00.000Z",
+      wispId: "atlas",
+      sequence: registry.getEventSequence() + 1,
+    });
+
+    const notices = (await transcript(service, "crew")).filter(({ type }) => type === "time");
+    expect(notices).toEqual([
+      expect.objectContaining({ text: "New topic · History preserved", circleTopic: true }),
+      expect.not.objectContaining({ circleTopic: true }),
+    ]);
+    await service.dispose();
+  });
+
   it("notes in each of its circles that a deleted Wisp left, and who deleted it", async () => {
     const { service, changes } = await circleService();
 

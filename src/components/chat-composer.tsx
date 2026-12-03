@@ -250,8 +250,8 @@ export function ChatComposer({
     textareaRef.current?.focus();
   }
 
-  // The Wisp must be idle: a new topic cannot interrupt a response, a queued message or an approval.
-  const canStartNewTopic = Boolean(onNewTopic) && chat.kind === "wisp" && status === "idle" && !acknowledging;
+  // The Wisp, or every Wisp in a circle, must be idle: a new topic cannot interrupt a response, a queued message or an approval.
+  const canStartNewTopic = Boolean(onNewTopic) && status === "idle" && !acknowledging && !emptyCircle;
 
   async function startNewTopic(): Promise<void> {
     if (!onNewTopic || !canStartNewTopic) return;
@@ -554,7 +554,9 @@ export function ChatComposer({
         </ComposerTooltip>
       );
     }
-    if (chat.kind !== "wisp") return null;
+    // A circle's menu only starts a new topic.
+    const circle = chat.kind === "circle";
+    if (circle && !onNewTopic) return null;
     if (!schedulable && !onNewTopic) {
       return (
         <ComposerTooltip message={attachStatus ?? "Attach files"}>
@@ -584,12 +586,18 @@ export function ChatComposer({
       >
         <ComposerTooltip
           message={
-            schedulable
-              ? `Attach files, schedule (${scheduleShortcutLabel}) or start a new topic`
-              : "Attach files or start a new topic"
+            circle
+              ? "Start a new topic"
+              : schedulable
+                ? `Attach files, schedule (${scheduleShortcutLabel}) or start a new topic`
+                : "Attach files or start a new topic"
           }
         >
-          <PopoverTrigger type="button" className={LEAD_BUTTON} aria-label="Attach, schedule or new topic">
+          <PopoverTrigger
+            type="button"
+            className={LEAD_BUTTON}
+            aria-label={circle ? "Start a new topic" : "Attach, schedule or new topic"}
+          >
             <PlusIcon aria-hidden="true" />
           </PopoverTrigger>
         </ComposerTooltip>
@@ -604,18 +612,20 @@ export function ChatComposer({
         >
           {menuView === "actions" ? (
             <div className="flex flex-col gap-0.5">
-              <button
-                type="button"
-                className={MENU_ROW}
-                disabled={attaching}
-                onClick={() => {
-                  setMenuOpen(false);
-                  void attachFiles();
-                }}
-              >
-                <PaperclipIcon aria-hidden="true" />
-                Attach files
-              </button>
+              {circle ? null : (
+                <button
+                  type="button"
+                  className={MENU_ROW}
+                  disabled={attaching}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void attachFiles();
+                  }}
+                >
+                  <PaperclipIcon aria-hidden="true" />
+                  Attach files
+                </button>
+              )}
               {schedulable ? (
                 <button
                   type="button"
@@ -643,8 +653,9 @@ export function ChatComposer({
             <div className="flex flex-col gap-2">
               <PopoverTitle>Start a new topic?</PopoverTitle>
               <p className="px-2 text-sm text-dim">
-                Your next message starts without the current conversation context. Chat history and saved memory remain
-                available.
+                {circle
+                  ? "Every Wisp here answers your next message without the current conversation context. Chat history and saved memory remain available."
+                  : "Your next message starts without the current conversation context. Chat history and saved memory remain available."}
               </p>
               {newTopicError ? (
                 <p role="alert" className="px-2 text-xs text-destructive">

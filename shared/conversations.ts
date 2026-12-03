@@ -176,6 +176,8 @@ export function isStepsMessage(message: Message): boolean {
 export interface TimeMessage extends MessageMetadata {
   type: "time";
   text: string;
+  /** Set on the line where a circle started a new topic for every member: no member is told what came before it. */
+  circleTopic?: true;
 }
 
 export interface CardMessage extends MessageMetadata {
