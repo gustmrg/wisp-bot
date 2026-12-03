@@ -13,6 +13,11 @@ export function normalizeUserName(value: string | undefined): string | undefined
 
 export interface ConversationAgent {
   manageContext?(command: ContextCommand): Promise<ContextView>;
+  /**
+   * Renews the context if its policy says so, before the next message joins
+   * the transcript, so a renewal notice comes before the message and not after it.
+   */
+  renewContextIfDue?(): Promise<void>;
   start(): Promise<void>;
   send(request: SendMessageRequest): Promise<void>;
   abort(): Promise<void>;

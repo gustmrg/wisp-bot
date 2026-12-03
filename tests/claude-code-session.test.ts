@@ -682,6 +682,24 @@ describe("ClaudeCodeSession context", () => {
     expect(renewed).toEqual(["compacted"]);
   });
 
+  it("renews the context ahead of a message, and the message's turn does not renew it again", async () => {
+    const { hooks, renewed } = contextHooks({ mode: "idle", idleHours: 24, minimumTokens: 12_000, renewal: "compact" });
+    const { session, processes } = createSession({
+      context: hooks,
+      now: () => NOW,
+      resume: true,
+      state: { lastActivityAt: "2026-10-18T12:00:00Z", lastRenewedAt: null, tokens: 40_000 },
+      answer: answerWithCompaction,
+    });
+
+    await session.renewContextIfDue();
+    expect(renewed).toEqual(["compacted"]);
+    await session.prompt("Good morning");
+
+    expect(processes[0]!.sent).toEqual(["/compact", "Good morning"]);
+    expect(renewed).toEqual(["compacted"]);
+  });
+
   it("refuses context changes while a turn runs", async () => {
     const { hooks } = contextHooks();
     const { session } = createSession({ context: hooks, answer: () => undefined });

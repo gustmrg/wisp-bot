@@ -191,6 +191,15 @@ export class WispConversationAgent implements ConversationAgent {
     });
   }
 
+  async renewContextIfDue(): Promise<void> {
+    this.assertNotDisposed();
+    if (!this.configured || this.sending) return;
+    await this.enqueueModelMutation(async () => {
+      const session = await this.openSession();
+      if (session.isIdle) await session.renewContextIfDue?.();
+    });
+  }
+
   async abort(): Promise<void> {
     this.assertNotDisposed();
     const session = this.session;

@@ -238,6 +238,17 @@ export class ClaudeCodeSession implements RuntimeSession {
     }
   }
 
+  async renewContextIfDue(): Promise<void> {
+    this.assertOpen();
+    if (this.turn) return;
+    const { turn, end } = this.beginTurn();
+    try {
+      await this.renewIfDue(turn);
+    } finally {
+      end();
+    }
+  }
+
   /**
    * The context view and commands Pi sessions offer. Claude Code
    * keeps its own summary, so none is shown; compacting asks Claude Code to

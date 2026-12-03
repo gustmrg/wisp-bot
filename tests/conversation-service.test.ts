@@ -7,7 +7,11 @@ import { describe, expect, it, vi } from "vitest";
 import { AgentRegistry } from "../backend/agent-registry.js";
 import { WispBackendError } from "../backend/backend-error.js";
 import { CircleAgentFactory } from "../backend/circle-conversation-agent.js";
-import type { ConversationAgentContext, ConversationAgentFactory } from "../backend/conversation-agent.js";
+import type {
+  ConversationAgentContext,
+  ConversationAgentFactory,
+  ConversationAgentListener,
+} from "../backend/conversation-agent.js";
 import { ConversationRepository } from "../backend/conversation-repository.js";
 import { ConversationService } from "../backend/conversation-service.js";
 import { seedConversations } from "./helpers/seed-conversations.js";
@@ -646,6 +650,71 @@ describe("ConversationService", () => {
     for (const [delta] of onConversationChanged.mock.calls) expect(delta.chat).not.toHaveProperty("messages");
     expect(service.getState().liveMessages).toEqual({});
     await service.dispose();
+  });
+
+  it.each([
+    { scenario: "the first message stays queued", cancel: false, replacement: false, expectedId: "request-1" },
+    { scenario: "the first message is canceled", cancel: true, replacement: true, expectedId: "request-2" },
+    { scenario: "the only message is canceled", cancel: true, replacement: false, expectedId: undefined },
+  ])("notes an automatic new topic before delivery when $scenario", async ({ cancel, replacement, expectedId }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-renewal-"));
+    const repository = new ConversationRepository({ dataDirectory: directory });
+    let service: ConversationService;
+    const factory: ConversationAgentFactory = {
+      create: (context) => {
+        const agent = new FakeConversationAgent(context.conversationId);
+        const listeners: ConversationAgentListener[] = [];
+        const subscribe = agent.subscribe.bind(agent);
+        agent.subscribe = (listener) => {
+          listeners.push(listener);
+          return subscribe(listener);
+        };
+        agent.renewContextIfDue = async () => {
+          if (cancel) await repository.changeQueuedMessage("request-1", () => null);
+          const event = { conversationId: context.conversationId, kind: "new_topic" as const };
+          for (const listener of listeners)
+            listener({ type: "conversation_context_renewed", ...event, createdAt: new Date().toISOString() });
+        };
+        return agent;
+      },
+    };
+    const registry = new AgentRegistry(factory, (event) => service.handleAgentEvent(event));
+    service = new ConversationService(repository, registry);
+    await service.start({ providerId: "test", modelId: "test" });
+    await seedConversations(repository, { one: chat("one") }).then(() => service.initialize());
+    await repository.addQueuedMessage({
+      id: "request-1",
+      conversationId: "one",
+      text: "Good morning",
+      createdAt: "2026-10-06T12:00:00.000Z",
+    });
+    if (replacement) {
+      await repository.addQueuedMessage({
+        id: "request-2",
+        conversationId: "one",
+        text: "Hello again",
+        createdAt: "2026-10-06T12:00:01.000Z",
+      });
+    }
+
+    const onTaken = vi.fn();
+    const delivered = await service.deliverNextQueued("one", onTaken);
+
+    expect(delivered?.id).toBe(expectedId);
+    expect(onTaken).toHaveBeenCalledTimes(expectedId ? 1 : 0);
+    expect(await repository.listQueuedMessages()).toEqual([]);
+    const text = replacement ? "Hello again" : "Good morning";
+    expect((await transcript(service, "one")).map(({ type, text }) => [type, text])).toEqual([
+      ["time", "New topic · History preserved"],
+      ...(expectedId
+        ? [
+            ["outgoing", text],
+            ["incoming", `Fake response to: ${text}`],
+          ]
+        : []),
+    ]);
+    await service.dispose();
+    await repository.close();
   });
 
   it("shows a reply that is still streaming on the newest page only", async () => {
