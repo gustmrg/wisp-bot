@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { PLAYWRIGHT_VERSION } from "../backend/browser-driver.js";
 import {
   BROWSER_DOWNLOADS_DIRECTORY,
   BROWSER_RUNTIME_DIRECTORY,
@@ -49,6 +50,7 @@ function record(event) {
 function makePage(context) {
   let currentUrl = "about:blank";
   let closed = false;
+  let viewport = { width: 1280, height: 800 };
   const listeners = new Map();
   const page = {
     on(event, fn) {
@@ -64,10 +66,49 @@ function makePage(context) {
     title: async () => "Fake Page",
     goto: async (url) => {
       currentUrl = url;
+      // A broken page reports what a staging site might: errors, and requests that fail.
+      if (url.includes("broken")) {
+        page.emit("console", { type: () => "warning", text: () => "Deprecated API", location: () => ({}) });
+        page.emit("console", {
+          type: () => "error",
+          text: () => "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          location: () => ({ url: "https://example.com/logo.png" }),
+        });
+        page.emit("console", {
+          type: () => "error",
+          text: () => "Failed to load chunk",
+          location: () => ({ url: "https://example.com/app.js", lineNumber: 12 }),
+        });
+        page.emit("pageerror", new Error("x is not defined"));
+        page.emit("requestfailed", {
+          method: () => "GET",
+          url: () => "https://api.example.com/items",
+          failure: () => ({ errorText: "net::ERR_CONNECTION_REFUSED" }),
+        });
+        page.emit("response", { status: () => 200, url: () => url, request: () => ({ method: () => "GET" }) });
+        page.emit("response", {
+          status: () => 404,
+          url: () => "https://example.com/logo.png",
+          request: () => ({ method: () => "GET" }),
+        });
+      }
     },
     waitForLoadState: async () => undefined,
+    evaluate: async () => (currentUrl.includes("tall") ? 9000 : 1200),
+    viewportSize: () => viewport,
+    setViewportSize: async (size) => {
+      viewport = size;
+      record({ event: "viewport", size });
+    },
+    screenshot: async (options) => {
+      record({ event: "screenshot", options });
+      return Buffer.from("JPEG");
+    },
     ariaSnapshot: async () => '- button "Download report" [ref=e1]',
     locator: (selector) => ({
+      first: () => ({
+        waitFor: async (options) => record({ event: "waitFor", selector, options }),
+      }),
       count: async () => (selector === "aria-ref=e1" ? 1 : 0),
       click: async () => {
         page.emit("download", {
@@ -162,6 +203,11 @@ function createRpc(proc: BrowserProcess, onLine: (handler: (line: string) => voi
 }
 
 describe("detectHostBrowser", () => {
+  it("builds the Docker image with the Playwright version the driver expects", async () => {
+    const dockerfile = await readFile(path.join(process.cwd(), "deploy/docker/Dockerfile"), "utf8");
+    expect(dockerfile).toContain(`ARG PLAYWRIGHT_VERSION=${PLAYWRIGHT_VERSION}\n`);
+  });
+
   it("detects Playwright in <dataDir>/browser/node_modules with an explicit Chromium binary", async () => {
     const dataDir = await makeTempDir("wisp-browser-detect-");
     const moduleDir = path.join(dataDir, BROWSER_RUNTIME_DIRECTORY, "node_modules", "playwright-core");
@@ -341,5 +387,76 @@ describe("HostBrowserManager", () => {
       profileDir,
     });
     expect(events.at(-1)).toEqual({ event: "context.close", mode: "persistent" });
+  });
+
+  it("reports console errors and failed requests since the last open, and settles and sizes the page for screenshots", async () => {
+    const root = await makeTempDir("wisp-host-browser-check-");
+    const workspace = path.join(root, "workspace");
+    await mkdir(workspace, { recursive: true });
+    const recordFile = path.join(root, "events.jsonl");
+    const moduleDir = await createFakePlaywright(path.join(root, "pw"), { recordFile });
+    const manager = new HostBrowserManager({
+      dataDirectory: path.join(root, "data"),
+      detect: async () => ({ available: true, runtime: { playwrightModule: moduleDir, version: "1.65.1" } }),
+    });
+    let lineHandler: (line: string) => void = () => undefined;
+    let buffer = "";
+    const proc = await manager.startBrowser(
+      { storageId: "s3", workspaceDirectory: workspace },
+      {
+        onStdout: (chunk) => {
+          buffer += chunk.toString("utf8");
+          for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
+            const line = buffer.slice(0, nl).trim();
+            buffer = buffer.slice(nl + 1);
+            if (line) lineHandler(line);
+          }
+        },
+      },
+    );
+    const call = createRpc(proc, (fn) => {
+      lineHandler = fn;
+    });
+
+    const opened = await call({ action: "open", url: "https://example.com/broken-tall" });
+    expect(opened.result).toMatchObject({ consoleErrors: 2, failedRequests: 2 });
+    const problems = await call({ action: "errors" });
+    expect(problems.result).toMatchObject({
+      console: ["Failed to load chunk (https://example.com/app.js:12)", "Uncaught x is not defined"],
+      requests: [
+        "GET https://api.example.com/items: net::ERR_CONNECTION_REFUSED",
+        "GET https://example.com/logo.png: HTTP 404",
+      ],
+      dropped: 0,
+    });
+
+    const waited = await call({ action: "wait", selector: "#app main", seconds: 15 });
+    expect(waited.ok).toBe(true);
+
+    const shot = await call({ action: "screenshot", fullPage: true, width: 390 });
+    expect(shot.result).toMatchObject({
+      image: Buffer.from("JPEG").toString("base64"),
+      notes: ["The page is 9000 pixels tall; the screenshot shows its top 8000."],
+    });
+
+    // Opening another page starts the count again.
+    const clean = await call({ action: "open", url: "https://example.com/fine" });
+    expect(clean.result).toMatchObject({ consoleErrors: 0, failedRequests: 0 });
+
+    await manager.closeBrowser("s3", proc);
+    const events = (await readFile(recordFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(events).toContainEqual({
+      event: "waitFor",
+      selector: "#app main",
+      options: { state: "visible", timeout: 15_000 },
+    });
+    expect(events).toContainEqual({ event: "viewport", size: { width: 390, height: 800 } });
+    expect(events).toContainEqual({
+      event: "screenshot",
+      options: { type: "jpeg", quality: 80, fullPage: true, clip: { x: 0, y: 0, width: 390, height: 8000 } },
+    });
   });
 });

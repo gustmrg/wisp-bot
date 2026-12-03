@@ -23,6 +23,9 @@ const { chromium } = require(process.env.WISP_BROWSER_PLAYWRIGHT_MODULE || "play
 const NAVIGATION_TIMEOUT = 30000;
 const ACTION_TIMEOUT = 10000;
 const DOWNLOAD_SETTLE_TIMEOUT = 15000;
+const SCREENSHOT_SETTLE_TIMEOUT = 5000;
+const MAX_SCREENSHOT_HEIGHT = 8000;
+const MAX_PROBLEMS = 50;
 const EXECUTABLE_PATH = process.env.WISP_BROWSER_EXECUTABLE || "";
 const DOWNLOAD_DIR = process.env.WISP_BROWSER_DOWNLOAD_DIR || "";
 const PROFILE_DIR = process.env.WISP_BROWSER_PROFILE_DIR || "";
@@ -32,6 +35,18 @@ let context = null;
 let page = null;
 const notes = [];
 const pendingDownloads = new Set();
+/** Console errors and failed requests since the last open, for checking a page. */
+const problems = { console: [], requests: [], dropped: 0 };
+
+function clip(text, length) {
+  const value = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  return value.length > length ? value.slice(0, length) + "…" : value;
+}
+
+function report(list, entry) {
+  if (list.length >= MAX_PROBLEMS) problems.dropped += 1;
+  else list.push(entry);
+}
 
 function send(message) {
   process.stdout.write(JSON.stringify(message) + "\n");
@@ -91,6 +106,30 @@ async function current() {
 }
 
 function watch(target) {
+  target.on("console", (message) => {
+    // Chromium logs each failed request again as a console error; the requests list already has it.
+    if (message.type() !== "error" || /^Failed to load resource:/.test(message.text())) return;
+    const location = message.location ? message.location() : null;
+    const where = location && location.url ? " (" + clip(location.url, 300) + ":" + (location.lineNumber || 0) + ")" : "";
+    report(problems.console, clip(message.text(), 500) + where);
+  });
+  target.on("pageerror", (error) => {
+    report(problems.console, "Uncaught " + clip((error && error.message) || error, 500));
+  });
+  target.on("requestfailed", (request) => {
+    const failure = request.failure();
+    report(
+      problems.requests,
+      request.method() + " " + clip(request.url(), 300) + ": " + clip((failure && failure.errorText) || "failed", 200),
+    );
+  });
+  target.on("response", (response) => {
+    if (response.status() < 400) return;
+    report(
+      problems.requests,
+      response.request().method() + " " + clip(response.url(), 300) + ": HTTP " + response.status(),
+    );
+  });
   target.on("dialog", (dialog) => {
     notes.push("The page showed a " + dialog.type() + " dialog, which was dismissed: " + dialog.message().slice(0, 300));
     dialog.dismiss().catch(() => undefined);
@@ -128,8 +167,54 @@ async function settle(target) {
   }
 }
 
+/**
+ * Before a screenshot: web fonts loaded and the network quiet, so a page that
+ * renders after it loads (a single-page app) is captured drawn, not blank.
+ */
+async function ready(target) {
+  await settle(target);
+  await target
+    .evaluate(
+      (timeout) =>
+        Promise.race([
+          document.fonts ? document.fonts.ready.then(() => undefined) : undefined,
+          new Promise((resolve) => setTimeout(resolve, timeout)),
+        ]),
+      SCREENSHOT_SETTLE_TIMEOUT,
+    )
+    .catch(() => undefined);
+  await target.waitForLoadState("networkidle", { timeout: SCREENSHOT_SETTLE_TIMEOUT }).catch(() => undefined);
+}
+
+async function screenshot(target, request) {
+  if (request.width || request.height) {
+    const size = target.viewportSize() || { width: 1280, height: 800 };
+    await target.setViewportSize({ width: request.width || size.width, height: request.height || size.height });
+  }
+  await ready(target);
+  const options = { type: "jpeg", quality: 80, fullPage: Boolean(request.fullPage) };
+  if (request.fullPage) {
+    const height = await target
+      .evaluate(() => Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0))
+      .catch(() => 0);
+    if (height > MAX_SCREENSHOT_HEIGHT) {
+      const width = (target.viewportSize() || { width: 1280 }).width;
+      options.clip = { x: 0, y: 0, width, height: MAX_SCREENSHOT_HEIGHT };
+      notes.push("The page is " + height + " pixels tall; the screenshot shows its top " + MAX_SCREENSHOT_HEIGHT + ".");
+    }
+  }
+  const image = await target.screenshot(options);
+  return { ...(await state(target, false)), image: image.toString("base64") };
+}
+
 async function state(target, withSnapshot) {
-  const result = { url: target.url(), title: await target.title().catch(() => ""), notes: notes.splice(0) };
+  const result = {
+    url: target.url(),
+    title: await target.title().catch(() => ""),
+    notes: notes.splice(0),
+    consoleErrors: problems.console.length,
+    failedRequests: problems.requests.length,
+  };
   if (withSnapshot) result.snapshot = await target.ariaSnapshot({ mode: "ai", timeout: ACTION_TIMEOUT });
   return result;
 }
@@ -193,6 +278,9 @@ async function handle(request) {
   switch (request.action) {
     case "open":
       if (!/^https?:\/\//i.test(request.url || "")) throw new Error("Only http and https addresses can be opened.");
+      problems.console = [];
+      problems.requests = [];
+      problems.dropped = 0;
       await target.goto(request.url, { waitUntil: "domcontentloaded" });
       await settle(target);
       return state(await current(), true);
@@ -221,13 +309,25 @@ async function handle(request) {
       await target.goBack({ waitUntil: "domcontentloaded" });
       await settle(target);
       return state(await current(), true);
-    case "wait":
-      await target.waitForTimeout(Math.min(Math.max(Number(request.seconds) || 1, 1), 30) * 1000);
+    case "wait": {
+      const timeout = Math.min(Math.max(Number(request.seconds) || 1, 1), 30) * 1000;
+      if (request.selector) {
+        await target.locator(request.selector).first().waitFor({ state: "visible", timeout });
+        await settle(target);
+      } else {
+        await target.waitForTimeout(timeout);
+      }
       return state(target, true);
-    case "screenshot": {
-      const image = await target.screenshot({ type: "jpeg", quality: 70, fullPage: Boolean(request.fullPage) });
-      return { ...(await state(target, false)), image: image.toString("base64") };
     }
+    case "screenshot":
+      return screenshot(target, request);
+    case "errors":
+      return {
+        ...(await state(target, false)),
+        console: problems.console.slice(),
+        requests: problems.requests.slice(),
+        dropped: problems.dropped,
+      };
     default:
       throw new Error("Unknown browser action.");
   }

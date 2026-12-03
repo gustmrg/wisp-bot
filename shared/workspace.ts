@@ -131,6 +131,21 @@ export interface SearchWorkspaceFilesRequest {
   query: string;
 }
 
+/** A screenshot shown with a browser step, named by the step rather than by its path. */
+export interface BrowserScreenshotRequest {
+  conversationId: string;
+  /** The message holding the step. */
+  messageId: string;
+  /** The browser step's ID. */
+  stepId: string;
+}
+
+export interface BrowserScreenshot {
+  mimeType: "image/jpeg";
+  /** The image, base64-encoded. */
+  data: string;
+}
+
 export interface WorkspaceFileSearch {
   /** The best matching paths, relative to the workspace root with forward slashes. */
   paths: ReadonlyArray<string>;

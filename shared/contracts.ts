@@ -76,6 +76,8 @@ import type {
 import type {
   AttachWorkspaceFilesOptions,
   AttachWorkspaceFilesResult,
+  BrowserScreenshot,
+  BrowserScreenshotRequest,
   SearchWorkspaceFilesRequest,
   SetWorkspaceProjectDirectoryRequest,
   SetWorkspaceQuotaRequest,
@@ -234,6 +236,7 @@ export const WISP_IPC_CHANNELS = {
   openSkillsFolder: "wisp:workspace:open-skills",
   attachWorkspaceFiles: "wisp:workspace:attach",
   searchWorkspaceFiles: "wisp:workspace:search-files",
+  getBrowserScreenshot: "wisp:workspace:browser-screenshot",
   getStorageSummary: "wisp:storage:summary",
   listStorageDirectory: "wisp:storage:list",
   prepareStorageCleanup: "wisp:storage:prepare-cleanup",
@@ -595,6 +598,8 @@ export type TurnItem = {
       /** The page the browser was on after the call. */
       url?: string;
       pageTitle?: string;
+      /** A screenshot the call saved, relative to the workspace (`screenshots/….jpg`). */
+      screenshot?: string;
     }
   | { type: "tool" }
 );
@@ -1092,6 +1097,8 @@ export interface WispApi {
   ): Promise<BackendResult<AttachWorkspaceFilesResult>>;
   /** The files in a Wisp's workspace best matching what follows an `@`, for mentioning them in a message. */
   searchWorkspaceFiles(request: SearchWorkspaceFilesRequest): Promise<BackendResult<WorkspaceFileSearch>>;
+  /** The screenshot a browser step in the conversation saved in the Wisp's workspace. */
+  getBrowserScreenshot(request: BrowserScreenshotRequest): Promise<BackendResult<BrowserScreenshot>>;
   /** Space used by every workspace and archived conversation on the active connection. */
   getStorageSummary(request: StorageSummaryRequest): Promise<BackendResult<StorageSummary>>;
   /** One page of a workspace folder's entries, largest first. */

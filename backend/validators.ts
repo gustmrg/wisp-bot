@@ -87,6 +87,7 @@ import { MAX_FILE_MENTION_QUERY_LENGTH } from "../shared/file-mentions.js";
 import {
   MAX_PROJECT_DIRECTORY_LENGTH,
   WORKSPACE_QUOTA_PRESETS,
+  type BrowserScreenshotRequest,
   type SearchWorkspaceFilesRequest,
   type SetWorkspaceProjectDirectoryRequest,
   type SetWorkspaceQuotaRequest,
@@ -203,6 +204,15 @@ export function parseSearchWorkspaceFilesRequest(value: unknown): SearchWorkspac
   const query = request.query;
   if (typeof query !== "string" || query.length > MAX_FILE_MENTION_QUERY_LENGTH) throw invalidRequest();
   return { conversationId: parseId(request.conversationId), query };
+}
+
+export function parseBrowserScreenshotRequest(value: unknown): BrowserScreenshotRequest {
+  const request = asRecord(value);
+  return {
+    conversationId: parseId(request.conversationId),
+    messageId: parseId(request.messageId),
+    stepId: parseId(request.stepId),
+  };
 }
 
 export function parseSetWorkspaceQuotaRequest(value: unknown): SetWorkspaceQuotaRequest {

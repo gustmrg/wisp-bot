@@ -34,6 +34,8 @@ interface MessageViewProps {
   onRetry?: (messageId: string | undefined) => void;
   /** What is known of each background process the conversation's steps started. */
   processStates?: ProcessStates;
+  /** The conversation the message is in, so its steps can show the screenshots they saved. */
+  conversationId?: string;
 }
 
 function MessageTools({
@@ -102,6 +104,7 @@ const MessageView = memo(function MessageView({
   onAnswer,
   onRetry,
   processStates,
+  conversationId,
 }: MessageViewProps) {
   // Called before anything can return, so a reply is seen while it is still empty and streaming.
   const reveal = useRevealedText(
@@ -119,7 +122,12 @@ const MessageView = memo(function MessageView({
             {author.name}
           </span>
         ) : null}
-        <MessageSteps steps={message.steps} processStates={processStates} />
+        <MessageSteps
+          steps={message.steps}
+          processStates={processStates}
+          conversationId={conversationId}
+          messageId={message.id}
+        />
       </div>
     );
   }

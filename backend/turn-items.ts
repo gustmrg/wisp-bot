@@ -1,4 +1,5 @@
 import type { BackgroundProcessAction, TurnItem, TurnItemStatus } from "../shared/contracts.js";
+import { isBrowserScreenshotPath } from "../shared/execution.js";
 import { getToolMetadata } from "../shared/tool-catalog.js";
 
 /**
@@ -210,12 +211,17 @@ function fileChangeItem(args: Record<string, unknown>, call: ToolCall, workspace
   return { type: "file_change", path };
 }
 
-/** The URL and title the browser tool reports at the top of its result. */
-function browserPage(text: string): { url?: string; pageTitle?: string } {
+/** The URL and title the browser tool reports at the top of its result, and the screenshot it saved. */
+function browserPage(text: string, action: string): { url?: string; pageTitle?: string; screenshot?: string } {
   const url = line(/^URL: (.+)$/m.exec(text)?.[1], MAX_URL_CHARACTERS);
   const title = /^Title: (.+)$/m.exec(text)?.[1];
   const pageTitle = title === "(none)" ? undefined : line(title, MAX_TITLE_CHARACTERS);
-  return { ...(url ? { url } : {}), ...(pageTitle ? { pageTitle } : {}) };
+  const screenshot = action === "screenshot" ? /^Screenshot: (.+)$/m.exec(text)?.[1] : undefined;
+  return {
+    ...(url ? { url } : {}),
+    ...(pageTitle ? { pageTitle } : {}),
+    ...(screenshot && isBrowserScreenshotPath(screenshot) ? { screenshot } : {}),
+  };
 }
 
 function itemBody(call: ToolCall, workspaceDirectory: string): ItemBody {
@@ -244,7 +250,7 @@ function itemBody(call: ToolCall, workspaceDirectory: string): ItemBody {
     case "browser": {
       const action = line(args.action, 40) ?? "";
       // Never what was typed: it may be a password.
-      const page = call.status === "completed" ? browserPage(resultText(call.result)) : {};
+      const page = call.status === "completed" ? browserPage(resultText(call.result), action) : {};
       const opening = action === "open" ? line(args.url, MAX_URL_CHARACTERS) : undefined;
       return { type: "browser", action, ...(opening ? { url: opening } : {}), ...page };
     }

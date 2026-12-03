@@ -865,6 +865,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     selectFiles: options.selectFiles,
     ...(options.selectDirectory ? { selectDirectory: options.selectDirectory } : {}),
     workspaceRoot: path.join(dataDirectory, "workspaces"),
+    findStep: (conversationId, messageId, stepId) => service.findStep(conversationId, messageId, stepId),
   });
   workspaceServiceRef = workspaceService;
   const transcriptionService = new TranscriptionService({

@@ -227,6 +227,7 @@ function normalizeTurnItem(value: unknown): TurnItem {
         action: string(raw.action, 40),
         ...optional("url"),
         ...optional("pageTitle", 400),
+        ...optional("screenshot", 300),
       };
     default:
       return { ...base, type: "tool" };
