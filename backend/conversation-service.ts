@@ -670,42 +670,48 @@ export class ConversationService {
    */
   async deliverNextQueued(conversationId: string, onTaken: () => void): Promise<QueuedMessage | undefined> {
     // In a circle, a message can pass one that waits for a member who is busy.
-    const next = (await this.repository.listQueuedMessages()).find(
-      (queued) => queued.conversationId === conversationId && this.registry.canTake(conversationId, queued.text),
-    );
+    const findNext = async () =>
+      (await this.repository.listQueuedMessages()).find(
+        (queued) => queued.conversationId === conversationId && this.registry.canTake(conversationId, queued.text),
+      );
+    let next = await findNext();
     if (!next) return undefined;
     // The turn renews the context too, so a renewal that fails here is retried there and fails the request.
     await this.registry.renewContextIfDue(conversationId).catch((error) => {
       this.logger?.warn("context_renewal_failed", { conversationId, code: sanitizeBackendError(error).code });
     });
-    const taken = await this.repository.takeQueuedMessage(
-      conversationId,
-      (queued) => ({
-        id: queued.id,
-        type: "outgoing",
+    for (; next; next = await findNext()) {
+      const taken = await this.repository.takeQueuedMessage(
+        conversationId,
+        (queued) => ({
+          id: queued.id,
+          type: "outgoing",
+          text: queued.text,
+          createdAt: new Date().toISOString(),
+          status: "queued",
+          ...(queued.scheduled ? { scheduled: queued.scheduled } : {}),
+        }),
+        next.id,
+      );
+      // The selected message can be canceled during renewal or before the take.
+      if (!taken) continue;
+      const { queued } = taken;
+      this.publish(conversationId, changesOf(taken.change));
+      onTaken();
+      const request = {
+        conversationId,
+        requestId: queued.id,
         text: queued.text,
-        createdAt: new Date().toISOString(),
-        status: "queued",
         ...(queued.scheduled ? { scheduled: queued.scheduled } : {}),
-      }),
-      next.id,
-    );
-    if (!taken) return undefined;
-    const { queued } = taken;
-    this.publish(conversationId, changesOf(taken.change));
-    onTaken();
-    const request = {
-      conversationId,
-      requestId: queued.id,
-      text: queued.text,
-      ...(queued.scheduled ? { scheduled: queued.scheduled } : {}),
-    };
-    try {
-      await this.registry.dispatch(request);
-    } catch (error) {
-      this.persistRequestFailure(conversationId, queued.id, sanitizeBackendError(error));
+      };
+      try {
+        await this.registry.dispatch(request);
+      } catch (error) {
+        this.persistRequestFailure(conversationId, queued.id, sanitizeBackendError(error));
+      }
+      return queued;
     }
-    return queued;
+    return undefined;
   }
 
   /**

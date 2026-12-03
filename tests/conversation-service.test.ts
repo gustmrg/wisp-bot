@@ -652,7 +652,11 @@ describe("ConversationService", () => {
     await service.dispose();
   });
 
-  it("notes an automatic new topic before the message that started it, not after it", async () => {
+  it.each([
+    { scenario: "the first message stays queued", cancel: false, replacement: false, expectedId: "request-1" },
+    { scenario: "the first message is canceled", cancel: true, replacement: true, expectedId: "request-2" },
+    { scenario: "the only message is canceled", cancel: true, replacement: false, expectedId: undefined },
+  ])("notes an automatic new topic before delivery when $scenario", async ({ cancel, replacement, expectedId }) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-renewal-"));
     const repository = new ConversationRepository({ dataDirectory: directory });
     let service: ConversationService;
@@ -666,6 +670,7 @@ describe("ConversationService", () => {
           return subscribe(listener);
         };
         agent.renewContextIfDue = async () => {
+          if (cancel) await repository.changeQueuedMessage("request-1", () => null);
           const event = { conversationId: context.conversationId, kind: "new_topic" as const };
           for (const listener of listeners)
             listener({ type: "conversation_context_renewed", ...event, createdAt: new Date().toISOString() });
@@ -681,19 +686,35 @@ describe("ConversationService", () => {
       id: "request-1",
       conversationId: "one",
       text: "Good morning",
-      createdAt: new Date().toISOString(),
+      createdAt: "2026-10-06T12:00:00.000Z",
     });
+    if (replacement) {
+      await repository.addQueuedMessage({
+        id: "request-2",
+        conversationId: "one",
+        text: "Hello again",
+        createdAt: "2026-10-06T12:00:01.000Z",
+      });
+    }
 
-    await service.deliverNextQueued("one", () => undefined);
+    const onTaken = vi.fn();
+    const delivered = await service.deliverNextQueued("one", onTaken);
 
-    await vi.waitFor(async () =>
-      expect((await transcript(service, "one")).map(({ type, text }) => [type, text])).toEqual([
-        ["time", "New topic · History preserved"],
-        ["outgoing", "Good morning"],
-        ["incoming", "Fake response to: Good morning"],
-      ]),
-    );
+    expect(delivered?.id).toBe(expectedId);
+    expect(onTaken).toHaveBeenCalledTimes(expectedId ? 1 : 0);
+    expect(await repository.listQueuedMessages()).toEqual([]);
+    const text = replacement ? "Hello again" : "Good morning";
+    expect((await transcript(service, "one")).map(({ type, text }) => [type, text])).toEqual([
+      ["time", "New topic · History preserved"],
+      ...(expectedId
+        ? [
+            ["outgoing", text],
+            ["incoming", `Fake response to: ${text}`],
+          ]
+        : []),
+    ]);
     await service.dispose();
+    await repository.close();
   });
 
   it("shows a reply that is still streaming on the newest page only", async () => {
