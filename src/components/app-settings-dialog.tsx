@@ -822,6 +822,24 @@ function AppSettingsDialog({
                     onChange={(chatListOrder) => onPreferencesChange({ ...preferences, chatListOrder })}
                   />
                 </SettingsRow>
+                {browserApp ? null : (
+                  <SettingsRow>
+                    <SettingsRowCopy>
+                      <SettingsRowTitle>Environment names</SettingsRowTitle>
+                      <SettingsRowDescription>
+                        Name the environment beside its icon on conversations from other environments. Otherwise the
+                        name shows on hover.
+                      </SettingsRowDescription>
+                    </SettingsRowCopy>
+                    <PreferenceSwitch
+                      label="Environment names"
+                      checked={preferences.environmentNames}
+                      onChange={() =>
+                        onPreferencesChange({ ...preferences, environmentNames: !preferences.environmentNames })
+                      }
+                    />
+                  </SettingsRow>
+                )}
                 <SettingsRow>
                   <SettingsRowCopy>
                     <SettingsRowTitle>Reply speed</SettingsRowTitle>

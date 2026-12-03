@@ -1,5 +1,7 @@
 import { createContext, useContext, useState } from "react";
-import { LaptopIcon, LoaderCircleIcon, ServerIcon, WifiOffIcon } from "lucide-react";
+import { LoaderCircleIcon, WifiOffIcon } from "lucide-react";
+
+import { EnvironmentIcon } from "@/components/environment-icon";
 
 import { SettingsCard, StatusDot } from "@/components/settings/settings-primitives";
 import { Button } from "@/components/ui/button";
@@ -51,8 +53,7 @@ function offlinePhaseLabel(phase: ConnectionPhase, profile: ConnectionProfileVie
 }
 
 function ProfileIcon({ profile, className }: { profile: ConnectionProfileView | undefined; className?: string }) {
-  const Icon = profile?.kind === "local" ? LaptopIcon : ServerIcon;
-  return <Icon aria-hidden="true" className={className} />;
+  return <EnvironmentIcon profile={profile ?? { kind: "ssh" }} className={className} />;
 }
 
 /**

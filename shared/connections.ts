@@ -9,16 +9,44 @@ import type { RuntimeOperation } from "./runtime-operations.js";
  */
 export const LOCAL_CONNECTION_ID = "local";
 
+/** The icons a person can give an environment, so its conversations are told apart at a glance. */
+export const ENVIRONMENT_ICONS = [
+  "laptop",
+  "server",
+  "cloud",
+  "house",
+  "building",
+  "briefcase",
+  "cpu",
+  "database",
+  "globe",
+  "flask",
+  "rocket",
+  "terminal",
+] as const;
+export type EnvironmentIconName = (typeof ENVIRONMENT_ICONS)[number];
+
+export function isEnvironmentIcon(value: unknown): value is EnvironmentIconName {
+  return typeof value === "string" && (ENVIRONMENT_ICONS as ReadonlyArray<string>).includes(value);
+}
+
+/** An environment's chosen icon, or a laptop for this computer and a server for the others. */
+export function environmentIconOf(profile: Pick<ConnectionProfile, "kind" | "icon">): EnvironmentIconName {
+  return profile.icon ?? (profile.kind === "local" ? "laptop" : "server");
+}
+
 export interface LocalConnectionProfile {
   id: typeof LOCAL_CONNECTION_ID;
   kind: "local";
   name: string;
+  icon?: EnvironmentIconName;
 }
 
 export interface SshConnectionProfile {
   id: string;
   kind: "ssh";
   name: string;
+  icon?: EnvironmentIconName;
   /** A host name, IP address, or alias from ~/.ssh/config. */
   host: string;
   user?: string;
@@ -38,6 +66,7 @@ export interface UrlConnectionProfile {
   id: string;
   kind: "url";
   name: string;
+  icon?: EnvironmentIconName;
   /** An HTTPS origin, such as a Tailscale Serve address, or a loopback HTTP origin. */
   url: string;
 }
@@ -231,7 +260,9 @@ export interface AnswerSshPromptRequest {
 
 export type SaveConnectionRequest =
   | (Omit<SshConnectionProfile, "id" | "serverPort"> & { id?: string; serverPort?: number })
-  | (Omit<UrlConnectionProfile, "id"> & { id?: string });
+  | (Omit<UrlConnectionProfile, "id"> & { id?: string })
+  /** This computer has no settings to save but its icon. */
+  | Pick<LocalConnectionProfile, "id" | "kind" | "icon">;
 
 export interface ConnectionRequest {
   id: string;

@@ -459,13 +459,21 @@ export class ConnectionManager {
       const requestedId = (request as { id?: unknown } | null)?.id;
       const before = typeof requestedId === "string" ? this.options.store.get(requestedId) : undefined;
       const profile = await this.options.store.save(request);
-      if (profile.id === this.activeId) {
+      if (profile.kind === "local") {
+        // Only its icon changes: nothing to reconnect.
+        const existing = this.sessions.get(profile.id);
+        if (existing) existing.profile = profile;
+        this.publish();
+        return this.view();
+      }
+      // A name or an icon is how the server looks here; only a new address is a different connection.
+      const addressChanged =
+        before === undefined || before.kind === "local" || addressOf(before) !== addressOf(profile);
+      if (profile.id === this.activeId && addressChanged) {
         // New settings for the active server take effect right away.
         await this.closeSession(profile.id, true);
         await this.open(profile.id, undefined, true);
       } else {
-        const addressChanged =
-          before !== undefined && before.kind !== "local" && addressOf(before) !== addressOf(profile);
         if (addressChanged) {
           await this.closeSession(profile.id);
         } else {

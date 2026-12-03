@@ -3,7 +3,6 @@ import {
   BellIcon,
   BellOffIcon,
   ChevronRightIcon,
-  LaptopIcon,
   LayoutGridIcon,
   MailCheckIcon,
   MailIcon,
@@ -13,13 +12,13 @@ import {
   PinOffIcon,
   PlusIcon,
   SearchIcon,
-  ServerIcon,
   UserIcon,
 } from "lucide-react";
 
 import type { ChatId, ChatListAction, ChatView, ChatViewCollection, NewCircle, NewWisp } from "@/chat-data";
 import { ChatAvatar } from "@/components/chat-avatar";
 import { CreateChatDialog } from "@/components/create-chat-dialog";
+import { EnvironmentIcon } from "@/components/environment-icon";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { NeedsYou } from "@/components/needs-you";
 import { Button } from "@/components/ui/button";
@@ -50,6 +49,7 @@ interface SidebarEnvironment {
   id: string;
   name: string;
   kind: ConnectionProfileView["kind"];
+  icon?: ConnectionProfileView["icon"];
   /** Reconnecting: its conversations stay listed as last seen, dimmed. */
   stale?: boolean;
   chats: ChatViewCollection;
@@ -118,7 +118,9 @@ interface SidebarProps {
   /** Conversations of other connected environments, listed with these. */
   otherEnvironments?: ReadonlyArray<SidebarEnvironment>;
   /** Names the environment in use on its rows when it is a server and others are listed. */
-  activeEnvironment?: Pick<SidebarEnvironment, "name" | "kind">;
+  activeEnvironment?: Pick<SidebarEnvironment, "name" | "kind" | "icon">;
+  /** Writes the environment's name beside its icon on each row; otherwise the name shows on hover. */
+  environmentNames?: boolean;
   /** Opens a conversation of another environment, which switches to it. */
   onSelectEnvironmentChat?: (environmentId: string, chatId: ChatId) => void;
   onEnvironmentChatAction?: (environmentId: string, chatId: ChatId, action: ChatListAction) => void;
@@ -165,6 +167,7 @@ function Sidebar({
   onChatAction,
   otherEnvironments = [],
   activeEnvironment,
+  environmentNames = false,
   onSelectEnvironmentChat,
   onEnvironmentChatAction,
 }: SidebarProps) {
@@ -517,8 +520,8 @@ function Sidebar({
                           className="conversation-environment inline-flex max-w-[96px] flex-none items-center gap-1 text-faint text-2xs [&_svg]:size-3 [&_svg]:flex-none"
                           title={label.name}
                         >
-                          <EnvironmentIcon kind={label.kind} />
-                          <span className="truncate">{label.name}</span>
+                          <EnvironmentIcon profile={label} />
+                          <span className={environmentNames ? "truncate" : "sr-only"}>{label.name}</span>
                         </span>
                       ) : null}
                       {chat.unread && mobile ? (
@@ -668,10 +671,6 @@ function sidebarRow(environment: SidebarEnvironment | null, chat: ChatView): Sid
     ...(chat.lastActivityAt ? { lastActivityAt: chat.lastActivityAt } : {}),
     ...(chat.createdAt ? { createdAt: chat.createdAt } : {}),
   };
-}
-
-function EnvironmentIcon({ kind }: { kind: ConnectionProfileView["kind"] }) {
-  return kind === "local" ? <LaptopIcon aria-hidden="true" /> : <ServerIcon aria-hidden="true" />;
 }
 
 function createButton(mobile: boolean, label: string) {

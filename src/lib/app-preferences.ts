@@ -83,6 +83,8 @@ export interface AppPreferences {
   sidebarCollapsed: boolean;
   /** How this device orders the conversation list. */
   chatListOrder: ChatListOrder;
+  /** The list names each conversation's environment beside its icon, not only on hover. */
+  environmentNames: boolean;
   /** The last version this device announced, so each update is announced once. */
   announcedVersion: string;
 }
@@ -123,6 +125,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   detailsWidth: DETAILS_LAYOUT.resize.defaultWidth,
   sidebarCollapsed: false,
   chatListOrder: "recent",
+  environmentNames: false,
   announcedVersion: "",
 };
 
@@ -242,6 +245,7 @@ export function normalizePreferences(value: unknown): AppPreferences {
     chatListOrder: CHAT_LIST_ORDERS.includes(saved?.chatListOrder as ChatListOrder)
       ? (saved?.chatListOrder as ChatListOrder)
       : "recent",
+    environmentNames: typeof saved?.environmentNames === "boolean" ? saved.environmentNames : false,
     announcedVersion: typeof saved?.announcedVersion === "string" ? saved.announcedVersion.slice(0, 64) : "",
   };
 }

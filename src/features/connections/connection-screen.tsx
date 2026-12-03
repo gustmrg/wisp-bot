@@ -14,6 +14,7 @@ import {
   WifiOffIcon,
 } from "lucide-react";
 
+import { EnvironmentIcon } from "@/components/environment-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { APP_METADATA } from "@/config/app-metadata";
@@ -70,11 +71,7 @@ export function ServerChip({
   return (
     <div className="flex min-w-0 items-center gap-2.5 rounded-[10px] bg-muted px-2.5 py-2 text-sm">
       <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-card text-dim">
-        {profile.kind === "local" ? (
-          <LaptopIcon aria-hidden="true" className="size-4" />
-        ) : (
-          <ServerIcon aria-hidden="true" className="size-4" />
-        )}
+        <EnvironmentIcon profile={profile} className="size-4" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 font-medium">
@@ -488,12 +485,7 @@ export function ConnectionScreen({
     aside = useLocal;
   } else {
     tone = "info";
-    icon =
-      profile?.kind === "local" ? (
-        <LaptopIcon aria-hidden="true" className="size-5" />
-      ) : (
-        <ServerIcon aria-hidden="true" className="size-5" />
-      );
+    icon = <EnvironmentIcon profile={profile ?? { kind: "ssh" }} className="size-5" />;
     showProgress = true;
     title = profile?.kind === "local" ? "Starting Wisps on this computer" : `Connecting to ${name}`;
     text = "This usually takes a few seconds.";
