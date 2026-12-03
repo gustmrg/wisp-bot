@@ -433,7 +433,8 @@ docker compose -f deploy/docker/compose.yaml exec wisp wispctl pair
 ```
 
 The compose file publishes the port on host loopback only and keeps data in the
-`wisp-data` volume. To serve the browser app, uncomment `WISP_WEB` in it.
+`wisp-data` volume. To serve the browser app, uncomment `WISP_WEB` in it. To
+give Wisps a [browser](browser.md#docker), uncomment `args` and `WISP_BROWSER`.
 
 Images built before `WISP_WEB` existed always served the browser app. Docker
 runs no setup that could keep it on, so after rebuilding from a newer checkout

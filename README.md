@@ -139,9 +139,10 @@ backups, and the browser app.
   tests) in its own Docker or Podman container that sees only its workspace,
   and in a circle that allows it, in a container scoped to the circle's
   workspace.
-- **Headless browser** — give a Wisp a browser in its own container to open
-  pages, follow links, and fill in forms; it asks before clicking buttons,
-  sending forms, or typing passwords.
+- **Headless browser** — give a Wisp a browser on the server to open pages,
+  follow links, fill in forms, take screenshots, and report console errors;
+  it asks before sending forms or typing passwords. See
+  [browser](docs/browser.md).
 - **Bundled plugins** — web search and page reading (Brave Search, Firecrawl,
   Tavily, Exa, DeepSeek, plus Claude's built-in web search on Claude Code),
   Linear, Google Calendar, Gmail, Google Drive, Home Assistant, and GitHub,
@@ -179,6 +180,7 @@ backups, and the browser app.
 | [AI models](docs/models.md) | Global model settings, subscriptions, Claude Code, fallbacks, per-Wisp overrides |
 | [Plugins](docs/plugins.md) | Bundled plugins and plugins over MCP: connections and per-Wisp access |
 | [MCP servers](docs/mcp-servers.md) | Remote MCP integrations, access, and revocation |
+| [Browser](docs/browser.md) | The Wisp browser: setup, screenshots, console errors, and permissions |
 | [Context and memory](docs/context-and-memory.md) | Context renewal, summaries, new topics, memory, skills |
 | [Circles](docs/circles.md) | Conversations with several Wisps, mentions, handoffs, and parallel work |
 | [Scheduled jobs](docs/jobs.md) | Tasks Wisps run on a schedule and how runs report back |

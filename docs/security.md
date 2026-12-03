@@ -232,7 +232,14 @@ typing into ordinary fields run without asking (`browser`); sending a form
 other than a GET search, and typing a password ask first (`browser_submit`),
 unless **Allow everything** is on for that Wisp. Downloads are saved with
 sanitized unique filenames into `downloads/` inside the Wisp's workspace or
-bound project folder, and JavaScript dialogs are dismissed. By default the
+bound project folder, and JavaScript dialogs are dismissed. Screenshots are
+saved as dated JPEG files into `screenshots/` in the same folder, never
+overwriting, and the server refuses a `screenshots/` folder that resolves
+outside the workspace. To show one, a client names the conversation, message,
+and step; the server reads the path from the step it recorded, checks that it
+is a screenshot inside the workspace, and returns the image. The client never
+sends a path. Console messages and request addresses from a page reach the
+model marked as untrusted data. By default the
 browser uses an ephemeral context and drops cookies and sign-ins when closed or
 unused for 10 minutes; turning on **Keep browser profile** stores cookies and
 sign-ins in `<configDirectory>/browser-profile`, outside the workspace so file

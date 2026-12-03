@@ -1,0 +1,109 @@
+# Browser
+
+A Wisp can use a real web browser: headless Chromium on the server. It opens
+pages that need JavaScript, follows links, fills in forms, downloads files,
+takes screenshots, and reports a page's console errors and failed requests.
+Use it to check a staging site's layout, images, and fonts, or to watch one
+every day from a [job](jobs.md).
+
+## Turn it on
+
+1. Install Playwright and Chromium on the server. See
+   [Install the browser](#install-the-browser).
+2. Open **Wisp settings → General → Commands & browser** and turn on **Use a
+   browser**. The Wisp does not need **Run commands**.
+3. To keep cookies and sign-ins between sessions, as for a site behind a
+   login, also turn on **Keep browser profile**.
+
+The browser runs only in the Wisp's own conversation and its jobs, not in
+circles. It closes after 10 minutes unused, or when the Wisp asks.
+
+## Install the browser
+
+Wisp drives the server's own Chromium with Playwright, without Docker. When
+neither is found, **Use a browser** shows what to install. On a server
+installed from the archive or the desktop app:
+
+```sh
+npm --prefix <data-directory>/browser install playwright-core@1.65.1
+npx --prefix <data-directory>/browser playwright-core install chromium
+```
+
+A Chromium, Chrome, or Edge already on the computer is used first. Set
+`WISP_BROWSER_EXECUTABLE` to pick one, and `WISP_PLAYWRIGHT_PATH` to use a
+Playwright installed elsewhere.
+
+On Linux, install fonts so pages do not show empty boxes for missing
+characters. On Debian or Ubuntu:
+
+```sh
+sudo apt-get install fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+```
+
+### Docker
+
+The image leaves the browser out by default, since Chromium and its fonts add
+several hundred megabytes. Build it with the browser:
+
+```sh
+docker build -f deploy/docker/Dockerfile --build-arg WISP_BROWSER=1 -t wisp-server .
+```
+
+With Compose, uncomment `args` and `WISP_BROWSER` in
+`deploy/docker/compose.yaml`. The image then has Chromium, Playwright, and the
+Liberation and Noto fonts (Latin, CJK, and emoji). See
+[Docker](remote-server.md#docker).
+
+## Screenshots
+
+Ask the Wisp for a screenshot, of the visible part of a page or all of it.
+Before it captures, the browser waits for the page's fonts to load and its
+network to go quiet, so an app that draws itself after loading is not blank.
+For an app that takes longer, the Wisp can wait until a given element shows.
+It can also size the window, for example to 390 × 844 to see a phone layout.
+
+Each screenshot is saved in the Wisp's workspace as
+`screenshots/<date>_<time>_<host>.jpg`, in the server's local time, and never
+replaces an earlier one. It shows below the Wisp's steps in the conversation.
+Select it to see all of it. A model that reads images also sees it.
+
+A full page taller than 8,000 pixels is cut to its top 8,000, which models
+can still read.
+
+A job's screenshots are saved the same way, so a daily job leaves one file per
+day. The job's message names the file; open the workspace to see it.
+
+## Console errors and failed requests
+
+From the moment the Wisp opens a page, the browser records the page's
+console errors, uncaught exceptions, requests that failed, and responses with
+an HTTP error status. When there are any, the Wisp is told how many, and it
+can list them. Opening another page starts over. The browser keeps 50 of each.
+
+## Permissions
+
+Opening and reading pages, screenshots, and checking for errors run without
+asking. Sending a form that may change something, and typing a password, ask
+you first unless **Allow everything** is on. A job runs only the tools
+approved with it. See [security](security.md#browser).
+
+## Why a built-in browser
+
+Screenshots could also have come from the Playwright MCP server
+(`@playwright/mcp`), offered as an integration. Wisp extends its own `browser`
+tool instead:
+
+- The `browser` tool already has per-Wisp opt-in, approvals for forms and
+  passwords, downloads into the workspace, persistent profiles, and closes
+  every browser it starts. A second browser would repeat all of that.
+- Wisp connects only to remote MCP servers over HTTPS and refuses local
+  stdio servers. Running `@playwright/mcp` on the server would change that
+  boundary.
+- Wisp shows MCP results as text. Images from an MCP server would need new
+  handling for both runtimes.
+- An MCP server's tools are granted whole. The `browser` tool asks before
+  actions that send data.
+
+A Playwright MCP server you host yourself can still be added as a remote
+[MCP server](mcp-servers.md), but its screenshots do not reach the
+conversation.
