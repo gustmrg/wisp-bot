@@ -283,6 +283,66 @@ describe("ChatComposer", () => {
     expect(attachWorkspaceFiles).toHaveBeenCalledTimes(2);
   });
 
+  it("attaches images dropped on the composer, keeps the draft, and says which files were left out", async () => {
+    const user = userEvent.setup();
+    const attachWorkspaceFiles = vi.fn(async () => ({
+      ok: true as const,
+      value: { files: [{ name: "photo.png", path: "inbox/photo.png", size: 3 }], workspace: {} },
+    }));
+    Object.defineProperty(window, "wisp", { configurable: true, value: { attachWorkspaceFiles } });
+    render(<ChatComposer {...defaultProps} chat={wisp("one", "One")} />);
+    const input = screen.getByRole("combobox", { name: "Message One" });
+    await user.type(input, "Look at this");
+
+    fireEvent.dragEnter(input, { dataTransfer: { types: ["Files"] } });
+    expect(screen.getByText("Drop images to attach")).toBeVisible();
+    fireEvent.drop(input, {
+      dataTransfer: {
+        types: ["Files"],
+        files: [new File([new Uint8Array([1, 2, 3])], "photo.png"), new File(["x"], "notes.txt")],
+      },
+    });
+
+    expect(screen.queryByText("Drop images to attach")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Remove photo.png from this message" })).toBeVisible();
+    expect(attachWorkspaceFiles).toHaveBeenCalledWith(
+      { conversationId: "one", files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }] },
+      expect.anything(),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("notes.txt isn't an image, so it wasn't attached.");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(input).toHaveValue("Look at this");
+  });
+
+  it("tries the same dropped images again, and takes none in a circle", async () => {
+    const user = userEvent.setup();
+    const attachWorkspaceFiles = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: "invalid_request" as const, message: "This Wisp's workspace is full.", retryable: false },
+    }));
+    Object.defineProperty(window, "wisp", { configurable: true, value: { attachWorkspaceFiles } });
+    const { rerender } = render(<ChatComposer {...defaultProps} chat={wisp("one", "One")} />);
+    const drop = { dataTransfer: { types: ["Files"], files: [new File(["a"], "a.JPG"), new File(["b"], "b.webp")] } };
+
+    fireEvent.drop(screen.getByRole("combobox"), drop);
+    expect(await screen.findByText("This Wisp's workspace is full.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(attachWorkspaceFiles).toHaveBeenCalledTimes(2);
+    expect(attachWorkspaceFiles).toHaveBeenLastCalledWith(
+      {
+        conversationId: "one",
+        files: [expect.objectContaining({ name: "a.JPG" }), expect.objectContaining({ name: "b.webp" })],
+      },
+      expect.anything(),
+    );
+
+    rerender(<ChatComposer {...defaultProps} chat={circleChatView("team", [wispChatView("atlas").wisp])} />);
+    fireEvent.dragEnter(screen.getByRole("combobox"), drop);
+    fireEvent.drop(screen.getByRole("combobox"), drop);
+    expect(screen.queryByText("Drop images to attach")).not.toBeInTheDocument();
+    expect(attachWorkspaceFiles).toHaveBeenCalledTimes(2);
+  });
+
   it("shows a message being queued on the send button, not in a line above the composer", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<ChatComposer {...defaultProps} chat={wisp("one", "One")} />);

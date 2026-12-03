@@ -82,7 +82,9 @@ renderer never supplies a file path for attachments. On a server on another
 computer, and in the browser app, the device uploads the picked files instead:
 the server takes only the base name, sanitizes it, writes to a hidden partial
 file, and links it into `inbox/` without overwriting once exactly the declared
-size arrived.
+size arrived. Images dropped on the composer are always uploaded this way, also
+to the server on this computer: the renderer sends their bytes and names, and
+the main process rejects anything else, such as a path.
 
 An approval request waits 30 minutes and is then denied; the card shows the
 remaining time. While a card waits, the request's 10-minute deadline without progress is paused.

@@ -497,6 +497,10 @@
   .composer-box[data-recording] .composer-field {
     border-color: color-mix(in oklch, var(--destructive) 60%, transparent);
   }
+  .composer-box[data-dragging] .composer-field {
+    border-style: dashed;
+    border-color: var(--primary);
+  }
   .composer-chips {
     padding: 7px 8px 0 10px;
   }

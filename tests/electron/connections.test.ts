@@ -316,6 +316,26 @@ describe("desktop connections", () => {
     });
   });
 
+  it("sends files dropped on the composer to the local server as bytes, never as paths", async () => {
+    const app = await desktop();
+    await app.waitForPhase("local");
+    await createLocalWisp(app);
+    const drop = { conversationId: "local", files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }] };
+    expect(await app.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, drop)).toMatchObject({
+      files: [{ name: "photo.png", path: "inbox/photo.png", size: 3 }],
+    });
+    expect(app.hostActions.selectFiles).not.toHaveBeenCalled();
+    // A path where bytes belong is refused, not read.
+    const secret = path.join(app.directory, "secret.txt");
+    await writeFile(secret, "hidden");
+    expect(
+      await app.call(WISP_IPC_CHANNELS.attachWorkspaceFiles, {
+        conversationId: "local",
+        files: [{ name: "secret.txt", content: secret }],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+  });
+
   it("switches to a server with a pairing code, routes every call there, and comes back", async () => {
     const { server, directory: serverDirectory } = await startServer();
     const app = await desktop();
@@ -402,6 +422,12 @@ describe("desktop connections", () => {
       paths: ["inbox/notes.txt"],
       empty: false,
     });
+    expect(
+      await app.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, {
+        conversationId: "remote",
+        files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }],
+      }),
+    ).toMatchObject({ files: [{ name: "photo.png", path: "inbox/photo.png", size: 3 }] });
     app.hostActions.selectFiles.mockResolvedValueOnce([app.directory]);
     expect(await app.call(WISP_IPC_CHANNELS.attachWorkspaceFiles, { conversationId: "remote" })).toMatchObject({
       ok: false,

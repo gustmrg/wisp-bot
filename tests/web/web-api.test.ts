@@ -163,6 +163,15 @@ describe("browser WispApi", () => {
       { phase: "sending", name: "notes.txt", index: 0, count: 2 },
       { phase: "sending", name: "notes.txt", index: 1, count: 2 },
     ]);
+    // Files dropped on the composer are sent without opening the picker.
+    picks.push(new File(["unused"], "unused.txt"));
+    expect(
+      await api.attachWorkspaceFiles({
+        conversationId: "atlas",
+        files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }],
+      }),
+    ).toMatchObject({ ok: true, value: { files: [{ name: "photo.png", path: "inbox/photo.png", size: 3 }] } });
+    picks.splice(0);
     // Cancelling stops before the files are sent.
     picks.push(new File(["late"], "late.txt"));
     const cancel = new AbortController();
@@ -177,7 +186,11 @@ describe("browser WispApi", () => {
       value: { unlimited: true, projectDirectory: null },
     });
     const uploaded = await api.searchWorkspaceFiles({ conversationId: "atlas", query: "" });
-    expect(uploaded.ok && [...uploaded.value.paths].sort()).toEqual(["inbox/notes (2).txt", "inbox/notes.txt"]);
+    expect(uploaded.ok && [...uploaded.value.paths].sort()).toEqual([
+      "inbox/notes (2).txt",
+      "inbox/notes.txt",
+      "inbox/photo.png",
+    ]);
     // A cookie alone cannot send files: a cross-site form could.
     const forged = await browser.fetch(`${server.url}/api/v1/workspace-files?conversationId=atlas&name=x.txt`, {
       method: "POST",

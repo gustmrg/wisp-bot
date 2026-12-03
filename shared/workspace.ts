@@ -108,6 +108,15 @@ export interface WorkspaceAttachment {
   size: number;
 }
 
+export interface AttachWorkspaceFilesRequest {
+  conversationId: string;
+  /**
+   * Files dropped on the composer, sent instead of opening the file picker. They travel
+   * as bytes, so the page never names a file on the computer.
+   */
+  files?: ReadonlyArray<{ name: string; content: Uint8Array<ArrayBuffer> }>;
+}
+
 export interface AttachWorkspaceFilesResult {
   /** Empty when the user dismissed the file picker. */
   files: ReadonlyArray<WorkspaceAttachment>;
@@ -180,6 +189,10 @@ export function splitMessageAttachments(message: string): {
 /** Image types the read tool sends to models that accept images. */
 const IMAGE_ATTACHMENT_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"]);
 
+export function isImageAttachment(name: string): boolean {
+  return IMAGE_ATTACHMENT_EXTENSIONS.has(name.slice(name.lastIndexOf(".")).toLowerCase());
+}
+
 /**
  * What a model without image input misses in these attachments: images
  * entirely, and the scanned pages of PDFs (their text layer is still read).
@@ -191,9 +204,8 @@ export function attachmentsNeedingVision(attachments: ReadonlyArray<Pick<Workspa
   let images = 0;
   let pdfs = 0;
   for (const { name } of attachments) {
-    const extension = name.slice(name.lastIndexOf(".")).toLowerCase();
-    if (IMAGE_ATTACHMENT_EXTENSIONS.has(extension)) images += 1;
-    else if (extension === ".pdf") pdfs += 1;
+    if (isImageAttachment(name)) images += 1;
+    else if (name.toLowerCase().endsWith(".pdf")) pdfs += 1;
   }
   return { images, pdfs };
 }
