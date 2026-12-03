@@ -527,7 +527,11 @@ function ChatPanel({
           </Button>
         ) : null}
         <div className="chat-heading inline-flex min-w-0 items-center gap-2 rounded-lg p-1">
-          <span className="wisp-halo" data-state={avatarState}>
+          <span
+            className="wisp-halo"
+            data-state={avatarState}
+            data-shape={chat.kind === "circle" ? "square" : undefined}
+          >
             <ChatAvatar chat={chat} state={avatarState === "working" ? "idle" : avatarState} />
           </span>
           <div className="min-w-0">

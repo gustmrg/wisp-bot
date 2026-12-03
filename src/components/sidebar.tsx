@@ -460,6 +460,7 @@ function Sidebar({
                 <span
                   className="conversation-avatar wisp-halo relative inline-flex flex-none"
                   data-state={pendingApproval ? "approval" : failed ? "error" : working ? "working" : "idle"}
+                  data-shape={chat.kind === "circle" ? "square" : undefined}
                 >
                   <ChatAvatar
                     chat={chat}

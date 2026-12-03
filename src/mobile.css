@@ -399,6 +399,10 @@
     width: 40px;
     height: 40px;
   }
+  /* A circle's tile leaves 4px here, so its ring sits 1px out and keeps a gap from the tile. */
+  .chat-heading .wisp-halo[data-shape="square"]::before {
+    inset: 1px;
+  }
   .chat-heading h1 {
     font-size: 16px;
     letter-spacing: -0.02em;
