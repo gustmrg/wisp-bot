@@ -375,7 +375,7 @@ it("loads model and usage data lazily and keeps model details across tabs", asyn
   await user.type(screen.getByRole("textbox", { name: "Name" }), "Unsent name");
   await user.click(screen.getByRole("tab", { name: "Model" }));
   expect(await screen.findByText("Test · model")).toBeVisible();
-  expect(screen.getByText(/follows the global model/)).toBeVisible();
+  expect(screen.getByText("Global model")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Usage" }));
   expect(await screen.findByText("No session yet")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Model" }));

@@ -40,7 +40,7 @@ interface ThinkingLevelRowProps {
   value: ThinkingLevel;
   onChange: (level: ThinkingLevel) => void;
   disabled?: boolean;
-  /** Puts the select beside the title and the copy below both, for a narrow panel. */
+  /** Puts the select beside the title, with the copy in the (i), for a narrow panel. */
   stacked?: boolean;
   className?: string;
 }
@@ -52,6 +52,7 @@ export function ThinkingLevelRow({ id, model, value, onChange, disabled, stacked
     <span className="flex items-center gap-1">
       <SettingsRowTitle htmlFor={id}>Reasoning</SettingsRowTitle>
       <InfoTip label="About reasoning cost">
+        {stacked ? "How much the model thinks before it answers. " : null}
         Reasoning uses more tokens and makes replies slower; higher levels cost more.
       </InfoTip>
     </span>
@@ -82,12 +83,9 @@ export function ThinkingLevelRow({ id, model, value, onChange, disabled, stacked
   );
   if (stacked) {
     return (
-      <div className={cn("flex flex-col gap-1.5", className)}>
-        <div className="flex items-center justify-between gap-3">
-          {title}
-          {select}
-        </div>
-        {copy}
+      <div className={cn("flex items-center justify-between gap-3", className)}>
+        {title}
+        {select}
       </div>
     );
   }

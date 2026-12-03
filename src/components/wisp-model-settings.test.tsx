@@ -70,7 +70,7 @@ function api(
 }
 
 describe("WispModelSettings", () => {
-  it("shows the applied model, noting that it follows the global model", async () => {
+  it("shows the applied model, tagged when it follows the global model", async () => {
     api(baseView);
     render(<WispModelSettings conversationId="wisp-one" />);
 
@@ -78,7 +78,11 @@ describe("WispModelSettings", () => {
     expect(within(current).getByText("Model a")).toBeVisible();
     expect(within(current).getByText("Provider a · model-a")).toBeVisible();
     expect(screen.queryByText(/set when the Wisp is created/)).not.toBeInTheDocument();
-    expect(screen.getByText(/follows the global model/)).toBeVisible();
+    // A tag says so; what that means is behind the (i), not in the body.
+    expect(within(current).getByText("Global model")).toBeVisible();
+    expect(within(current).getByRole("button", { name: "About the global model" })).toBeVisible();
+    expect(screen.queryByText(/follows the global model/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Answers when this Wisp's model fails/)).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Reasoning" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save model" })).not.toBeInTheDocument();
@@ -151,7 +155,7 @@ describe("WispModelSettings", () => {
     const current = await screen.findByRole("region", { name: "Current model" });
     expect(within(current).getByText("Model b")).toBeVisible();
     expect(within(current).getByText("Provider b · model-b")).toBeVisible();
-    expect(screen.queryByText(/follows the global model/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Global model")).not.toBeInTheDocument();
   });
 
   it("changes the reasoning level of a Wisp with its own model, explaining the cost on hover", async () => {
