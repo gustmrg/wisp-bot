@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AiSettingsView, ConversationModelView, ModelSelection } from "../../shared/contracts";
@@ -108,8 +108,39 @@ describe("WispModelSettings", () => {
       onEvent({ type: "conversation_status", conversationId: "wisp-one", status });
     await vi.waitFor(() => expect(window.wisp.getConversationModel).toHaveBeenCalledTimes(3));
     expect(getAiSettings).toHaveBeenCalledTimes(1);
-    onEvent({ type: "conversation_model_changed", conversationId: "wisp-one" });
-    await vi.waitFor(() => expect(getAiSettings).toHaveBeenCalledTimes(2));
+    const original = await loaded();
+    if (!original.ok) throw new Error(original.error.message);
+    const renamedProviders = providers.map((provider) => ({
+      ...provider,
+      models: provider.models.map((model) => ({ ...model, name: `${model.name} (refreshed)` })),
+    }));
+    const getConversationModel = vi.mocked(window.wisp.getConversationModel);
+    let finishModel!: (value: Awaited<ReturnType<typeof getConversationModel>>) => void;
+    getConversationModel.mockImplementationOnce(() => new Promise((resolve) => (finishModel = resolve)));
+    getConversationModel.mockResolvedValueOnce({
+      ok: true,
+      value: { ...baseView, applied: { providerId: "provider-b", modelId: "model-b" } },
+    });
+    getAiSettings.mockImplementationOnce(() => new Promise((resolve) => (finishCatalog = resolve)) as never);
+    await act(async () => {
+      onEvent({ type: "conversation_model_changed", conversationId: "wisp-one" });
+      onEvent({ type: "conversation_status", conversationId: "wisp-one", status: "idle" });
+      finishCatalog({ ok: true, value: { ...original.value, providers: renamedProviders } });
+    });
+    expect(getAiSettings).toHaveBeenCalledTimes(2);
+    expect(within(current).getByText("Model b (refreshed)")).toBeVisible();
+
+    await act(async () => finishModel({ ok: true, value: baseView }));
+    expect(within(current).getByText("Model b (refreshed)")).toBeVisible();
+
+    getAiSettings.mockImplementationOnce(() => new Promise((resolve) => (finishCatalog = resolve)) as never);
+    await act(async () => {
+      onEvent({ type: "conversation_model_changed", conversationId: "wisp-one" });
+      onEvent({ type: "conversation_status", conversationId: "wisp-one", status: "configuration_required" });
+    });
+    expect(getAiSettings).toHaveBeenCalledTimes(4);
+    await act(async () => finishCatalog({ ok: true, value: { ...original.value, providers: renamedProviders } }));
+    expect(within(current).getByText("Model a")).toBeVisible();
   });
 
   it("omits the global-model note when a per-Wisp override is applied", async () => {

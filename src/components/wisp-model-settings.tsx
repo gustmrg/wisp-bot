@@ -32,10 +32,11 @@ import { Input } from "@/components/ui/input";
 export function WispModelSettings({ conversationId }: { conversationId: string }) {
   const [catalog, setCatalog] = useState<AiSettingsView | null>(null);
   const [view, setView] = useState<ConversationModelView | null>(null);
-  const [error, setError] = useState("");
+  const [modelError, setModelError] = useState("");
+  const [catalogError, setCatalogError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [loadRequest, setLoadRequest] = useState({ conversationId });
+  const [loadRequest, setLoadRequest] = useState(0);
   // How large the conversation is, to warn about models with a smaller context window.
   const [contextTokens, setContextTokens] = useState<number | null>(null);
   useEffect(() => {
@@ -51,62 +52,59 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
     };
   }, [conversationId]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadRequest explicitly reloads both resources.
   useEffect(() => {
     let active = true;
-    setError("");
-    const fail = (cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : "Could not load model settings.");
-    };
-    // Loaded apart: the Wisp's model shows while the catalog, which can take seconds, is still on its way.
-    void window.wisp
-      .getConversationModel(loadRequest)
-      .then((model) => {
-        if (!model.ok) throw new Error(model.error.message);
-        if (active) setView(model.value);
-      })
-      .catch(fail);
-    void window.wisp
-      .getAiSettings()
-      .then((settings) => {
-        if (!settings.ok) throw new Error(settings.error.message);
-        if (active) setCatalog(settings.value);
-      })
-      .catch(fail);
-    return () => {
-      active = false;
-    };
-  }, [loadRequest]);
+    /** A status event can supersede a model request while its catalog request is still current. */
+    let modelRevision = 0;
+    let catalogRevision = 0;
+    setModelError("");
+    setCatalogError("");
 
-  useEffect(() => {
-    let active = true;
-    let revision = 0;
+    async function loadModel(): Promise<void> {
+      const revision = ++modelRevision;
+      try {
+        const result = await window.wisp.getConversationModel({ conversationId });
+        if (!result.ok) throw new Error(result.error.message);
+        if (!active || revision !== modelRevision) return;
+        setView(result.value);
+        setModelError("");
+      } catch (cause) {
+        if (active && revision === modelRevision)
+          setModelError(cause instanceof Error ? cause.message : "Could not load model settings.");
+      }
+    }
+
+    async function loadCatalog(): Promise<void> {
+      const revision = ++catalogRevision;
+      try {
+        const result = await window.wisp.getAiSettings();
+        if (!result.ok) throw new Error(result.error.message);
+        if (!active || revision !== catalogRevision) return;
+        setCatalog(result.value);
+        setCatalogError("");
+      } catch (cause) {
+        if (active && revision === catalogRevision)
+          setCatalogError(cause instanceof Error ? cause.message : "Could not load models.");
+      }
+    }
+
+    void loadModel();
+    void loadCatalog();
     const unsubscribe = window.wisp.subscribeToAgentEvents((event) => {
       if (
         event.conversationId !== conversationId ||
         (event.type !== "conversation_model_changed" && event.type !== "conversation_status")
       )
         return;
-      const current = ++revision;
-      // Every turn starts and ends with a status; only a model change or a Wisp left without one can change the catalog.
-      const catalogMayChange =
-        event.type === "conversation_model_changed" ||
-        (event.type === "conversation_status" && event.status === "configuration_required");
-      void Promise.all([
-        window.wisp.getConversationModel({ conversationId }),
-        catalogMayChange ? window.wisp.getAiSettings() : null,
-      ])
-        .then(([model, settings]) => {
-          if (!active || current !== revision) return;
-          if (model.ok) setView(model.value);
-          if (settings?.ok) setCatalog(settings.value);
-        })
-        .catch(() => undefined);
+      void loadModel();
+      if (event.type === "conversation_model_changed" || event.status === "configuration_required") void loadCatalog();
     });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [conversationId]);
+  }, [conversationId, loadRequest]);
 
   const applied = view?.applied ?? null;
   const appliedProvider = applied ? catalog?.providers.find(({ id }) => id === applied.providerId) : undefined;
@@ -128,7 +126,7 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
         setSaveError(result.error.message);
         return;
       }
-      setLoadRequest({ conversationId });
+      setLoadRequest((request) => request + 1);
     } catch {
       setSaveError(failure);
     } finally {
@@ -145,7 +143,7 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
         setSaveError(result.error.message);
         return;
       }
-      setLoadRequest({ conversationId });
+      setLoadRequest((request) => request + 1);
     } catch {
       setSaveError("Could not change the fallback model.");
     } finally {
@@ -162,12 +160,12 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
     );
   }
 
-  const retry = (
+  const retry = (error: string) => (
     <>
       <p role="alert" className="text-destructive">
         {error}
       </p>
-      <Button onClick={() => setLoadRequest({ conversationId })}>Retry</Button>
+      <Button onClick={() => setLoadRequest((request) => request + 1)}>Retry</Button>
     </>
   );
 
@@ -175,8 +173,8 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
     <div className="flex min-h-0 flex-1 flex-col text-sm">
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
         {!view ? (
-          error ? (
-            retry
+          modelError ? (
+            retry(modelError)
           ) : (
             <p role="status">Loading model settings…</p>
           )
@@ -216,8 +214,8 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
               ) : null}
             </section>
             {!catalog ? (
-              error ? (
-                retry
+              catalogError ? (
+                retry(catalogError)
               ) : (
                 <ModelCatalogSkeleton />
               )

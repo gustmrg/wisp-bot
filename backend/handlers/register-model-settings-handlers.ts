@@ -3,6 +3,7 @@ import type { ModelService } from "../model-service.js";
 import { registerGuardedHandlers, type HandlerRouter, type SenderAuthorizer } from "./guarded-handlers.js";
 import {
   parseFinishProviderSignInRequest,
+  parseGetAiSettingsRequest,
   parseProviderSignInRequest,
   parseRemoveProviderCredentialRequest,
   parseSaveAiSettingsRequest,
@@ -18,7 +19,7 @@ export function registerModelSettingsHandlers(
   onSelectionChange?: (selection: ModelSelection | null) => Promise<void>,
 ): { dispose: () => void } {
   return registerGuardedHandlers(router, authorizeSender, [
-    [WISP_IPC_CHANNELS.getAiSettings, () => modelService.getView()],
+    [WISP_IPC_CHANNELS.getAiSettings, (payload) => modelService.getView(parseGetAiSettingsRequest(payload))],
     [
       WISP_IPC_CHANNELS.saveAiSettings,
       async (payload) => {

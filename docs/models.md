@@ -83,8 +83,8 @@ password or token.
 - **Status:** **Settings → Providers → Claude Code** shows whether
   it is installed, recent enough, and signed in, and with which plan. Claude
   Code must be at least the version the Agent SDK Wisp ships was built with;
-  `claude update` brings an older one up to date. **Check again** reads the
-  status after a fix.
+  `claude update` brings an older one up to date. **Check again** in Providers
+  or during setup waits for a fresh check of the server's status.
 - **Updating:** **Update Claude Code** in the same place updates it on the
   server's computer, with the native installer or npm that installed it. It waits until no
   Claude Code Wisp is answering, and can take a few minutes. Other installs,

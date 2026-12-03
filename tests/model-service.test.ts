@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AiSettingsStore } from "../backend/ai-settings-store.js";
 import { WispBackendError } from "../backend/backend-error.js";
+import { ClaudeCodeStatusService } from "../backend/claude-code/claude-code-status.js";
 import { EncryptedCredentialStore, type EncryptionService } from "../backend/encrypted-credential-store.js";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 
@@ -977,6 +978,36 @@ describe("ModelService with Claude Code", () => {
 
     setStatus({ state: "missing" });
     expect(await service.listUsableProviders()).toEqual([]);
+  });
+
+  it("returns a fresh Claude Code status on request even before the cached status expires", async () => {
+    let loggedIn = false;
+    const checkAuth = vi.fn(async () => ({
+      stdout: JSON.stringify({ loggedIn, authMethod: "claude.ai", subscriptionType: "pro" }),
+      exitCode: 0,
+    }));
+    const status = new ClaudeCodeStatusService({
+      find: async () => "/fake/bin/claude",
+      minimumVersion: async () => "2.1.276",
+      now: () => 0,
+      runner:
+        () =>
+        async ([command]) =>
+          command === "--version" ? { stdout: "2.1.303 (Claude Code)", exitCode: 0 } : checkAuth(),
+    });
+    const { service } = await createClaudeCodeService(ready, status);
+
+    expect((await service.getView()).claudeCode?.state).toBe("signed_out");
+    loggedIn = true;
+    expect((await service.getView()).claudeCode?.state).toBe("signed_out");
+    expect(checkAuth).toHaveBeenCalledTimes(1);
+
+    const refreshed = await service.getView({ refreshClaudeCode: true });
+    expect(refreshed.claudeCode).toEqual(ready);
+    expect(refreshed.providers).toContainEqual(
+      expect.objectContaining({ id: CLAUDE_CODE_PROVIDER, credentialConfigured: true }),
+    );
+    expect(checkAuth).toHaveBeenCalledTimes(2);
   });
 
   it("selects a Claude Code model without a key once Claude Code is ready", async () => {

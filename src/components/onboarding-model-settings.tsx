@@ -228,7 +228,7 @@ function OnboardingModelSettings({ onViewChange }: OnboardingModelSettingsProps)
   async function handleCheckClaudeCode(): Promise<void> {
     setError(null);
     try {
-      const result = await window.wisp.getAiSettings();
+      const result = await window.wisp.getAiSettings({ refreshClaudeCode: true });
       if (result.ok) applyAuxiliaryView(result.value);
       else setError(result.error.message);
     } catch {
@@ -381,7 +381,7 @@ function OnboardingModelSettings({ onViewChange }: OnboardingModelSettingsProps)
           </SettingsGroup>
 
           {claudeCode ? (
-            <ClaudeCodeStatusCard status={view.claudeCode} onCheckAgain={() => void handleCheckClaudeCode()} />
+            <ClaudeCodeStatusCard status={view.claudeCode} onCheckAgain={handleCheckClaudeCode} />
           ) : (
             <SettingsGroup label="Credential">
               <SettingsCard>
