@@ -402,11 +402,15 @@ function WhatsAppPanel({ conversationId }: { conversationId: string }) {
               if (allowError) setAllowError("");
             }}
             onPaste={(event) => {
-              // A one-line field drops line breaks, so a pasted list keeps its numbers apart with commas.
               const pasted = event.clipboardData.getData("text");
               if (!/[\r\n]/.test(pasted)) return;
+              const input = event.currentTarget;
+              const { selectionStart, selectionEnd } = input;
+              if (selectionStart === null || selectionEnd === null) return;
               event.preventDefault();
-              setAllowInput((current) => [current, ...splitPhoneList(pasted)].filter(Boolean).join(", "));
+              input.setRangeText(pasted.replace(/[\r\n]+/g, ", "), selectionStart, selectionEnd, "end");
+              setAllowInput(input.value);
+              if (allowError) setAllowError("");
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {

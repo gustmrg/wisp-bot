@@ -136,22 +136,35 @@ describe("WispWhatsAppSettings", () => {
     });
   });
 
-  it("adds several pasted numbers at once, skipping those already allowed", async () => {
+  it("pastes lists at the selection or caret and skips numbers already allowed", async () => {
     getWispWhatsApp.mockResolvedValueOnce({ ok: true, value: baseView({ allowedUsers: ["5511977772222"] }) });
     const user = userEvent.setup();
     render(<WispWhatsAppSettings conversationId="wisp-1" />);
 
-    const input = await screen.findByLabelText("Allowed phone numbers");
+    const input = await screen.findByLabelText<HTMLInputElement>("Allowed phone numbers");
+    const prefix = "+55 11 97777-2222; ";
+    const suffix = ", +44 20 7946 0958";
     await user.click(input);
-    await user.paste("+55 11 97777-2222\n+1 415 555 0100\n+44 20 7946 0958");
-    expect(input).toHaveValue("+55 11 97777-2222, +1 415 555 0100, +44 20 7946 0958");
+    await user.paste(`${prefix}123${suffix}`);
+    expect(input).toHaveValue(`${prefix}123${suffix}`);
+
+    input.setSelectionRange(prefix.length, prefix.length + 3);
+    await user.paste("+1 415 555 0100; +55 11 97777-2222\r\n+33 1 23 45 67 89");
+    const inserted = "+1 415 555 0100; +55 11 97777-2222, +33 1 23 45 67 89";
+    expect(input).toHaveValue(`${prefix}${inserted}${suffix}`);
+    expect(input.selectionStart).toBe(prefix.length + inserted.length);
+    expect(input.selectionEnd).toBe(input.selectionStart);
+
+    input.setSelectionRange(0, 0);
+    await user.paste("+55 11 97777-2222\n");
+    expect(input).toHaveValue(`+55 11 97777-2222, ${prefix}${inserted}${suffix}`);
     await user.keyboard("{Enter}");
 
     expect(saveWispWhatsAppAllowlist).toHaveBeenCalledWith({
       conversationId: "wisp-1",
-      allowedUsers: ["5511977772222", "14155550100", "442079460958"],
+      allowedUsers: ["5511977772222", "14155550100", "33123456789", "442079460958"],
     });
-    expect(await screen.findByText("Added 2 numbers.")).toBeVisible();
+    expect(await screen.findByText("Added 3 numbers.")).toBeVisible();
 
     await user.type(input, "+1 415 555 0100, 12");
     await user.keyboard("{Enter}");
