@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type { AiSettingsView, ProviderSummary } from "../../shared/contracts";
+import type { AiSettingsView, GetAiSettingsRequest, ProviderSummary } from "../../shared/contracts";
 import { LogoTile } from "@/components/logo-tile";
 import { ClaudeCodeStatus, SubscriptionSignIn } from "@/components/provider-credentials";
 import { SearchableCombobox } from "@/components/searchable-combobox";
@@ -80,15 +80,19 @@ function ProviderSettingsSection() {
   const [addingId, setAddingId] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
-  const load = useCallback(async (): Promise<void> => {
-    try {
-      const result = await api.getAiSettings();
-      if (result.ok) setView(result.value);
-      else setError(result.error.message);
-    } catch {
-      setError("Could not load providers.");
-    }
-  }, [api]);
+  const load = useCallback(
+    async (request?: GetAiSettingsRequest): Promise<void> => {
+      setError(null);
+      try {
+        const result = await api.getAiSettings(request);
+        if (result.ok) setView(result.value);
+        else setError(result.error.message);
+      } catch {
+        setError(request?.refreshClaudeCode ? "Could not check Claude Code." : "Could not load providers.");
+      }
+    },
+    [api],
+  );
 
   useEffect(() => {
     void load();
@@ -150,7 +154,7 @@ function ProviderSettingsSection() {
         view={view}
         onViewChange={setView}
         onCredentialChange={handleCredentialChange}
-        onCheckAgain={() => void load()}
+        onCheckAgain={() => load({ refreshClaudeCode: true })}
       />
     ) : null;
 
@@ -168,7 +172,11 @@ function ProviderSettingsSection() {
       </p>
 
       {!view && !error ? <p className="text-dim text-sm">Loading providers…</p> : null}
-      {!view && error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
       {view ? (
         <div className="animate-panel-in">
           {!view.secureStorageAvailable ? (
@@ -270,7 +278,7 @@ function ProviderCredentialForm({
   /** A view that leaves the credential as it was, such as a sign-in starting. */
   onViewChange: (view: AiSettingsView) => void;
   onCredentialChange: (view: AiSettingsView, message: string | null) => void;
-  onCheckAgain: () => void;
+  onCheckAgain: () => Promise<void>;
 }) {
   const api = useWispApi();
   const [apiKey, setApiKey] = useState("");

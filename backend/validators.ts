@@ -13,6 +13,7 @@ import {
   type ApplyModelRequest,
   type ConversationRequest,
   type FinishProviderSignInRequest,
+  type GetAiSettingsRequest,
   type ModelSelection,
   type ProviderSignInRequest,
   type RemoveProviderCredentialRequest,
@@ -282,6 +283,14 @@ function parseModelSelection(value: unknown): ModelSelection {
     ...(maxOutputTokens === undefined ? {} : { maxOutputTokens: maxOutputTokens as number }),
     ...(thinkingLevel === undefined || thinkingLevel === "off" ? {} : { thinkingLevel }),
   };
+}
+
+export function parseGetAiSettingsRequest(value: unknown): GetAiSettingsRequest {
+  if (value === undefined) return {};
+  const { refreshClaudeCode } = asRecord(value);
+  if (refreshClaudeCode === undefined) return {};
+  if (typeof refreshClaudeCode !== "boolean") throw invalidRequest();
+  return { refreshClaudeCode };
 }
 
 export function parseSaveAiSettingsRequest(value: unknown): SaveAiSettingsRequest {

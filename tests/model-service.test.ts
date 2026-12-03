@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AiSettingsStore } from "../backend/ai-settings-store.js";
 import { WispBackendError } from "../backend/backend-error.js";
+import { ClaudeCodeStatusService } from "../backend/claude-code/claude-code-status.js";
 import { EncryptedCredentialStore, type EncryptionService } from "../backend/encrypted-credential-store.js";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 
@@ -913,7 +914,10 @@ describe("ModelService subscription sign-in", () => {
 });
 
 describe("ModelService with Claude Code", () => {
-  async function createClaudeCodeService(initial: ClaudeCodeStatusView) {
+  async function createClaudeCodeService(
+    initial: ClaudeCodeStatusView,
+    source?: ConstructorParameters<typeof ModelService>[0]["claudeCode"],
+  ) {
     const directory = await mkdtemp(path.join(tmpdir(), "wisp-model-claude-code-"));
     directories.push(directory);
     let status = initial;
@@ -925,7 +929,7 @@ describe("ModelService with Claude Code", () => {
         new TestEncryption(),
       ),
       settings: new AiSettingsStore(path.join(directory, "settings.json")),
-      claudeCode: {
+      claudeCode: source ?? {
         current: () => status as never,
         refresh: async () => status as never,
       },
@@ -948,12 +952,62 @@ describe("ModelService with Claude Code", () => {
     expect(view.claudeCode).toEqual(ready);
   });
 
+  it("answers with the Claude Code status it knows while a slow check runs, and waits only for the first", async () => {
+    let known: ClaudeCodeStatusView | undefined;
+    const checks: Array<(status: ClaudeCodeStatusView) => void> = [];
+    const { service } = await createClaudeCodeService(ready, {
+      current: () => known as never,
+      refresh: () => new Promise((resolve) => checks.push(resolve as (status: ClaudeCodeStatusView) => void)),
+    });
+
+    const first = service.getView();
+    await vi.waitFor(() => expect(checks).toHaveLength(1));
+    known = ready;
+    checks[0]!(ready);
+    expect((await first).claudeCode).toEqual(ready);
+
+    // `claude auth status` can take seconds; the view does not wait for it again.
+    known = { state: "signed_out", version: "2.1.303" };
+    expect((await service.getView()).claudeCode).toEqual(known);
+    expect(checks).toHaveLength(2);
+  });
+
   it("lists Claude Code among usable providers only while it is ready", async () => {
     const { service, setStatus } = await createClaudeCodeService(ready);
     expect((await service.listUsableProviders()).map(({ id }) => id)).toEqual([CLAUDE_CODE_PROVIDER]);
 
     setStatus({ state: "missing" });
     expect(await service.listUsableProviders()).toEqual([]);
+  });
+
+  it("returns a fresh Claude Code status on request even before the cached status expires", async () => {
+    let loggedIn = false;
+    const checkAuth = vi.fn(async () => ({
+      stdout: JSON.stringify({ loggedIn, authMethod: "claude.ai", subscriptionType: "pro" }),
+      exitCode: 0,
+    }));
+    const status = new ClaudeCodeStatusService({
+      find: async () => "/fake/bin/claude",
+      minimumVersion: async () => "2.1.276",
+      now: () => 0,
+      runner:
+        () =>
+        async ([command]) =>
+          command === "--version" ? { stdout: "2.1.303 (Claude Code)", exitCode: 0 } : checkAuth(),
+    });
+    const { service } = await createClaudeCodeService(ready, status);
+
+    expect((await service.getView()).claudeCode?.state).toBe("signed_out");
+    loggedIn = true;
+    expect((await service.getView()).claudeCode?.state).toBe("signed_out");
+    expect(checkAuth).toHaveBeenCalledTimes(1);
+
+    const refreshed = await service.getView({ refreshClaudeCode: true });
+    expect(refreshed.claudeCode).toEqual(ready);
+    expect(refreshed.providers).toContainEqual(
+      expect.objectContaining({ id: CLAUDE_CODE_PROVIDER, credentialConfigured: true }),
+    );
+    expect(checkAuth).toHaveBeenCalledTimes(2);
   });
 
   it("selects a Claude Code model without a key once Claude Code is ready", async () => {

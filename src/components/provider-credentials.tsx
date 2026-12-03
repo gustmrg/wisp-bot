@@ -105,14 +105,24 @@ export function ClaudeCodeStatus({
   status: ClaudeCodeStatusView | undefined;
   /** How Wisp can update `claude`; without it, or without `onUpdate`, updating is not offered. */
   update?: ClaudeCodeUpdateView;
-  onCheckAgain: () => void;
+  onCheckAgain: () => Promise<void>;
   /** Starts an update; resolves with an error message, or null. */
   onUpdate?: () => Promise<string | null>;
 }) {
+  const [checking, setChecking] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const ready = status?.state === "ready" ? status : undefined;
   const installed = status !== undefined && status.state !== "missing" && status.state !== "checking";
   const canUpdate = installed && onUpdate && update && update.method !== "manual";
+
+  async function handleCheckAgain(): Promise<void> {
+    setChecking(true);
+    try {
+      await onCheckAgain();
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function handleUpdate(): Promise<void> {
     if (!onUpdate) return;
@@ -136,8 +146,8 @@ export function ClaudeCodeStatus({
         </SettingsRowCopy>
         <div className="flex shrink-0 flex-wrap gap-2">
           {ready || update?.running ? null : (
-            <Button type="button" variant="secondary" onClick={onCheckAgain}>
-              Check again
+            <Button type="button" variant="secondary" disabled={checking} onClick={() => void handleCheckAgain()}>
+              {checking ? "Checking…" : "Check again"}
             </Button>
           )}
           {canUpdate ? (
@@ -206,7 +216,10 @@ export function ClaudeCodeStatus({
 }
 
 /** Claude Code's status as a settings group, for the form that chooses it. */
-export function ClaudeCodeStatusCard(props: { status: ClaudeCodeStatusView | undefined; onCheckAgain: () => void }) {
+export function ClaudeCodeStatusCard(props: {
+  status: ClaudeCodeStatusView | undefined;
+  onCheckAgain: () => Promise<void>;
+}) {
   return (
     <SettingsGroup label="Claude Code">
       <SettingsCard>

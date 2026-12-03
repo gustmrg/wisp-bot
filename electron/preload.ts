@@ -220,7 +220,7 @@ const wispApi: WispApi = {
     ipcRenderer.on(WISP_IPC_CHANNELS.agentEvent, handleEvent);
     return () => ipcRenderer.removeListener(WISP_IPC_CHANNELS.agentEvent, handleEvent);
   },
-  getAiSettings: () => ipcRenderer.invoke(WISP_IPC_CHANNELS.getAiSettings),
+  getAiSettings: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.getAiSettings, request),
   saveAiSettings: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveAiSettings, request),
   saveAuxiliaryModel: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveAuxiliaryModel, request),
   saveProviderKey: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveProviderKey, request),

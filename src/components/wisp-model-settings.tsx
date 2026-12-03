@@ -32,10 +32,11 @@ import { Input } from "@/components/ui/input";
 export function WispModelSettings({ conversationId }: { conversationId: string }) {
   const [catalog, setCatalog] = useState<AiSettingsView | null>(null);
   const [view, setView] = useState<ConversationModelView | null>(null);
-  const [error, setError] = useState("");
+  const [modelError, setModelError] = useState("");
+  const [catalogError, setCatalogError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [loadRequest, setLoadRequest] = useState({ conversationId });
+  const [loadRequest, setLoadRequest] = useState(0);
   // How large the conversation is, to warn about models with a smaller context window.
   const [contextTokens, setContextTokens] = useState<number | null>(null);
   useEffect(() => {
@@ -51,48 +52,59 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
     };
   }, [conversationId]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadRequest explicitly reloads both resources.
   useEffect(() => {
     let active = true;
-    setError("");
-    void Promise.all([window.wisp.getAiSettings(), window.wisp.getConversationModel(loadRequest)])
-      .then(([settings, model]) => {
-        if (!active) return;
-        if (!settings.ok) throw new Error(settings.error.message);
-        if (!model.ok) throw new Error(model.error.message);
-        setCatalog(settings.value);
-        setView(model.value);
-      })
-      .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not load model settings.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [loadRequest]);
+    /** A status event can supersede a model request while its catalog request is still current. */
+    let modelRevision = 0;
+    let catalogRevision = 0;
+    setModelError("");
+    setCatalogError("");
 
-  useEffect(() => {
-    let active = true;
-    let revision = 0;
+    async function loadModel(): Promise<void> {
+      const revision = ++modelRevision;
+      try {
+        const result = await window.wisp.getConversationModel({ conversationId });
+        if (!result.ok) throw new Error(result.error.message);
+        if (!active || revision !== modelRevision) return;
+        setView(result.value);
+        setModelError("");
+      } catch (cause) {
+        if (active && revision === modelRevision)
+          setModelError(cause instanceof Error ? cause.message : "Could not load model settings.");
+      }
+    }
+
+    async function loadCatalog(): Promise<void> {
+      const revision = ++catalogRevision;
+      try {
+        const result = await window.wisp.getAiSettings();
+        if (!result.ok) throw new Error(result.error.message);
+        if (!active || revision !== catalogRevision) return;
+        setCatalog(result.value);
+        setCatalogError("");
+      } catch (cause) {
+        if (active && revision === catalogRevision)
+          setCatalogError(cause instanceof Error ? cause.message : "Could not load models.");
+      }
+    }
+
+    void loadModel();
+    void loadCatalog();
     const unsubscribe = window.wisp.subscribeToAgentEvents((event) => {
       if (
         event.conversationId !== conversationId ||
         (event.type !== "conversation_model_changed" && event.type !== "conversation_status")
       )
         return;
-      const current = ++revision;
-      void Promise.all([window.wisp.getConversationModel({ conversationId }), window.wisp.getAiSettings()])
-        .then(([model, settings]) => {
-          if (!active || current !== revision) return;
-          if (model.ok) setView(model.value);
-          if (settings.ok) setCatalog(settings.value);
-        })
-        .catch(() => undefined);
+      void loadModel();
+      if (event.type === "conversation_model_changed" || event.status === "configuration_required") void loadCatalog();
     });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [conversationId]);
+  }, [conversationId, loadRequest]);
 
   const applied = view?.applied ?? null;
   const appliedProvider = applied ? catalog?.providers.find(({ id }) => id === applied.providerId) : undefined;
@@ -114,7 +126,7 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
         setSaveError(result.error.message);
         return;
       }
-      setLoadRequest({ conversationId });
+      setLoadRequest((request) => request + 1);
     } catch {
       setSaveError(failure);
     } finally {
@@ -131,7 +143,7 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
         setSaveError(result.error.message);
         return;
       }
-      setLoadRequest({ conversationId });
+      setLoadRequest((request) => request + 1);
     } catch {
       setSaveError("Could not change the fallback model.");
     } finally {
@@ -148,17 +160,21 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
     );
   }
 
+  const retry = (error: string) => (
+    <>
+      <p role="alert" className="text-destructive">
+        {error}
+      </p>
+      <Button onClick={() => setLoadRequest((request) => request + 1)}>Retry</Button>
+    </>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
-        {!catalog || !view ? (
-          error ? (
-            <>
-              <p role="alert" className="text-destructive">
-                {error}
-              </p>
-              <Button onClick={() => setLoadRequest({ conversationId })}>Retry</Button>
-            </>
+        {!view ? (
+          modelError ? (
+            retry(modelError)
           ) : (
             <p role="status">Loading model settings…</p>
           )
@@ -179,7 +195,7 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
                       </p>
                     </div>
                   </div>
-                  {appliedModel && !appliedModel.input.includes("image") ? (
+                  {catalog && appliedModel && !appliedModel.input.includes("image") ? (
                     <NoImageInputNote className="mt-1.5" imageModel={imageModelName(catalog)} />
                   ) : null}
                 </>
@@ -193,55 +209,81 @@ export function WispModelSettings({ conversationId }: { conversationId: string }
               ) : null}
               {view.pending ? (
                 <p className="m-0 mt-2.5 break-all border-t border-border pt-2 text-xs text-dim">
-                  Switches to {modelName(catalog, view.pending)} after this turn
+                  Switches to {catalog ? modelName(catalog, view.pending) : view.pending.modelId} after this turn
                 </p>
               ) : null}
             </section>
-            <ModelSection
-              catalog={catalog}
-              view={view}
-              contextTokens={contextTokens}
-              disabled={saving}
-              onChange={(model) => void saveModel(model, "Could not change this Wisp's model.")}
-            />
-            {reasoning && canChooseThinkingLevel(reasoningModel) ? (
-              <section aria-label="Reasoning" className="rounded-lg border border-border bg-card p-3">
-                <ThinkingLevelRow
-                  id="wisp-thinking-level"
-                  stacked
-                  model={reasoningModel}
-                  value={keepThinkingLevel(reasoning.thinkingLevel ?? "off", reasoningModel)}
-                  disabled={saving || !override}
-                  onChange={(level) => void changeThinkingLevel(level)}
+            {!catalog ? (
+              catalogError ? (
+                retry(catalogError)
+              ) : (
+                <ModelCatalogSkeleton />
+              )
+            ) : (
+              <>
+                <ModelSection
+                  catalog={catalog}
+                  view={view}
+                  contextTokens={contextTokens}
+                  disabled={saving}
+                  onChange={(model) => void saveModel(model, "Could not change this Wisp's model.")}
                 />
-                {override ? null : (
-                  <p className="m-0 mt-1.5 text-xs leading-relaxed text-dim">
-                    Set with the global model in Settings → AI Model.
+                {reasoning && canChooseThinkingLevel(reasoningModel) ? (
+                  <section aria-label="Reasoning" className="rounded-lg border border-border bg-card p-3">
+                    <ThinkingLevelRow
+                      id="wisp-thinking-level"
+                      stacked
+                      model={reasoningModel}
+                      value={keepThinkingLevel(reasoning.thinkingLevel ?? "off", reasoningModel)}
+                      disabled={saving || !override}
+                      onChange={(level) => void changeThinkingLevel(level)}
+                    />
+                    {override ? null : (
+                      <p className="m-0 mt-1.5 text-xs leading-relaxed text-dim">
+                        Set with the global model in Settings → AI Model.
+                      </p>
+                    )}
+                  </section>
+                ) : null}
+                <FallbackSection
+                  catalog={catalog}
+                  view={view}
+                  disabled={saving}
+                  onChange={(fallback) => void changeFallback(fallback)}
+                />
+                {saveError ? (
+                  <p role="alert" className="m-0 text-destructive">
+                    {saveError}
                   </p>
-                )}
-              </section>
-            ) : null}
-            <FallbackSection
-              catalog={catalog}
-              view={view}
-              disabled={saving}
-              onChange={(fallback) => void changeFallback(fallback)}
-            />
-            {saveError ? (
-              <p role="alert" className="m-0 text-destructive">
-                {saveError}
-              </p>
-            ) : null}
-            {applied && appliedProvider && !appliedProvider.credentialConfigured ? (
-              <p role="alert" className="m-0 text-destructive">
-                {appliedProvider.id === CLAUDE_CODE_PROVIDER
-                  ? `${claudeCodeUnavailableMessage(catalog?.claudeCode)} See Settings → Providers.`
-                  : "Add this provider's API key in Settings → Providers."}
-              </p>
-            ) : null}
+                ) : null}
+                {applied && appliedProvider && !appliedProvider.credentialConfigured ? (
+                  <p role="alert" className="m-0 text-destructive">
+                    {appliedProvider.id === CLAUDE_CODE_PROVIDER
+                      ? `${claudeCodeUnavailableMessage(catalog?.claudeCode)} See Settings → Providers.`
+                      : "Add this provider's API key in Settings → Providers."}
+                  </p>
+                ) : null}
+              </>
+            )}
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Holds the place of the model, reasoning and fallback choices while the catalog loads. */
+function ModelCatalogSkeleton() {
+  const block = "rounded-lg border border-border bg-card p-3";
+  const bar = "rounded-md bg-muted motion-safe:animate-pulse";
+  return (
+    <div role="status" aria-label="Loading models" className="flex flex-col gap-3">
+      {["model", "fallback"].map((section) => (
+        <div key={section} className={block}>
+          <div className={`${bar} h-3 w-24`} />
+          <div className={`${bar} mt-2.5 h-9 w-full`} />
+        </div>
+      ))}
     </div>
   );
 }

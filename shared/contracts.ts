@@ -435,6 +435,11 @@ export interface AiSettingsView {
   catalogError: string | null;
 }
 
+export interface GetAiSettingsRequest {
+  /** Wait for a Claude Code status check even while the last result is still fresh. */
+  refreshClaudeCode?: boolean;
+}
+
 export interface SaveAiSettingsRequest {
   selection: ModelSelection;
   apiKey?: string;
@@ -932,7 +937,7 @@ export interface WispApi {
   getConversationModel(request: ConversationRequest): Promise<BackendResult<ConversationModelView>>;
   disposeConversation(request: ConversationRequest): Promise<EmptyResult>;
   subscribeToAgentEvents(listener: (event: SequencedConversationAgentEvent) => void): () => void;
-  getAiSettings(): Promise<BackendResult<AiSettingsView>>;
+  getAiSettings(request?: GetAiSettingsRequest): Promise<BackendResult<AiSettingsView>>;
   saveAiSettings(request: SaveAiSettingsRequest): Promise<BackendResult<AiSettingsView>>;
   saveAuxiliaryModel(request: SaveAuxiliaryModelRequest): Promise<BackendResult<AiSettingsView>>;
   saveProviderKey(request: SaveProviderKeyRequest): Promise<BackendResult<AiSettingsView>>;

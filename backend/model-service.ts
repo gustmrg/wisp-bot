@@ -11,6 +11,7 @@ import {
   type AuxiliaryTask,
   type FallbackModelUnavailableReason,
   type FallbackModelView,
+  type GetAiSettingsRequest,
   type ModelSelection,
   type ModelSummary,
   type ProviderSignInView,
@@ -267,7 +268,7 @@ export class ModelService {
     this.signIn?.controller.abort();
   }
 
-  async getView(): Promise<AiSettingsView> {
+  async getView({ refreshClaudeCode = false }: GetAiSettingsRequest = {}): Promise<AiSettingsView> {
     const credentialTypes = new Map((await this.credentials.list()).map(({ providerId, type }) => [providerId, type]));
     const providers: ProviderSummary[] = this.runtime
       .getProviders()
@@ -291,7 +292,7 @@ export class ModelService {
       .sort(compareByName);
 
     const credentialProviders: ReadonlySet<string> = new Set(credentialTypes.keys());
-    const claudeCode = await this.claudeCodeStatus();
+    const claudeCode = await (refreshClaudeCode ? this.claudeCodeStatus(true) : this.knownClaudeCodeStatus());
     if (claudeCode) {
       providers.push({
         id: CLAUDE_CODE_PROVIDER,
@@ -934,13 +935,25 @@ export class ModelService {
   }
 
   /** The latest Claude Code status, checking again when it is stale; undefined without Claude Code support. */
-  private async claudeCodeStatus(): Promise<ClaudeCodeStatusView | undefined> {
+  private async claudeCodeStatus(force = false): Promise<ClaudeCodeStatusView | undefined> {
     if (!this.claudeCode) return undefined;
     try {
-      return await this.claudeCode.refresh();
+      return await this.claudeCode.refresh(force);
     } catch {
       return this.claudeCode.current() ?? { state: "checking" };
     }
+  }
+
+  /**
+   * The Claude Code status already known, checked again in the background,
+   * for views: a check runs `claude auth status`, which takes seconds on a
+   * slow server. Only the first check, with nothing known yet, is awaited.
+   */
+  private async knownClaudeCodeStatus(): Promise<ClaudeCodeStatusView | undefined> {
+    const known = this.claudeCode?.current();
+    if (!known) return this.claudeCodeStatus();
+    void this.claudeCodeStatus();
+    return known;
   }
 
   private async assertClaudeCodeReady(code: "invalid_configuration" | "configuration_required"): Promise<void> {
