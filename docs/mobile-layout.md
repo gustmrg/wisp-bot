@@ -104,12 +104,13 @@ opens its settings.
 ## Settings
 
 The Settings overview starts with a profile card. One row shows the person's name
-and opens General. The other shows where the Wisps run, the connection state,
+and opens **Profile & memory**. The other shows where the Wisps run, the connection state,
 and, in the browser app, this device's name, and opens Connections. Under it,
 a row of the Wisps in their colors, with how many there are, leads back to
-the list. Below, the sections are grouped by theme; each has an icon, a
-title, and a one-line description, and the sections of a group share one
-card.
+the list. Below, the sections are grouped into **App** and **Environment**, in the
+[same order as on the desktop](application-settings.md#application-settings-and-status), with **About** last
+on its own card. Each has an icon, a title, and a one-line description, and
+the sections of a group share one card.
 
 ## Draft and input behavior
 

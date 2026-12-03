@@ -744,14 +744,14 @@
     border-width: 0 1px 1px;
     border-radius: 0;
   }
-  .mobile-settings-group h3 + .settings-nav-button {
+  .mobile-settings-group .settings-nav-button:first-of-type {
     border-top-width: 1px;
     border-radius: 20px 20px 0 0;
   }
   .mobile-settings-group .settings-nav-button:last-child {
     border-radius: 0 0 20px 20px;
   }
-  .mobile-settings-group h3 + .settings-nav-button:last-child {
+  .mobile-settings-group .settings-nav-button:first-of-type:last-child {
     border-radius: 20px;
   }
   .mobile-settings-group .settings-nav-button svg:first-child {
