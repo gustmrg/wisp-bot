@@ -537,8 +537,9 @@ connection is left alone. A device that was revoked asks to pair again
 and never pairs again on its own. Pairing credentials are kept with the
 system keychain; without one, the app pairs again after every restart.
 
-Attaching files works on any server: the app opens this computer's file picker
-and uploads the files into the Wisp's workspace `inbox/` folder, with the same
+Attaching files works on any server: the app opens this computer's file picker,
+or takes images dropped on the message field, and uploads the files into the
+Wisp's workspace `inbox/` folder, with the same
 workspace size limit and 20 files per message. Opening a Wisp's folder needs a
 screen on the server's computer and is not available on a server on another
 machine. Signing in to an MCP server with OAuth opens this computer's browser
@@ -708,8 +709,8 @@ The browser app is the same Wisp with a few differences:
 
 - It always uses the server that served it. **Settings → Connections** shows
   that server and **Sign out of this browser**, which revokes the device.
-- Attaching files uses the browser's file picker and uploads the files to the
-  server.
+- Attaching files uses the browser's file picker, or images dropped on the
+  message field, and uploads the files to the server.
 - Opening a Wisp's folder, updates, and launch at login belong to the desktop
   app and are hidden or report that they are unavailable.
 - Signing in to an MCP server with OAuth shows the sign-in page to open and a

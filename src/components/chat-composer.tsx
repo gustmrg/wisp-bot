@@ -4,6 +4,7 @@ import {
   CircleAlertIcon,
   EyeOffIcon,
   FileIcon,
+  ImageIcon,
   LoaderCircleIcon,
   MessageSquarePlusIcon,
   MicIcon,
@@ -12,7 +13,7 @@ import {
   SquareIcon,
   XIcon,
 } from "lucide-react";
-import type { FormEvent, KeyboardEvent, ReactNode } from "react";
+import type { DragEvent, FormEvent, KeyboardEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { fileSuggestions, memberSuggestions, useMentionSuggestions } from "@/components/mention-suggestions";
@@ -39,6 +40,7 @@ import { chatName } from "@/lib/chat-schema";
 import type { VoiceLanguage, VoiceModelChoice, VoiceProviderId } from "../../shared/voice";
 import {
   attachmentsNeedingVision,
+  isImageAttachment,
   messageWithAttachments,
   splitMessageAttachments,
   type AttachWorkspaceFilesProgress,
@@ -113,7 +115,21 @@ export function ChatComposer({
   // What attaching is doing, shown in a chip in the composer; null when not attaching.
   const [attachStatus, setAttachStatus] = useState<string | null>(null);
   const attaching = attachStatus !== null;
-  const [attachError, setAttachError] = useState("");
+  // "Try again" attaches the same way: the picker again, or the same dropped files. Absent when it cannot help.
+  const [attachError, setAttachError] = useState<{ message: string; retry?: () => void } | null>(null);
+  // Files dragged over the composer, while it can take them. Counted, since entering a child leaves the parent.
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  useEffect(() => {
+    if (!dragging) return;
+    // A drag cancelled over the composer may end without a dragleave; the page gets no pointer moves until it ends.
+    const reset = () => {
+      dragDepth.current = 0;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", reset);
+    return () => window.removeEventListener("pointermove", reset);
+  }, [dragging]);
   // Cancels the attach in progress; a result that arrives after it is ignored.
   const attachAbort = useRef<AbortController | null>(null);
   useEffect(() => () => attachAbort.current?.abort(), []);
@@ -203,7 +219,7 @@ export function ChatComposer({
   function submit(text: string, files: ReadonlyArray<WorkspaceAttachment>): void {
     setDraft("");
     setAttachments([]);
-    setAttachError("");
+    setAttachError(null);
     onSend(messageWithAttachments(text, files));
   }
 
@@ -246,7 +262,7 @@ export function ChatComposer({
     setScheduledAt(null);
     setDraft("");
     setAttachments([]);
-    setAttachError("");
+    setAttachError(null);
     textareaRef.current?.focus();
   }
 
@@ -351,14 +367,22 @@ export function ChatComposer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [voiceShortcutEnabled, voiceAvailable, voice.shortcut, cancelVoiceInput]);
 
-  async function attachFiles(): Promise<void> {
+  /** Opens the file picker, or sends `dropped`, the files dropped on the composer. */
+  async function attachFiles(dropped?: ReadonlyArray<File>): Promise<void> {
     const controller = new AbortController();
     attachAbort.current = controller;
     setAttachStatus("Attaching files…");
-    setAttachError("");
+    setAttachError(null);
+    const retry = () => void attachFiles(dropped);
     try {
+      const files =
+        dropped &&
+        (await Promise.all(
+          dropped.map(async (file) => ({ name: file.name, content: new Uint8Array(await file.arrayBuffer()) })),
+        ));
+      if (controller.signal.aborted) return;
       const result = await window.wisp.attachWorkspaceFiles(
-        { conversationId: chat.id },
+        { conversationId: chat.id, ...(files ? { files } : {}) },
         {
           signal: controller.signal,
           onProgress: (progress) => {
@@ -368,19 +392,46 @@ export function ChatComposer({
       );
       if (controller.signal.aborted) return;
       if (!result.ok) {
-        setAttachError(result.error.message);
+        setAttachError({ message: result.error.message, retry });
         return;
       }
       const added = result.value.files;
       setAttachments((current) => [...current, ...added.filter((file) => !current.some((c) => c.path === file.path))]);
     } catch {
-      if (!controller.signal.aborted) setAttachError("Could not attach files.");
+      if (!controller.signal.aborted) setAttachError({ message: "Could not attach files.", retry });
     } finally {
       if (attachAbort.current === controller) {
         attachAbort.current = null;
         setAttachStatus(null);
       }
     }
+  }
+
+  // Attaching is offered only when talking with one Wisp, and not while recording.
+  const canDropFiles = chat.kind === "wisp" && !attaching && !recording;
+
+  /** Dragging files from elsewhere, not text or a link: the composer never lets the page open them. */
+  function handleDrag(event: DragEvent<HTMLFormElement>): boolean {
+    if (!event.dataTransfer.types.includes("Files")) return false;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = canDropFiles ? "copy" : "none";
+    return true;
+  }
+
+  async function dropFiles(files: ReadonlyArray<File>): Promise<void> {
+    const images = files.filter((file) => isImageAttachment(file.name));
+    const others = files.filter((file) => !isImageAttachment(file.name));
+    textareaRef.current?.focus();
+    if (images.length) await attachFiles(images);
+    if (!others.length) return;
+    const skipped =
+      others.length === 1
+        ? `${others[0]!.name} isn't an image, so it wasn't attached.`
+        : `${others.length} files aren't images, so they weren't attached.`;
+    // A failure attaching the images says more than the files that were left out.
+    setAttachError(
+      (current) => current ?? { message: `${skipped} Drop JPG, PNG, GIF, WebP or BMP files, or use Attach files.` },
+    );
   }
 
   function cancelAttach(): void {
@@ -692,7 +743,27 @@ export function ChatComposer({
   }
 
   return (
-    <form className="chat-composer relative flex-none px-3 pb-3" onSubmit={handleSubmit}>
+    <form
+      className="chat-composer relative flex-none px-3 pb-3"
+      onSubmit={handleSubmit}
+      onDragEnter={(event) => {
+        if (!handleDrag(event) || !canDropFiles) return;
+        dragDepth.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={handleDrag}
+      onDragLeave={() => {
+        if (!dragDepth.current) return;
+        dragDepth.current -= 1;
+        if (!dragDepth.current) setDragging(false);
+      }}
+      onDrop={(event) => {
+        if (!handleDrag(event)) return;
+        dragDepth.current = 0;
+        setDragging(false);
+        if (canDropFiles) void dropFiles([...event.dataTransfer.files]);
+      }}
+    >
       {mentions.list}
       <div className="pl-2.5 text-xs text-dim not-empty:pb-2" role="status">
         {emptyCircle ? (
@@ -764,12 +835,12 @@ export function ChatComposer({
             ) : null}
           </ComposerError>
         ) : scheduleError || attachError || error ? (
-          <ComposerError message={scheduleError || attachError || error || ""}>
-            {attachError && !scheduleError && chat.kind === "wisp" ? (
+          <ComposerError message={scheduleError || attachError?.message || error || ""}>
+            {attachError?.retry && !scheduleError && chat.kind === "wisp" ? (
               <button
                 type="button"
                 className="font-medium text-foreground underline underline-offset-2"
-                onClick={() => void attachFiles()}
+                onClick={attachError.retry}
               >
                 Try again
               </button>
@@ -789,11 +860,19 @@ export function ChatComposer({
       <div
         ref={boxRef}
         className={cn(
-          "composer-box mx-auto w-full max-w-[1400px] rounded-2xl border border-border bg-muted p-1.5 transition-[border-color] duration-[120ms] focus-within:border-ring",
+          "composer-box relative mx-auto w-full max-w-[1400px] rounded-2xl border border-border bg-muted p-1.5 transition-[border-color] duration-[120ms] focus-within:border-ring",
           recording && "border-destructive/60 focus-within:border-destructive/60",
+          dragging && "border-dashed border-primary focus-within:border-primary",
         )}
         data-recording={recording || undefined}
+        data-dragging={dragging || undefined}
       >
+        {dragging ? (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-muted/90 text-sm font-medium text-foreground [&_svg]:size-4">
+            <ImageIcon aria-hidden="true" />
+            Drop images to attach
+          </div>
+        ) : null}
         <div className="composer-input flex items-end gap-1">
           {leadButton()}
           <div className="composer-field flex min-w-0 flex-1 flex-col">

@@ -376,16 +376,24 @@ export class ConnectionManager {
     operation: RuntimeOperation,
     payload: unknown,
   ): Promise<BackendResult<unknown>> {
-    // A server on another computer cannot open this computer's file picker: the app does, and sends the files.
-    return operation === "attachWorkspaceFiles" && managed.profile.id !== LOCAL_CONNECTION_ID
+    if (operation !== "attachWorkspaceFiles") return managed.session.call(operation, payload);
+    // A server on another computer cannot open this computer's file picker, and dropped files have no path
+    // a server could copy: the app sends the files.
+    const dropped = (payload as { files?: unknown } | null)?.files !== undefined;
+    return dropped || managed.profile.id !== LOCAL_CONNECTION_ID
       ? this.attachFromThisComputer(managed.session, payload)
       : managed.session.call(operation, payload);
   }
 
   private async attachFromThisComputer(session: RemoteSession, payload: unknown): Promise<BackendResult<unknown>> {
-    const conversationId = (payload as { conversationId?: unknown } | null)?.conversationId;
+    const request = (payload ?? {}) as { conversationId?: unknown; files?: unknown };
+    const { conversationId } = request;
     if (typeof conversationId !== "string" || !conversationId || conversationId.length > 128) {
       return invalidResult("The request is invalid.");
+    }
+    if (request.files !== undefined) {
+      const dropped = droppedFiles(request.files);
+      return dropped ? session.attachFiles(conversationId, dropped) : invalidResult("The request is invalid.");
     }
     const files: Array<{ name: string; content: Blob }> = [];
     for (const file of await this.options.selectFiles()) {
@@ -1086,6 +1094,18 @@ function phaseOf(phase: RemoteSessionPhase, local: boolean): ConnectionPhase {
 
 function directTransport(url: string): RemoteTransport {
   return { baseUrl: url, closed: new Promise(() => undefined), close: () => undefined };
+}
+
+/** Files dropped on the composer, as bytes; undefined when the page sent anything else. */
+function droppedFiles(value: unknown): Array<{ name: string; content: Blob }> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const files: Array<{ name: string; content: Blob }> = [];
+  for (const file of value) {
+    const { name, content } = (file ?? {}) as { name?: unknown; content?: unknown };
+    if (typeof name !== "string" || !name || name.length > 255 || !(content instanceof Uint8Array)) return undefined;
+    files.push({ name, content: new Blob([content as Uint8Array<ArrayBuffer>]) });
+  }
+  return files;
 }
 
 function invalidResult(message: string): BackendResult<never> {

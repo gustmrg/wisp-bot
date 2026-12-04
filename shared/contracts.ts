@@ -75,6 +75,7 @@ import type {
 } from "./storage.js";
 import type {
   AttachWorkspaceFilesOptions,
+  AttachWorkspaceFilesRequest,
   AttachWorkspaceFilesResult,
   BrowserScreenshot,
   BrowserScreenshotRequest,
@@ -1088,11 +1089,12 @@ export interface WispApi {
   /** Opens the Wisp's skills folder, creating it on first use. */
   openSkillsFolder(request: ConversationRequest): Promise<EmptyResult>;
   /**
-   * Shows a native file picker and copies the chosen files into the Wisp's workspace inbox. `options` stay
-   * in the page: only a browser sending files itself reports progress and can be cancelled.
+   * Shows a native file picker, or takes the files dropped on the composer, and puts them in the Wisp's
+   * workspace inbox. `options` stay in the page: only a browser sending files itself reports progress and
+   * can be cancelled.
    */
   attachWorkspaceFiles(
-    request: ConversationRequest,
+    request: AttachWorkspaceFilesRequest,
     options?: AttachWorkspaceFilesOptions,
   ): Promise<BackendResult<AttachWorkspaceFilesResult>>;
   /** The files in a Wisp's workspace best matching what follows an `@`, for mentioning them in a message. */

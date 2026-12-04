@@ -11,7 +11,7 @@ import type {
 } from "../../shared/connections";
 import type { BackendResult, WispApi } from "../../shared/contracts";
 import { isRuntimeOperation, RUNTIME_OPERATIONS } from "../../shared/runtime-operations";
-import type { AttachWorkspaceFilesOptions } from "../../shared/workspace";
+import type { AttachWorkspaceFilesOptions, AttachWorkspaceFilesRequest } from "../../shared/workspace";
 
 /** The browser app's single connection: the server that served it. */
 export const WEB_CONNECTION_ID = "server";
@@ -255,10 +255,12 @@ export function createWebWispApi(options: WebApiOptions): WispApi {
   }
   // The server has no screen here: the browser picks the files and sends them.
   const pickFiles = options.pickFiles ?? pickFilesWithInput;
-  api.attachWorkspaceFiles = async (request: { conversationId: string }, attach: AttachWorkspaceFilesOptions = {}) =>
+  api.attachWorkspaceFiles = async (request: AttachWorkspaceFilesRequest, attach: AttachWorkspaceFilesOptions = {}) =>
     session.attachFiles(
       request.conversationId,
-      (await pickFiles(attach.signal)).map((file) => ({ name: file.name, content: file })),
+      request.files
+        ? request.files.map(({ name, content }) => ({ name, content: new Blob([content]) }))
+        : (await pickFiles(attach.signal)).map((file) => ({ name: file.name, content: file })),
       attach,
     );
   return api as unknown as WispApi;
