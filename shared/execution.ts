@@ -22,6 +22,14 @@ export function commandsEnabled(mode: ExecutionMode | string | undefined): boole
 /** A Wisp's browser closes after this long without being used; its pages and sign-ins go with it. */
 export const BROWSER_IDLE_MS = 10 * 60 * 1000;
 
+/** Folder inside a Wisp's workspace receiving browser screenshots. */
+export const BROWSER_SCREENSHOTS_DIRECTORY = "screenshots";
+
+/** A screenshot's path relative to the workspace, as the browser tool names it: `screenshots/<name>.jpg`. */
+export function isBrowserScreenshotPath(value: string): boolean {
+  return /^screenshots\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.jpg$/.test(value);
+}
+
 /** A container stops after this long without a command and starts again on the next one. */
 export const CONTAINER_IDLE_MS = 30 * 60 * 1000;
 /** Container folder that holds the Wisp's workspace, the same files its file tools see. */

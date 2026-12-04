@@ -18,6 +18,8 @@ import path from "node:path";
 
 import ignore, { type Ignore } from "ignore";
 
+import type { TurnItem } from "../shared/contracts.js";
+import { isBrowserScreenshotPath } from "../shared/execution.js";
 import { rankFilePaths } from "../shared/file-mentions.js";
 import {
   MAX_ATTACHMENTS_PER_REQUEST,
@@ -28,6 +30,8 @@ import {
   diskReserveMessage,
   unlimitedWorkspaceRoom,
   type AttachWorkspaceFilesResult,
+  type BrowserScreenshot,
+  type BrowserScreenshotRequest,
   type SearchWorkspaceFilesRequest,
   type WorkspaceAttachment,
   type WorkspaceFileSearch,
@@ -36,6 +40,10 @@ import {
 import type { ImportSkillRequest, SkillView } from "../shared/skills.js";
 import { WispBackendError } from "./backend-error.js";
 import { parseSkillDocument, SkillStore } from "./skill-store.js";
+import { resolveWorkspacePath } from "./workspace-path.js";
+
+/** Largest screenshot sent to a client; the browser tool's are far smaller. */
+const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
 
 /** Folder inside a Wisp's config directory that holds its skills. */
 export const SKILLS_DIRECTORY = "skills";
@@ -311,6 +319,8 @@ export interface WorkspaceServiceOptions {
   acquireWrite?: (conversationId: string) => () => void;
   /** Folder that holds every Wisp's workspace, where a new Wisp's workspace is created. */
   workspaceRoot?: string;
+  /** A step of a message in a conversation, stored or still in its running turn. */
+  findStep?: (conversationId: string, messageId: string, stepId: string) => Promise<TurnItem | undefined>;
 }
 
 /**
@@ -459,6 +469,35 @@ export class WorkspaceService {
     }
     const files = await cached.files;
     return { paths: rankFilePaths(files, query), empty: !files.length };
+  }
+
+  /**
+   * The screenshot a browser step saved. The client names the step, never a
+   * path: the path comes from the step the backend recorded, and must still
+   * be a screenshot inside the conversation's workspace.
+   */
+  async readBrowserScreenshot({
+    conversationId,
+    messageId,
+    stepId,
+  }: BrowserScreenshotRequest): Promise<BrowserScreenshot> {
+    const step = await this.options.findStep?.(conversationId, messageId, stepId);
+    const relativePath = step?.type === "browser" ? step.screenshot : undefined;
+    if (!relativePath || !isBrowserScreenshotPath(relativePath)) {
+      throw new WispBackendError("not_found", "This step has no screenshot.");
+    }
+    const { workspaceDirectory } = this.workspace(conversationId);
+    let file: string;
+    try {
+      file = (await resolveWorkspacePath(workspaceDirectory, relativePath, false)).canonicalPath;
+    } catch {
+      throw new WispBackendError("not_found", "The screenshot is no longer in the workspace.");
+    }
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_SCREENSHOT_BYTES) {
+      throw new WispBackendError("not_found", "The screenshot is no longer in the workspace.");
+    }
+    return { mimeType: "image/jpeg", data: (await readFile(file)).toString("base64") };
   }
 
   async attach(conversationId: string): Promise<AttachWorkspaceFilesResult> {

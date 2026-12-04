@@ -24,7 +24,9 @@ import {
   safeFileName,
   validateProjectDirectory,
   WorkspaceService,
+  type WorkspaceServiceOptions,
 } from "../backend/workspace-service.js";
+import type { TurnItem } from "../shared/contracts.js";
 import {
   messagePreview,
   messageWithAttachments,
@@ -44,7 +46,11 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-async function setup(selected: string[] = [], freeDiskBytes?: (directory: string) => Promise<number>) {
+async function setup(
+  selected: string[] = [],
+  freeDiskBytes?: (directory: string) => Promise<number>,
+  findStep?: WorkspaceServiceOptions["findStep"],
+) {
   const root = await mkdtemp(path.join(os.tmpdir(), "wisp-workspace-"));
   directories.push(root);
   const dataDirectory = path.join(root, "data");
@@ -79,6 +85,7 @@ async function setup(selected: string[] = [], freeDiskBytes?: (directory: string
     dataDirectory,
     workspaceRoot: path.join(dataDirectory, "workspaces"),
     ...(freeDiskBytes ? { freeDiskBytes } : {}),
+    ...(findStep ? { findStep } : {}),
   });
   return {
     root,
@@ -270,6 +277,42 @@ describe("WorkspaceService", () => {
 
     free = WORKSPACE_DISK_RESERVE_BYTES + 100;
     await expect(service.attach("atlas")).resolves.toMatchObject({ files: [{ name: "big.bin", size: 20 }] });
+  });
+
+  it("reads a browser step's screenshot by the step, and nothing a step does not name", async () => {
+    const step = (fields: Partial<Extract<TurnItem, { type: "browser" }>>): TurnItem => ({
+      id: "call-1",
+      toolName: "browser",
+      status: "completed",
+      startedAt: "2026-12-03T09:05:07.000Z",
+      type: "browser",
+      action: "screenshot",
+      ...fields,
+    });
+    let found: TurnItem | undefined = step({ screenshot: "screenshots/2026-12-03_09-05-07_example.com.jpg" });
+    const findStep = vi.fn(async () => found);
+    const { service, workspaceDirectory } = await setup([], undefined, findStep);
+    await mkdir(path.join(workspaceDirectory, "screenshots"));
+    await writeFile(path.join(workspaceDirectory, "screenshots", "2026-12-03_09-05-07_example.com.jpg"), "JPEG");
+    await writeFile(path.join(workspaceDirectory, "notes.jpg"), "private");
+    const request = { conversationId: "atlas", messageId: "work-1", stepId: "call-1" };
+
+    await expect(service.readBrowserScreenshot(request)).resolves.toEqual({
+      mimeType: "image/jpeg",
+      data: Buffer.from("JPEG").toString("base64"),
+    });
+    expect(findStep).toHaveBeenCalledWith("atlas", "work-1", "call-1");
+
+    for (const missing of [
+      undefined,
+      step({}),
+      step({ screenshot: "notes.jpg" }),
+      step({ screenshot: "screenshots/../notes.jpg" }),
+      step({ screenshot: "screenshots/2026-12-04_00-00-00_example.com.jpg" }),
+    ]) {
+      found = missing;
+      await expect(service.readBrowserScreenshot(request)).rejects.toMatchObject({ code: "not_found" });
+    }
   });
 
   it("searches workspace files shallowest first, case-insensitively", async () => {

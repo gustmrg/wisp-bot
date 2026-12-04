@@ -105,6 +105,7 @@ export const RUNTIME_OPERATIONS = [
   "openSkillsFolder",
   "attachWorkspaceFiles",
   "searchWorkspaceFiles",
+  "getBrowserScreenshot",
   "getStorageSummary",
   "listStorageDirectory",
   "prepareStorageCleanup",

@@ -702,6 +702,7 @@ function ChatPanel({
                     onAnswer={answerPrompt}
                     onRetry={retry}
                     processStates={processStates}
+                    conversationId={chat.id}
                   />
                 </div>
               );

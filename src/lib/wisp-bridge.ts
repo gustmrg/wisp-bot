@@ -118,6 +118,7 @@ const REQUIRED_WISP_METHODS = [
   "openSkillsFolder",
   "attachWorkspaceFiles",
   "searchWorkspaceFiles",
+  "getBrowserScreenshot",
   "getStorageSummary",
   "listStorageDirectory",
   "prepareStorageCleanup",

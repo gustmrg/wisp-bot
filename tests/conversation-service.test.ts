@@ -937,6 +937,8 @@ describe("ConversationService", () => {
     translator.handle({ type: "agent_start" });
     translator.handle({ type: "tool_execution_start", toolCallId: "a", toolName: "read", args: { path: "a.ts" } });
     translator.handle({ type: "tool_execution_end", toolCallId: "a", toolName: "read", isError: false });
+    // A step can be found while its group is still live, before it is stored.
+    await expect(service.findStep("one", "request-1:work", "a")).resolves.toMatchObject({ type: "file_read" });
     text("Found it.");
     translator.handle({
       type: "tool_execution_start",
@@ -989,6 +991,11 @@ describe("ConversationService", () => {
     });
     // Only the reply's two parts are news, and the preview is its text.
     expect(one).toMatchObject({ preview: "Running the tests.", unreadCount: 2 });
+    await expect(restored.findStep("one", "request-1:work:2", "b")).resolves.toMatchObject({
+      type: "command_execution",
+    });
+    await expect(restored.findStep("one", "request-1:work:2", "a")).resolves.toBeUndefined();
+    await expect(restored.findStep("one", "request-1", "a")).resolves.toBeUndefined();
     await restored.dispose();
   });
 

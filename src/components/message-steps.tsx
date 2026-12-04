@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -147,6 +147,7 @@ const BROWSER_ACTIONS: Readonly<Record<string, [string, string]>> = {
   back: ["Going back", "Went back"],
   wait: ["Waiting for the page", "Waited for the page"],
   screenshot: ["Taking a screenshot", "Took a screenshot"],
+  errors: ["Checking the page for errors", "Checked the page for errors"],
   close: ["Closing the browser", "Closed the browser"],
 };
 
@@ -328,18 +329,85 @@ function StepRow({ step, processStates }: { step: TurnItem; processStates?: Proc
   );
 }
 
+type ScreenshotStep = Extract<TurnItem, { type: "browser" }> & { screenshot: string };
+
+function isScreenshotStep(step: TurnItem): step is ScreenshotStep {
+  return step.type === "browser" && step.status === "completed" && Boolean(step.screenshot);
+}
+
+/** A screenshot a browser step saved, asked for by the step; the server finds the file. */
+function StepScreenshot({
+  conversationId,
+  messageId,
+  step,
+}: {
+  conversationId: string;
+  messageId: string;
+  step: ScreenshotStep;
+}) {
+  const [image, setImage] = useState<{ stepId: string; src: string | null } | null>(null);
+  const [whole, setWhole] = useState(false);
+  useEffect(() => {
+    let current = true;
+    // Started inside the promise, so a missing app bridge fails like a missing file.
+    Promise.resolve()
+      .then(() => window.wisp.getBrowserScreenshot({ conversationId, messageId, stepId: step.id }))
+      .then(
+        (response) => (response.ok ? `data:${response.value.mimeType};base64,${response.value.data}` : null),
+        () => null,
+      )
+      .then((src) => {
+        if (current) setImage({ stepId: step.id, src });
+      });
+    return () => {
+      current = false;
+    };
+  }, [conversationId, messageId, step.id]);
+  const src = image?.stepId === step.id ? image.src : undefined;
+  const page = step.pageTitle ?? (step.url ? hostOf(step.url) : "the page");
+  return (
+    <figure className="message-step-screenshot">
+      {src ? (
+        <button
+          type="button"
+          className="message-step-screenshot-frame"
+          data-whole={whole || undefined}
+          aria-expanded={whole}
+          aria-label={whole ? "Show less of the screenshot" : "Show the whole screenshot"}
+          onClick={() => setWhole((value) => !value)}
+        >
+          <img src={src} alt={`Screenshot of ${page}`} />
+        </button>
+      ) : (
+        <div className="message-step-screenshot-missing">
+          {src === null ? "The screenshot is no longer in the workspace." : "Loading the screenshot…"}
+        </div>
+      )}
+      <figcaption>
+        <code>{step.screenshot}</code>
+      </figcaption>
+    </figure>
+  );
+}
+
 /**
  * The steps a reply took between two of its parts, folded into one line that
- * says what they did; opened, one line per step.
+ * says what they did; opened, one line per step. Screenshots show below it
+ * either way, since they are what the person asked to see.
  */
 export function MessageSteps({
   steps,
   processStates,
+  conversationId,
+  messageId,
 }: {
   steps: ReadonlyArray<TurnItem>;
   processStates?: ProcessStates;
+  conversationId?: string;
+  messageId?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const screenshots = conversationId && messageId ? steps.filter(isScreenshotStep) : [];
   const current = [...steps].reverse().find(({ status }) => status === "running");
   const failed = stepsFailed(steps);
   const failures = steps.filter(({ status }) => status === "failed").length;
@@ -376,6 +444,11 @@ export function MessageSteps({
           ))}
         </ol>
       ) : null}
+      {conversationId && messageId
+        ? screenshots.map((step) => (
+            <StepScreenshot key={step.id} conversationId={conversationId} messageId={messageId} step={step} />
+          ))
+        : null}
     </section>
   );
 }

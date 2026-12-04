@@ -891,6 +891,47 @@
 .message-steps[data-open] .message-steps-chevron {
   transform: rotate(90deg);
 }
+/* A screenshot a step saved: the top of the page until opened whole. */
+.message-step-screenshot {
+  margin: 8px 0 0;
+}
+.message-step-screenshot-frame {
+  display: block;
+  max-width: min(640px, 100%);
+  max-height: 360px;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  cursor: zoom-in;
+}
+.message-step-screenshot-frame[data-whole] {
+  max-height: none;
+  cursor: zoom-out;
+}
+.message-step-screenshot-frame:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.message-step-screenshot-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.message-step-screenshot-missing {
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+.message-step-screenshot figcaption {
+  margin-top: 4px;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+}
 .message-steps-list {
   display: flex;
   flex-direction: column;

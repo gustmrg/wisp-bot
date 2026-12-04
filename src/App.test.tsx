@@ -427,6 +427,10 @@ function createApi(initialState: ConversationStateView): WispApi {
       value: { files: [], workspace: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: false } },
     })),
     searchWorkspaceFiles: vi.fn(async () => ({ ok: true as const, value: { paths: [], empty: true } })),
+    getBrowserScreenshot: vi.fn(async () => ({
+      ok: true as const,
+      value: { mimeType: "image/jpeg" as const, data: "" },
+    })),
     listSkills: vi.fn(async () => ({ ok: true as const, value: [] })),
     deleteSkill: vi.fn(async () => ({ ok: true as const, value: [] })),
     importSkill: vi.fn(async () => ({ ok: true as const, value: [] })),

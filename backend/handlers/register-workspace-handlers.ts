@@ -2,6 +2,7 @@ import { WISP_IPC_CHANNELS } from "../../shared/contracts.js";
 import type { WorkspaceService } from "../workspace-service.js";
 import { registerGuardedHandlers, type HandlerRouter, type SenderAuthorizer } from "./guarded-handlers.js";
 import {
+  parseBrowserScreenshotRequest,
   parseConversationRequest,
   parseImportSkillRequest,
   parseSearchWorkspaceFilesRequest,
@@ -56,6 +57,10 @@ export function registerWorkspaceHandlers(
     [
       WISP_IPC_CHANNELS.searchWorkspaceFiles,
       (payload) => service.searchFiles(parseSearchWorkspaceFilesRequest(payload)),
+    ],
+    [
+      WISP_IPC_CHANNELS.getBrowserScreenshot,
+      (payload) => service.readBrowserScreenshot(parseBrowserScreenshotRequest(payload)),
     ],
     [WISP_IPC_CHANNELS.listSkills, (payload) => service.listSkills(parseConversationRequest(payload).conversationId)],
     [

@@ -212,6 +212,19 @@ describe("describeToolCall", () => {
     expect(JSON.stringify(typed)).not.toContain("hunter2");
   });
 
+  it("keeps the screenshot a browser screenshot saved, and no other path a result names", () => {
+    const saved =
+      "URL: https://example.com/\nTitle: Example\nScreenshot: screenshots/2026-12-03_09-05-07_example.com.jpg";
+    expect(itemFor("browser", { action: "screenshot" }, text(saved))).toMatchObject({
+      type: "browser",
+      screenshot: "screenshots/2026-12-03_09-05-07_example.com.jpg",
+    });
+    expect(itemFor("browser", { action: "snapshot" }, text(saved))).not.toHaveProperty("screenshot");
+    expect(
+      itemFor("browser", { action: "screenshot" }, text("URL: https://example.com/\nScreenshot: ../secrets/key.jpg")),
+    ).not.toHaveProperty("screenshot");
+  });
+
   it("shows any other tool by its name alone", () => {
     expect(itemFor("save_skill", { name: "weekly", content: "secret plan" }, text("Saved"))).toEqual({
       id: "call-1",

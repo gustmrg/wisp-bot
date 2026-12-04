@@ -4,6 +4,7 @@ import type {
   ConversationModelView,
   ModelSelection,
   SequencedConversationAgentEvent,
+  TurnItem,
   WispFallback,
 } from "../shared/contracts.js";
 import { randomUUID } from "node:crypto";
@@ -787,6 +788,13 @@ export class ConversationService {
       }
     }
     return { ...page, messages };
+  }
+
+  /** A step of a message: in the running turn, or stored once its group is. */
+  async findStep(conversationId: string, messageId: string, stepId: string): Promise<TurnItem | undefined> {
+    const message =
+      this.getLiveMessage(conversationId, messageId) ?? (await this.repository.getMessage(conversationId, messageId));
+    return message?.type === "incoming" ? message.steps?.find(({ id }) => id === stepId) : undefined;
   }
 
   searchMessages(query: string): Promise<ReadonlyArray<MessageSearchHit>> {
