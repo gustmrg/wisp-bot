@@ -1,3 +1,9 @@
+import {
+  DEFAULT_CONTEXT_POLICY,
+  type ContextCommand,
+  type ContextPolicy,
+  type ContextView,
+} from "../shared/context-policy.js";
 import type { ConversationAgentEvent, ModelSelection, SendMessageRequest } from "../shared/contracts.js";
 import { WispBackendError } from "./backend-error.js";
 import type {
@@ -40,6 +46,8 @@ export class FakeConversationAgent implements ConversationAgent {
   private model: ModelSelection | undefined;
   /** What the Wisp's jobs delivered, in order, as its context would hold them. */
   readonly jobResults: string[] = [];
+  private policy: ContextPolicy = { ...DEFAULT_CONTEXT_POLICY };
+  private lastRenewedAt: string | null = null;
 
   constructor(conversationId: string, options: FakeConversationAgentOptions = {}) {
     this.conversationId = conversationId;
@@ -54,6 +62,28 @@ export class FakeConversationAgent implements ConversationAgent {
     if (this.started) return;
     this.started = true;
     this.emit({ type: "conversation_status", conversationId: this.conversationId, status: "idle" });
+  }
+
+  /** Keeps a policy and reports renewals, so context commands can be tried without a model. */
+  async manageContext(command: ContextCommand): Promise<ContextView> {
+    this.assertNotDisposed();
+    if (command.action === "save") this.policy = { ...command.policy };
+    if (command.action === "compact" || command.action === "new_topic") {
+      this.lastRenewedAt = new Date().toISOString();
+      this.emit({
+        type: "conversation_context_renewed",
+        conversationId: this.conversationId,
+        kind: command.action === "compact" ? "compacted" : "new_topic",
+        createdAt: this.lastRenewedAt,
+      });
+    }
+    return {
+      policy: { ...this.policy },
+      summary: null,
+      lastRenewedAt: this.lastRenewedAt,
+      lastActivityAt: this.lastRenewedAt,
+      tokens: 0,
+    };
   }
 
   async rememberJobResult(text: string): Promise<void> {

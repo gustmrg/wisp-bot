@@ -55,6 +55,30 @@ describe("ChatComposer", () => {
     expect(screen.queryByRole("button", { name: "New topic" })).toBeNull();
   });
 
+  it("offers only a new topic in a circle, once it has members and they are idle", async () => {
+    const user = userEvent.setup();
+    const onNewTopic = vi.fn(async () => null);
+    const atlas = wispChatView("atlas", { wisp: { name: "Atlas" } }).wisp;
+    const { rerender } = render(
+      <ChatComposer {...defaultProps} chat={circleChatView("crew", [], { name: "Crew" })} onNewTopic={onNewTopic} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Start a new topic" }));
+    expect(await screen.findByRole("button", { name: "New topic" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Attach files" })).toBeNull();
+
+    rerender(
+      <ChatComposer
+        {...defaultProps}
+        chat={circleChatView("crew", [atlas], { name: "Crew" })}
+        onNewTopic={onNewTopic}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New topic" }));
+    expect(screen.getByText(/Every Wisp here answers your next message/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start new topic" }));
+    expect(onNewTopic).toHaveBeenCalledOnce();
+  });
+
   it("keeps the unsent draft when it remounts, as after a reconnect", async () => {
     const user = userEvent.setup();
     const { unmount } = render(<ChatComposer {...defaultProps} chat={wisp("one", "One")} />);

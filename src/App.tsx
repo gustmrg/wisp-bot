@@ -57,7 +57,7 @@ export default function App() {
   return <Workspace userProfile={userProfile} startWithChief={setup.onboarded} />;
 }
 
-/** Starts a new topic in a Wisp; resolves with an error message, or null. */
+/** Starts a new topic in a Wisp or a circle; resolves with an error message, or null. */
 async function startNewTopic(conversationId: string): Promise<string | null> {
   try {
     const result = await window.wisp.manageContext({ conversationId, command: { action: "new_topic" } });

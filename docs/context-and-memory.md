@@ -28,7 +28,9 @@ continuity.
 
 **Start new topic** explicitly clears the active conversation context while
 keeping all messages on screen, the local transcript, Wisp identity, model and
-memory. A timeline marker explains each boundary.
+memory. A timeline marker explains each boundary. The composer's **+** menu
+offers **New topic** too, in a Wisp's conversation and in a
+[circle](circles.md#new-topics).
 
 ## Memory
 

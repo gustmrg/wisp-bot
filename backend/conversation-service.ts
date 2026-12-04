@@ -217,11 +217,16 @@ export class ConversationService {
         break;
     }
     if (event.type === "conversation_context_renewed") {
+      const circleTopic =
+        event.kind === "new_topic" &&
+        !event.wispId &&
+        this.repository.readChat(event.conversationId)?.kind === "circle";
       this.persistLiveMessage(event.conversationId, {
         id: `context:${event.createdAt}`,
         type: "time",
         text: event.kind === "compacted" ? "Context summarized · History preserved" : "New topic · History preserved",
         createdAt: event.createdAt,
+        ...(circleTopic ? { circleTopic: true as const } : {}),
       });
       return;
     }

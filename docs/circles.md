@@ -71,6 +71,17 @@ A circle with one member offers only what fits one Wisp.
 - A member that fails, or has no usable model, gets a failed reply with the
   reason, and the next Wisp still answers.
 
+## New topics
+
+The composer's **+** menu offers **New topic**, as in a Wisp's own
+conversation. It starts a new topic for every member with a model, once
+they are all idle: each answers your next message without the circle's
+context so far, and is told nothing said before it. Every message stays on
+screen, a **New topic** line marks where it began, and members can still
+search earlier messages with `search_history`. Each member's automatic
+renewal follows its own **Context** settings and does not start a new topic
+for the others. While the new topic starts, new messages wait for it.
+
 ## What a Wisp can do in a circle
 
 Each member uses its own plugin and MCP grants and its own permissions, so
