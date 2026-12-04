@@ -4,8 +4,12 @@
 environment-scoped settings into two groups, the same way on the desktop and on
 a phone:
 
-- **App**: **General**, **Notifications**, **Shortcuts**, **Connections**, **Remote access**, **About**
-- **Environment**: **Profile & memory**, **AI Model**, **Providers**, **Voice input**, **Plugins**, **MCP servers**, **Templates**, **Jobs**, **Storage**, **Token usage**
+- **App**: **General**, **Notifications**, **Shortcuts**, **Connections**, **Remote access**
+- **Environment**: **AI Model**, **Providers**, **Voice input**, **Profile & memory**, **Plugins**, **MCP servers**, **Jobs**, **Templates**, **Token usage**, **Storage**
+
+Within each group, related sections sit next to each other, and the ones used
+most come first. **About** is informational, so it comes last, outside both
+groups.
 
 Where they are covered elsewhere:
 
@@ -41,18 +45,18 @@ environment, or in the browser app, no selector is shown.
 | **Shortcuts** | **Voice input** shortcut | Device |
 | **Connections** | Saved servers and their pairing | Device |
 | **Remote access** | **Remote access**, **Address**, **Paired devices** | This computer |
-| **About** | Nothing to set; checks for updates | Device |
-| **Profile & memory** | **Name**, **About you** | Environment |
 | **AI Model** | **Default model**, **Reasoning**, **Maximum output tokens**, **Fallback**, **Background tasks** | Environment |
 | **Providers** | API keys, subscription sign-in, Claude Code's status | Environment |
 | **Voice input** | **Microphone** (device-local), **Send automatically**, **Provider**, **Model**, **Language**, **Fallback model** | Device |
 | **Voice input** | API key | Environment |
+| **Profile & memory** | **Name**, **About you** | Environment |
 | **Plugins** | Connections and their keys, **Default web providers**, which Wisps can use each one | Environment |
 | **MCP servers** | Servers, their credentials, which Wisps can use each one | Environment |
-| **Templates** | Saved templates | Environment |
 | **Jobs** | Every Wisp's jobs | Environment |
-| **Storage** | Workspace size limits, and removing files and archives | Environment |
+| **Templates** | Saved templates | Environment |
 | **Token usage** | Nothing to set; shows the environment's usage | Environment |
+| **Storage** | Workspace size limits, and removing files and archives | Environment |
+| **About** | Nothing to set; checks for updates | Device |
 
 A few things can be reached from two places on purpose, and both change the
 same value:

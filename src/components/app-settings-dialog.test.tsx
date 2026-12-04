@@ -390,19 +390,23 @@ describe("AppSettingsDialog navigation", () => {
       within(screen.getByRole("group", { name: group }))
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label"));
-    expect(names("App")).toEqual(["General", "Notifications", "Shortcuts", "Connections", "Remote access", "About"]);
+    expect(names("App")).toEqual(["General", "Notifications", "Shortcuts", "Connections", "Remote access"]);
     expect(names("Environment")).toEqual([
-      "Profile & memory",
       "AI Model",
       "Providers",
       "Voice input",
+      "Profile & memory",
       "Plugins",
       "MCP servers",
-      "Templates",
       "Jobs",
-      "Storage",
+      "Templates",
       "Token usage",
+      "Storage",
     ]);
+    // About is informational, so it closes the list outside both groups.
+    const navButtons = within(screen.getByRole("navigation", { name: "Settings sections" })).getAllByRole("button");
+    expect(navButtons.at(-1)).toHaveAccessibleName("About");
+    expect(navButtons.at(-1)?.closest("[role=group]")).toBeNull();
     // No passive scope badges appear on General even when connected to a remote server.
     expect(screen.queryByText("This device")).not.toBeInTheDocument();
     expect(screen.queryByText("Saved on this device.")).not.toBeInTheDocument();
@@ -656,16 +660,16 @@ describe("AppSettingsDialog on mobile", () => {
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual([
-      "Profile & memory",
       "AI Model",
       "Providers",
       "Voice input",
+      "Profile & memory",
       "Plugins",
       "MCP servers",
-      "Templates",
       "Jobs",
-      "Storage",
+      "Templates",
       "Token usage",
+      "Storage",
     ]);
     expect(screen.getByRole("button", { name: "Storage" })).toHaveAccessibleDescription(
       "See the space used and clean up Wisp files",

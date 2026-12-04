@@ -162,20 +162,6 @@ const NAV_ITEMS: ReadonlyArray<
     icon: SmartphoneIcon,
   },
   {
-    section: "about",
-    panelId: "about-settings-panel",
-    label: "About",
-    description: "Version, release notes, and support",
-    icon: InfoIcon,
-  },
-  {
-    section: "profile",
-    panelId: "profile-settings-panel",
-    label: "Profile & memory",
-    description: "Your name and what every Wisp knows about you",
-    icon: UserIcon,
-  },
-  {
     section: "model",
     panelId: "model-settings-panel",
     label: "AI Model",
@@ -197,6 +183,13 @@ const NAV_ITEMS: ReadonlyArray<
     icon: MicIcon,
   },
   {
+    section: "profile",
+    panelId: "profile-settings-panel",
+    label: "Profile & memory",
+    description: "Your name and what every Wisp knows about you",
+    icon: UserIcon,
+  },
+  {
     section: "plugins",
     panelId: "plugin-settings-panel",
     label: "Plugins",
@@ -211,6 +204,13 @@ const NAV_ITEMS: ReadonlyArray<
     icon: ServerIcon,
   },
   {
+    section: "jobs",
+    panelId: "jobs-settings-panel",
+    label: "Jobs",
+    description: "Tasks your Wisps run on a schedule",
+    icon: CalendarClockIcon,
+  },
+  {
     section: "templates",
     panelId: "template-settings-panel",
     label: "Templates",
@@ -218,11 +218,11 @@ const NAV_ITEMS: ReadonlyArray<
     icon: LayoutTemplateIcon,
   },
   {
-    section: "jobs",
-    panelId: "jobs-settings-panel",
-    label: "Jobs",
-    description: "Tasks your Wisps run on a schedule",
-    icon: CalendarClockIcon,
+    section: "usage",
+    panelId: "usage-settings-panel",
+    label: "Token usage",
+    description: "How many tokens each Wisp used",
+    icon: BarChart3Icon,
   },
   {
     section: "storage",
@@ -232,21 +232,25 @@ const NAV_ITEMS: ReadonlyArray<
     icon: HardDriveIcon,
   },
   {
-    section: "usage",
-    panelId: "usage-settings-panel",
-    label: "Token usage",
-    description: "How many tokens each Wisp used",
-    icon: BarChart3Icon,
+    section: "about",
+    panelId: "about-settings-panel",
+    label: "About",
+    description: "Version, release notes, and support",
+    icon: InfoIcon,
   },
 ];
 
-/** Clean App vs Environment navigation split, shared on desktop and mobile. */
-const NAV_GROUPS: ReadonlyArray<{ label: string; sections: ReadonlyArray<SettingsSection> }> = [
-  { label: "App", sections: ["general", "notifications", "shortcuts", "connections", "remote-access", "about"] },
+/**
+ * App (this device) vs Environment (shared by every device on it), on desktop and mobile. Within a group,
+ * related sections sit together and the most used come first; About is informational, so it closes the list.
+ */
+const NAV_GROUPS: ReadonlyArray<{ label?: string; sections: ReadonlyArray<SettingsSection> }> = [
+  { label: "App", sections: ["general", "notifications", "shortcuts", "connections", "remote-access"] },
   {
     label: "Environment",
-    sections: ["profile", "model", "providers", "voice", "plugins", "mcp", "templates", "jobs", "storage", "usage"],
+    sections: ["model", "providers", "voice", "profile", "plugins", "mcp", "jobs", "templates", "usage", "storage"],
   },
+  { sections: ["about"] },
 ];
 
 const REPLY_PACE_OPTIONS: ReadonlyArray<{ value: ReplyPace; label: string }> = [
@@ -624,19 +628,21 @@ function AppSettingsDialog({
           )}
           {NAV_GROUPS.map((group) => (
             <div
-              key={group.label}
-              className={
-                mobile ? "mobile-settings-group" : "flex flex-none flex-col gap-[3px] not-first-of-type:mt-2.5"
-              }
-              role="group"
-              aria-labelledby={`settings-group-${group.sections[0]}`}
+              key={group.sections[0]}
+              className={cn(
+                mobile ? "mobile-settings-group" : "flex flex-none flex-col gap-[3px] not-first-of-type:mt-2.5",
+                !mobile && !group.label && "border-t border-border pt-2.5",
+              )}
+              {...(group.label ? { role: "group", "aria-labelledby": `settings-group-${group.sections[0]}` } : {})}
             >
-              <h3
-                id={`settings-group-${group.sections[0]}`}
-                className={mobile ? undefined : "mx-[9px] mt-0 mb-1 text-2xs font-normal text-faint"}
-              >
-                {group.label}
-              </h3>
+              {group.label ? (
+                <h3
+                  id={`settings-group-${group.sections[0]}`}
+                  className={mobile ? undefined : "mx-[9px] mt-0 mb-1 text-2xs font-normal text-faint"}
+                >
+                  {group.label}
+                </h3>
+              ) : null}
               {navItems.filter((item) => "section" in item && group.sections.includes(item.section)).map(renderNavItem)}
             </div>
           ))}
