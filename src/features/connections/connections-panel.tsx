@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { type ComponentProps, useId, useRef, useState } from "react";
 import { ChevronLeftIcon, Plus, Settings2 } from "lucide-react";
 
 import { EnvironmentIcon, EnvironmentIconPicker } from "@/components/environment-icon";
@@ -369,7 +369,7 @@ function ConnectionForm({
           onChange={(event) => update({ name: event.target.value })}
         />
       </SettingsField>
-      <IconField value={draft.icon} onChange={(icon) => update({ icon })} />
+      <IconField kind={draft.kind} value={draft.icon} onChange={(icon) => update({ icon })} />
       {draft.kind === "ssh" ? (
         <>
           <SettingsField label="Host">
@@ -487,13 +487,13 @@ function ConnectionForm({
   );
 }
 
-function IconField({ value, onChange }: { value: EnvironmentIconName; onChange: (icon: EnvironmentIconName) => void }) {
+function IconField(props: ComponentProps<typeof EnvironmentIconPicker>) {
   return (
     <div className="mb-3 flex flex-col gap-1.5">
       <span className="text-xs text-dim" aria-hidden="true">
         Icon
       </span>
-      <EnvironmentIconPicker value={value} onChange={onChange} />
+      <EnvironmentIconPicker {...props} />
     </div>
   );
 }
@@ -549,7 +549,7 @@ function LocalIconForm({
           </h3>
         </>
       )}
-      <IconField value={icon} onChange={setIcon} />
+      <IconField kind="local" value={icon} onChange={setIcon} />
       {error ? (
         <p role="alert" className="mb-3 text-xs text-destructive">
           {error}

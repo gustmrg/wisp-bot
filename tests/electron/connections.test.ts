@@ -364,15 +364,15 @@ describe("desktop connections", () => {
 
     // A new name or icon, for this server or this computer, does not reconnect.
     const { epoch } = (await app.view()).status;
-    await app.invoke(WISP_IPC_CHANNELS.saveConnection, { ...remote, name: "Office", icon: "building" });
+    await app.invoke(WISP_IPC_CHANNELS.saveConnection, { ...remote, name: "Office", icon: "workstation" });
     const renamed = await app.invoke<ConnectionsView>(WISP_IPC_CHANNELS.saveConnection, {
       id: "local",
       kind: "local",
-      icon: "house",
+      icon: "desktop",
     });
     expect(renamed.profiles.map(({ id, name, icon }) => ({ id, name, icon }))).toEqual([
-      { id: "local", name: "This computer", icon: "house" },
-      { id: remote.id, name: "Office", icon: "building" },
+      { id: "local", name: "This computer", icon: "desktop" },
+      { id: remote.id, name: "Office", icon: "workstation" },
     ]);
     expect(renamed.status).toMatchObject({ phase: "connected", epoch });
 

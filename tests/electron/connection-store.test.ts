@@ -98,19 +98,19 @@ describe("ConnectionStore", () => {
     const profile = await instance.save({
       kind: "url",
       name: "Office",
-      icon: "building",
+      icon: "workstation",
       url: "https://test-host.invalid",
     });
-    expect(profile).toMatchObject({ icon: "building" });
-    await instance.save({ id: "local", kind: "local", icon: "house" });
+    expect(profile).toMatchObject({ icon: "workstation" });
+    await instance.save({ id: "local", kind: "local", icon: "desktop" });
     await expect(instance.save({ id: "local", kind: "local", icon: "skull" })).rejects.toThrow(/offered icons/);
     await expect(instance.save({ ...profile, icon: "skull" })).rejects.toThrow(/offered icons/);
     await instance.flush();
 
     const { instance: reloaded } = await store(true, root);
     expect(reloaded.list().map(({ id, icon }) => ({ id, icon }))).toEqual([
-      { id: "local", icon: "house" },
-      { id: profile.id, icon: "building" },
+      { id: "local", icon: "desktop" },
+      { id: profile.id, icon: "workstation" },
     ]);
     // An icon a newer build saved is dropped, not the profile.
     expect(parseRemoteProfile({ ...profile, icon: "unknown" }, profile.id)).not.toHaveProperty("icon");
