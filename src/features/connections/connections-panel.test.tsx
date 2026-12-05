@@ -84,20 +84,22 @@ describe("Environment icons", () => {
     ]);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Edit This computer" }));
-    expect(screen.getByRole("button", { name: "Laptop" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "House" }));
+    expect(screen.getByRole("combobox", { name: "Icon" })).toHaveTextContent("Laptop");
+    await user.click(screen.getByRole("combobox", { name: "Icon" }));
+    await user.click(await screen.findByRole("option", { name: /Desktop/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(api.saveConnection).toHaveBeenLastCalledWith({ id: "local", kind: "local", icon: "house" });
+    expect(api.saveConnection).toHaveBeenLastCalledWith({ id: "local", kind: "local", icon: "desktop" });
 
     await user.click(await screen.findByRole("button", { name: "Edit Office" }));
-    expect(screen.getByRole("button", { name: "Server" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "Office" }));
+    expect(screen.getByRole("combobox", { name: "Icon" })).toHaveTextContent("Server");
+    await user.click(screen.getByRole("combobox", { name: "Icon" }));
+    await user.click(await screen.findByRole("option", { name: /Mini PC/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(api.saveConnection).toHaveBeenLastCalledWith({
       id: "office",
       kind: "url",
       name: "Office",
-      icon: "building",
+      icon: "mini-pc",
       url: "https://test-host.invalid",
     });
   });

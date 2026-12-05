@@ -139,7 +139,7 @@ describe("Sidebar environments", () => {
           currentUser={currentUser}
           width={280}
           {...callbacks}
-          otherEnvironments={[{ ...homeServer, icon: "house" }]}
+          otherEnvironments={[{ ...homeServer, icon: "desktop" }]}
           environmentNames={environmentNames}
           onSelectEnvironmentChat={onSelectEnvironmentChat}
         />
@@ -153,7 +153,7 @@ describe("Sidebar environments", () => {
     // Only the icon until names are turned on; the name shows on hover and is read out.
     expect(within(remote).getByText("Home server")).toHaveClass("sr-only");
     expect(remote).toHaveAccessibleName(/Home server/);
-    expect(within(remote).getByTitle("Home server").querySelector("svg.lucide-house")).not.toBeNull();
+    expect(within(remote).getByTitle("Home server").querySelector("svg.lucide-monitor")).not.toBeNull();
     rerender(sidebar(true));
     expect(within(remote).getByText("Home server")).not.toHaveClass("sr-only");
     expect(remote).not.toHaveAttribute("aria-current");

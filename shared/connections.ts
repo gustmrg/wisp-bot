@@ -10,20 +10,7 @@ import type { RuntimeOperation } from "./runtime-operations.js";
 export const LOCAL_CONNECTION_ID = "local";
 
 /** The icons a person can give an environment, so its conversations are told apart at a glance. */
-export const ENVIRONMENT_ICONS = [
-  "laptop",
-  "server",
-  "cloud",
-  "house",
-  "building",
-  "briefcase",
-  "cpu",
-  "database",
-  "globe",
-  "flask",
-  "rocket",
-  "terminal",
-] as const;
+export const ENVIRONMENT_ICONS = ["server", "cloud", "linux", "desktop", "laptop", "mini-pc", "workstation"] as const;
 export type EnvironmentIconName = (typeof ENVIRONMENT_ICONS)[number];
 
 export function isEnvironmentIcon(value: unknown): value is EnvironmentIconName {
