@@ -107,6 +107,15 @@ npm test
 npm run build
 ```
 
+Unattended agents, such as dependency-remediation runs on slow hardware, run
+lint, format check, typecheck, and build, then only the related tests instead
+of the full suite: `npx vitest related --run <changed-source-files>`. A
+`package.json` change makes `related` and `--changed` run everything, so for
+dependency updates pass the test files that import the updated package
+(`npm test -- <test-files>`). Do not rerun the full suite. A `Test timed out
+in 5000ms` failure that passes when its file runs alone is CPU contention;
+report it instead of retrying.
+
 Format only with `npx biome format --write` (120 columns, two spaces).
 Do not loosen strict TypeScript settings. Keep `npm run audit:prod` free of
 high-severity production advisories.
