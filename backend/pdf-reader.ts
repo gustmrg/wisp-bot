@@ -87,11 +87,12 @@ export async function readPdf(filePath: string, options: PdfReadOptions): Promis
     useSystemFonts: false,
     enableXfa: false,
     verbosity: 0,
-    cMapUrl: `${path.join(assets, "cmaps")}${path.sep}`,
+    /** pdfjs rejects factory URLs that do not end in "/", even on Windows where `path.sep` is "\". */
+    cMapUrl: `${path.join(assets, "cmaps")}/`,
     cMapPacked: true,
-    standardFontDataUrl: `${path.join(assets, "standard_fonts")}${path.sep}`,
-    wasmUrl: `${path.join(assets, "wasm")}${path.sep}`,
-    iccUrl: `${path.join(assets, "iccs")}${path.sep}`,
+    standardFontDataUrl: `${path.join(assets, "standard_fonts")}/`,
+    wasmUrl: `${path.join(assets, "wasm")}/`,
+    iccUrl: `${path.join(assets, "iccs")}/`,
   });
   const abort = () => void task.destroy();
   options.signal?.addEventListener("abort", abort, { once: true });
