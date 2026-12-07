@@ -236,7 +236,7 @@ function ContextForm({ conversationId }: { conversationId: string }) {
         </Button>
       </SettingsActions>
       <div className="flex flex-col gap-2 border-t border-border pt-3">
-        <FieldTitle>Active context: approximately {view.tokens.toLocaleString()} tokens</FieldTitle>
+        <FieldTitle>Active context: approximately {view.tokens.toLocaleString("en-US")} tokens</FieldTitle>
         <SettingsActions>
           <Button
             variant="outline"
