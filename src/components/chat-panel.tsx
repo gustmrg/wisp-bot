@@ -14,6 +14,7 @@ import type { ChatView, Message, Wisp, WispCollection } from "@/chat-data";
 import type { ManagedConversationStatus } from "../../shared/conversations";
 import type { QueuedMessage } from "../../shared/message-queue";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../../shared/tool-policy";
+import type { ToolCallVisibility } from "@/lib/app-preferences";
 import { approvalWispName, chatName } from "@/lib/chat-schema";
 import { circleStarters, conversationStarters } from "@/lib/conversation-starters";
 import { withDateDividers } from "@/lib/date-dividers";
@@ -210,8 +211,8 @@ interface ChatPanelProps {
   onNewTopic?: (conversationId: string) => Promise<string | null>;
   /** The person has no other Wisp, so an empty conversation suggests building the team first. */
   soleWisp?: boolean;
-  /** Hides tool steps in circles on this device, while keeping the transcript intact. */
-  circleToolCalls?: "show" | "hide";
+  /** When tool steps show on this device; hidden steps stay in the transcript. */
+  toolCalls?: ToolCallVisibility;
 }
 
 function ChatPanel({
@@ -244,7 +245,7 @@ function ChatPanel({
   messageQueue,
   onNewTopic,
   soleWisp = false,
-  circleToolCalls = "show",
+  toolCalls = "always",
 }: ChatPanelProps) {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -299,10 +300,19 @@ function ChatPanel({
   );
   const name = chatName(chat);
   const timeZone = useTimeZone();
+  // A group of steps streams until the reply writes on after it or the turn ends.
   const visibleMessages =
-    chat.kind === "circle" && circleToolCalls === "hide"
-      ? messages.filter((message) => !(message.type === "incoming" && message.steps?.length && !message.text))
-      : messages;
+    toolCalls === "always"
+      ? messages
+      : messages.filter(
+          (message) =>
+            !(
+              message.type === "incoming" &&
+              message.steps?.length &&
+              !message.text &&
+              (toolCalls === "never" || message.status !== "streaming")
+            ),
+        );
   const transcriptMessages = withDateDividers(visibleMessages, new Date(), timeZone);
   const changeRuns = circleChangeRuns(transcriptMessages);
   // What a message is rendered with stays the same object until it changes, so a reply
@@ -371,9 +381,10 @@ function ChatPanel({
   const showActivity = reportActivity && !approvals.length;
   const lastAuthorId = lastShownAuthor(visibleMessages);
   const openKey = transcript && !hidden ? `${chat.id}:${transcript.epoch}` : null;
-  // Steps arrive in a message of their own, so a new one moves the end as text does.
-  const lastSteps = lastMessage?.type === "incoming" ? (lastMessage.steps?.length ?? 0) : 0;
-  const endKey = `${lastMessage?.id}:${lastMessage && "text" in lastMessage ? lastMessage.text.length : 0}:${lastSteps}:${working}`;
+  // Steps arrive in a message of their own, so a new one moves the end as text does, unless it is hidden.
+  const endMessage = visibleMessages.at(-1);
+  const lastSteps = endMessage?.type === "incoming" ? (endMessage.steps?.length ?? 0) : 0;
+  const endKey = `${endMessage?.id}:${endMessage && "text" in endMessage ? endMessage.text.length : 0}:${lastSteps}:${working}`;
   const canLoadOlder = Boolean(transcript?.olderCursor) && !transcript?.loading;
   const canLoadNewer = Boolean(transcript?.newerCursor) && !transcript?.loading;
 
