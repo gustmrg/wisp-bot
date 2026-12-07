@@ -64,7 +64,8 @@ It can also size the window, for example to 390 × 844 to see a phone layout.
 
 Each screenshot is saved in the Wisp's workspace as
 `screenshots/<date>_<time>_<host>.jpg`, in the server's local time, and never
-replaces an earlier one. It shows below the Wisp's steps in the conversation.
+replaces an earlier one. It shows below the Wisp's steps in the conversation,
+and hides with them when [**Tool steps**](application-settings.md#general) hides them.
 Select it to see all of it. A model that reads images also sees it.
 
 A full page taller than 8,000 pixels is cut to its top 8,000, which models

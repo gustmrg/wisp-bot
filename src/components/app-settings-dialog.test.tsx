@@ -352,10 +352,10 @@ describe("AppSettingsDialog metadata", () => {
 
     await user.click(screen.getByRole("radio", { name: "Natural" }));
     expect(onPreferencesChange).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, replyPace: "natural" });
-    const circleTools = screen.getByRole("radiogroup", { name: "Tools in circles" });
-    expect(within(circleTools).getByRole("radio", { name: "Show" })).toBeChecked();
-    await user.click(within(circleTools).getByRole("radio", { name: "Hide" }));
-    expect(onPreferencesChange).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, circleToolCalls: "hide" });
+    const toolSteps = screen.getByRole("radiogroup", { name: "Tool steps" });
+    expect(within(toolSteps).getByRole("radio", { name: "Never" })).toBeChecked();
+    await user.click(within(toolSteps).getByRole("radio", { name: "While working" }));
+    expect(onPreferencesChange).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, toolCalls: "running" });
   });
 });
 

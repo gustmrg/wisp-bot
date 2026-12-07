@@ -38,7 +38,7 @@ environment, or in the browser app, no selector is shown.
 
 | Panel | Settings | Saved |
 | --- | --- | --- |
-| **General** | **Theme**, **Wisp colors**, **Conversation order**, **Environment names**, **Reply speed**, **Tools in circles**, **Time format** | Device |
+| **General** | **Theme**, **Wisp colors**, **Conversation order**, **Environment names**, **Reply speed**, **Tool steps**, **Time format** | Device |
 | **General** | **Timezone** | Device, and reported to the active environment |
 | **General** | **Launch at login** | This computer's system |
 | **Notifications** | Sounds, **Volume**, **System notifications**, **Mute the open conversation**, **Server connection notice** | Device |
@@ -89,11 +89,13 @@ saved key.
 
 - **Application** — theme, Wisp colors, conversation order, environment names, reply speed, and launch at login. With **Wisp colors** off, replies, the send button, and the selected conversation keep the neutral look instead of each Wisp's color.
 - **Sidebar & Team** — on the desktop, the expanded sidebar shows compact **All**, **Working**, and **Unread** filter pills whenever you have two or more conversations. With more than one environment connected, the list shows the conversations of every connected environment, and rows from a server show its icon. Its name shows on hover, or beside the icon with **Environment names** on. **Team**, pinned at the top of the sidebar, opens a full-panel overview of pending approvals, Wisps, and circles (with a **This computer** / **All environments** toggle when multiple environments are configured).
-- **Tools in circles** — under **Settings → General → Application**, choose **Show**
-  (the default) or **Hide** for tool steps in all circles on this device.
-  Approval requests, reply errors, and the working indicator stay visible.
-  Hidden steps remain in the saved transcript and return when **Show** is selected.
-  A Wisp's own conversation is unchanged.
+- **Tool steps** — under **Settings → General → Application**, choose when
+  tool steps show in Wisp conversations and circles on this device:
+  **Never** (the default), **While working**, or **Always**.
+  **While working** shows a group of steps until the Wisp writes on or its
+  turn ends. Approval requests, reply errors, and the working indicator stay
+  visible. Browser screenshots show and hide with their steps.
+  Hidden steps remain in the saved transcript and return with **Always**.
 - **Date and time** — timezone and time format.
 
 ## Profile & memory

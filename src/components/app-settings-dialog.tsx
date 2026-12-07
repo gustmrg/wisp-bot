@@ -71,7 +71,7 @@ import { useSettingsEnvironmentData } from "@/components/settings/use-settings-e
 import { Button } from "@/components/ui/button";
 import type { AppMetadata, CurrentUser } from "@/config/app-metadata";
 import { ActiveConnectionContext } from "@/features/connections/active-connection";
-import type { AppPreferences, ChatListOrder, ReplyPace } from "@/lib/app-preferences";
+import type { AppPreferences, ChatListOrder, ReplyPace, ToolCallVisibility } from "@/lib/app-preferences";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { PersistenceStatus } from "@/features/persistence/storage-policy";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -263,6 +263,18 @@ const REPLY_PACE_DESCRIPTIONS: Record<ReplyPace, string> = {
   instant: "Replies appear as fast as the model writes them.",
   smooth: "Replies flow in evenly, keeping up with the model.",
   natural: "Replies appear at a slower, steady pace, even from fast models. Click a reply to show the rest.",
+};
+
+const TOOL_CALL_OPTIONS: ReadonlyArray<{ value: ToolCallVisibility; label: string }> = [
+  { value: "never", label: "Never" },
+  { value: "running", label: "While working" },
+  { value: "always", label: "Always" },
+];
+
+const TOOL_CALL_DESCRIPTIONS: Record<ToolCallVisibility, string> = {
+  never: "Tool steps stay hidden. Approval requests and reply errors stay visible.",
+  running: "Tool steps show while a Wisp works and hide once it writes on or finishes.",
+  always: "Tool steps stay in the conversation after a Wisp finishes.",
 };
 
 const CHAT_LIST_ORDER_OPTIONS: ReadonlyArray<{ value: ChatListOrder; label: string }> = [
@@ -860,19 +872,14 @@ function AppSettingsDialog({
                 </SettingsRow>
                 <SettingsRow>
                   <SettingsRowCopy>
-                    <SettingsRowTitle>Tools in circles</SettingsRowTitle>
-                    <SettingsRowDescription>
-                      Show or hide tool steps in circles. Approval requests and reply errors stay visible.
-                    </SettingsRowDescription>
+                    <SettingsRowTitle>Tool steps</SettingsRowTitle>
+                    <SettingsRowDescription>{TOOL_CALL_DESCRIPTIONS[preferences.toolCalls]}</SettingsRowDescription>
                   </SettingsRowCopy>
-                  <SegmentedControl
-                    label="Tools in circles"
-                    value={preferences.circleToolCalls}
-                    options={[
-                      { value: "show", label: "Show" },
-                      { value: "hide", label: "Hide" },
-                    ]}
-                    onChange={(circleToolCalls) => onPreferencesChange({ ...preferences, circleToolCalls })}
+                  <SegmentedControl<ToolCallVisibility>
+                    label="Tool steps"
+                    value={preferences.toolCalls}
+                    options={TOOL_CALL_OPTIONS}
+                    onChange={(toolCalls) => onPreferencesChange({ ...preferences, toolCalls })}
                   />
                 </SettingsRow>
                 {browserApp ? null : <LaunchAtLoginSetting open={open} />}

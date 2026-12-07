@@ -973,32 +973,37 @@ describe("ChatPanel steps", () => {
     ],
   };
 
-  it("hides circle steps without losing replies or their author, and restores them on Show", () => {
+  it("hides circle steps without losing replies or their author, and restores them with Always", () => {
     const held = transcript([
       toolMessage,
       { id: "reply", type: "incoming", text: "Here are the notes.", status: "complete", authorId: "atlas" },
     ]);
     const { show } = renderPanel(held, { chat: circleChatView("Atlas", [atlas.wisp]) });
     expect(screen.getByRole("region", { name: "Steps" })).toBeInTheDocument();
-    show(held, { circleToolCalls: "hide" });
+    show(held, { toolCalls: "never" });
     expect(screen.queryByRole("region", { name: "Steps" })).not.toBeInTheDocument();
     expect(document.querySelector('[data-message-id="work"]')).toBeNull();
     expect(screen.getByText("Here are the notes.")).toBeInTheDocument();
     expect(document.querySelector(".message-author")).toHaveTextContent("Atlas");
-    show(held, { circleToolCalls: "show" });
+    show(held, { toolCalls: "always" });
     expect(screen.getByRole("region", { name: "Steps" })).toBeInTheDocument();
   });
 
-  it("keeps direct conversation tools visible when circle tools are hidden", () => {
-    renderPanel(transcript([toolMessage]), { circleToolCalls: "hide" });
+  it("shows Wisp conversation steps only while they stream with While working", () => {
+    const { show } = renderPanel(transcript([{ ...toolMessage, status: "streaming" }]), {
+      toolCalls: "running",
+      status: "working",
+    });
     expect(screen.getByRole("region", { name: "Steps" })).toBeInTheDocument();
+    show(transcript([toolMessage]), { toolCalls: "running", status: "idle" });
+    expect(screen.queryByRole("region", { name: "Steps" })).not.toBeInTheDocument();
   });
 
   it("keeps circle approvals, activity, failure and retry available with hidden tool steps", () => {
     const held = transcript([toolMessage]);
     const { show } = renderPanel(held, {
       chat: circleChatView("Atlas", [atlas.wisp]),
-      circleToolCalls: "hide",
+      toolCalls: "never",
       status: "working",
       workingMembers: ["atlas"],
     });
