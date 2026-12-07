@@ -51,6 +51,8 @@ export interface ToolAuthorizationRequest {
   };
   /** Content the user must see to decide; only sent for skill and memory changes. */
   preview?: string;
+  /** A memory change that removes an entry, which always asks unless autonomous mode covers it. */
+  removesMemory?: boolean;
   /** The job the user must see to decide; only sent for job approvals. */
   job?: JobApprovalDetails;
   /** The Wisp the user must see to decide; only sent for Wisp approvals. */
@@ -224,6 +226,13 @@ export class ToolAuthorizationBroker {
       // A Block decision is final; otherwise the Wisp's own permissions may answer.
       const wisp = this.readWispPolicy(effectiveAction.wispId);
       behavior = applyWispToolPolicy(behavior, wisp, effectiveAction.category, effectiveAction.scope.kind);
+      if (
+        behavior === "ask" &&
+        effectiveAction.category === "save_memory" &&
+        wisp.memoryWithoutAsking &&
+        !effectiveAction.removesMemory
+      )
+        behavior = "allow";
       // Unattended job runs use only the tools approved with the job, never autonomous mode.
       everything = !unattended && behavior === "ask" && allowsEverything(wisp, effectiveAction.category);
     }

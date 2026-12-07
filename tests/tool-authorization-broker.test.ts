@@ -965,15 +965,22 @@ describe("tool policy", () => {
       conversationId: "one",
       files: {},
       allowEverything: false,
+      memoryWithoutAsking: false,
       defaults: { create_file: "allow", modify_file: "allow" },
     });
     await expect(
-      broker.saveWispPolicy({ conversationId: "one", files: { modify_file: "block" }, allowEverything: true }),
+      broker.saveWispPolicy({
+        conversationId: "one",
+        files: { modify_file: "block" },
+        allowEverything: true,
+        memoryWithoutAsking: false,
+      }),
     ).resolves.toMatchObject({ files: { modify_file: "block" }, allowEverything: true });
     // Saved to the Wisp's own file, and read back by a fresh store.
     expect(new WispToolPolicyStore(() => directory).get("one")).toEqual({
       files: { modify_file: "block" },
       allowEverything: true,
+      memoryWithoutAsking: false,
     });
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { FilePenIcon, FilePlusIcon, GlobeIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { BrainIcon, FilePenIcon, FilePlusIcon, GlobeIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 
 import { CLAUDE_CODE_PROVIDER } from "../../shared/claude-code";
 import {
@@ -55,7 +55,7 @@ const FILE_CATEGORIES: ReadonlyArray<{ value: WorkspaceFileCategory; label: stri
 
 const BEHAVIOR_LABELS: Record<ToolPolicyBehavior, string> = { allow: "Allow", ask: "Ask", block: "Block" };
 
-const NO_POLICY: WispToolPolicy = { files: {}, allowEverything: false };
+const NO_POLICY: WispToolPolicy = { files: {}, allowEverything: false, memoryWithoutAsking: false };
 
 const MAX_PREVIEW_TOOLS = 6;
 const NO_PROVIDERS: WispWebProviders = { search: null, read: null };
@@ -98,6 +98,7 @@ function samePluginGrant(left: PluginGrant, right: PluginGrant | undefined): boo
 function samePolicy(left: WispToolPolicy, right: WispToolPolicy): boolean {
   return (
     left.allowEverything === right.allowEverything &&
+    left.memoryWithoutAsking === right.memoryWithoutAsking &&
     FILE_CATEGORIES.every(({ value }) => left.files[value] === right.files[value])
   );
 }
@@ -666,6 +667,32 @@ function WispAccessForm({
                   />
                 );
               })}
+              <AccessRow
+                id={`${formId}-memory`}
+                icon={
+                  <span className="flex size-7 flex-none items-center justify-center rounded-lg bg-muted">
+                    <BrainIcon className="size-3.5 text-dim" aria-hidden="true" />
+                  </span>
+                }
+                label="Save memory"
+                value={policy.memoryWithoutAsking ? "allow" : "ask"}
+                options={[
+                  { value: "ask", label: BEHAVIOR_LABELS.ask },
+                  { value: "allow", label: BEHAVIOR_LABELS.allow },
+                ]}
+                disabled={saving}
+                onChange={(value) => {
+                  setPolicy((current) => ({ ...current, memoryWithoutAsking: value === "allow" }));
+                  changed();
+                }}
+                notice={
+                  policy.allowEverything
+                    ? "Allowed by Allow everything."
+                    : policy.memoryWithoutAsking
+                      ? "Saves and changes memory without asking. Removing an entry still asks."
+                      : undefined
+                }
+              />
             </AccessSection>
             {webRows.length ? (
               <AccessSection label="Web">

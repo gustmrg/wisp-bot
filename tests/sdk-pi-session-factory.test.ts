@@ -569,6 +569,7 @@ describe("SdkPiSessionFactory", () => {
       summary: "2 memory changes",
       preview:
         "Add to About you: Prefers short answers.\nChange in This Wisp: Works on Wisp Bot. → Works on Wisp Bot and Aura.",
+      removesMemory: false,
     });
     expect(store.active("one").map(({ id, source }) => [id, source])).toEqual([
       ["m2", "agent"],

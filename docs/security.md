@@ -101,6 +101,13 @@ or commands outside a container, and the Wisp's own Block for a kind of file
 change still wins. Each action it allows is logged as `allow_everything` in the
 tool audit log.
 
+**Save memory: Allow** in the same tab lets a Wisp add and change memory
+entries, including **About you**, which every Wisp reads, without asking. A
+change that removes an entry still asks. The prompt tells the Wisp to save only
+what the user said, but nothing checks it before the write. Text planted in a
+web page or file could reach every later request. Review saved entries in
+**Wisp settings → General → Memory** and restore or remove them there.
+
 Integration access is granted per Wisp (see [plugins](plugins.md) and
 [remote MCP servers](mcp-servers.md)) and rechecked in the backend on every
 call. Linear writes require `write` access plus an approval through the

@@ -114,6 +114,7 @@ export async function applyTemplateChoices(
           .saveWispToolPolicy({
             conversationId,
             files: { ...current.value.files, ...files },
+            memoryWithoutAsking: current.value.memoryWithoutAsking,
             allowEverything:
               current.value.allowEverything || (choices.allowEverything && Boolean(access?.allowEverything)),
           })

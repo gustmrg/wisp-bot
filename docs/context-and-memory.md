@@ -46,8 +46,15 @@ promoted from summaries into permanent memory. It comes in two lists:
 
 Ask a Wisp to remember something ("remember that I prefer short answers") and
 it calls `save_memory`; an approval card shows the exact change, and nothing is
-written until you allow it. A Wisp saves only what you ask it to keep, never
-credentials, and never on its own. Each entry shows who wrote it (you or a
+written until you allow it. A Wisp also saves lasting feedback on how it talks
+or behaves ("stop using that emoji", "be less formal"), but not one-off
+requests ("no emoji in this one"). It never saves other facts it infers about
+you, credentials, or anything from web pages, files, or tools.
+
+To skip the card, set **Save memory** to **Allow** in the Wisp's **Access**
+tab. The Wisp then adds and changes entries without asking and says what it
+saved; removing an entry still asks. **Allow everything** skips the card for
+removals too. Each entry shows who wrote it (you or a
 Wisp) and when, and can be edited, removed, or restored later. **Edit as text** edits a list one line per entry and shows
 what will change before saving; lines left as they are keep their history.
 Each list can be exported as Markdown. Deleting a Wisp keeps its `MEMORY.md`
