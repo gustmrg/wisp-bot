@@ -253,7 +253,7 @@ function ScopeSection({
         </FieldTitle>
         {usage ? (
           <span className={cn("text-xs text-dim", over && "text-destructive")}>
-            {usage.used.toLocaleString()} / {usage.limit.toLocaleString()} characters
+            {usage.used.toLocaleString("en-US")} / {usage.limit.toLocaleString("en-US")} characters
           </span>
         ) : null}
       </div>

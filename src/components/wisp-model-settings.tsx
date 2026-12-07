@@ -451,7 +451,7 @@ function MaxOutputTokensField({
       />
       {invalid ? (
         <p role="alert" className="m-0 text-xs text-destructive">
-          Maximum output tokens must be a whole number between 1 and {(modelMax ?? 1_000_000).toLocaleString()}.
+          Maximum output tokens must be a whole number between 1 and {(modelMax ?? 1_000_000).toLocaleString("en-US")}.
         </p>
       ) : null}
     </div>

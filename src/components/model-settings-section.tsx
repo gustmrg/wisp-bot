@@ -229,7 +229,7 @@ function DefaultModelSettings({
           {maxOutputTokensInvalid ? (
             <p role="alert" className="m-0 mt-1.5 px-0.5 text-xs text-destructive">
               Maximum output tokens must be a whole number between 1 and{" "}
-              {(model?.maxOutputTokens ?? 1_000_000).toLocaleString()}.
+              {(model?.maxOutputTokens ?? 1_000_000).toLocaleString("en-US")}.
             </p>
           ) : null}
         </AdvancedSettings>
