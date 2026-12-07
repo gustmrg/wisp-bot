@@ -14,7 +14,8 @@
  *
  * "save_memory" adds, changes or removes entries in the Wisp's memory, or in
  * the person's, which every Wisp sees. It asks unless autonomous mode
- * is enabled for that Wisp.
+ * is enabled for that Wisp, or the Wisp saves memory without asking; even then
+ * a batch that removes an entry asks.
  *
  * "schedule_job" creates a job, or changes what one does. It always
  * asks: approving the card authorizes the job's tools for its runs.
@@ -132,6 +133,8 @@ export interface WispToolPolicy {
    * circle management, and commands outside a container are never covered.
    */
   allowEverything: boolean;
+  /** Adds and changes to memory skip the approval card; removals still ask. */
+  memoryWithoutAsking: boolean;
 }
 
 /** What autonomous mode ("Allow everything") allows without asking. */

@@ -27,7 +27,7 @@ function setup({
   defaultProviders = { search: "web-search", read: "firecrawl" },
   mcpServers = [],
   mcpGrants = [],
-  policy = { files: {}, allowEverything: false },
+  policy = { files: {}, allowEverything: false, memoryWithoutAsking: false },
   providerId = "openai",
 }: {
   available?: ReadonlyArray<PluginId>;
@@ -299,6 +299,7 @@ describe("WispPluginSettings", () => {
       conversationId: "researcher",
       files: { modify_file: "allow" },
       allowEverything: true,
+      memoryWithoutAsking: false,
     });
     expect(api.saveWispPluginAccess).not.toHaveBeenCalled();
     expect(await screen.findByRole("status")).toHaveTextContent("Access settings saved for this Wisp.");

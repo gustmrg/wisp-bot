@@ -11,7 +11,7 @@ const BEHAVIORS: ReadonlyArray<ToolPolicyBehavior> = ["allow", "ask", "block"];
 const FILE_CATEGORIES: ReadonlyArray<WorkspaceFileCategory> = ["create_file", "modify_file"];
 
 export function defaultWispToolPolicy(): WispToolPolicy {
-  return { files: {}, allowEverything: false };
+  return { files: {}, allowEverything: false, memoryWithoutAsking: false };
 }
 
 /**
@@ -95,5 +95,6 @@ export function normalizeWispToolPolicy(value: unknown): WispToolPolicy {
     }
   }
   policy.allowEverything = raw.allowEverything === true;
+  policy.memoryWithoutAsking = raw.memoryWithoutAsking === true;
   return policy;
 }

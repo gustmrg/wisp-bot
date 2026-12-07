@@ -508,10 +508,14 @@ export function parseSaveWispToolPolicyRequest(value: unknown): SaveWispToolPoli
   const request = asRecord(value);
   const files = asRecord(request.files);
   if (typeof request.allowEverything !== "boolean") throw invalidRequest();
+  // Older clients leave it out.
+  if (request.memoryWithoutAsking !== undefined && typeof request.memoryWithoutAsking !== "boolean")
+    throw invalidRequest();
   const parsed: SaveWispToolPolicyRequest = {
     conversationId: parseId(request.conversationId),
     files: {},
     allowEverything: request.allowEverything,
+    memoryWithoutAsking: request.memoryWithoutAsking === true,
   };
   for (const [category, behavior] of Object.entries(files)) {
     if (!isWorkspaceFileCategory(category) || (behavior !== "allow" && behavior !== "ask" && behavior !== "block"))
