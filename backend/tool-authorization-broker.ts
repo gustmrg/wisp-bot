@@ -541,6 +541,7 @@ export function evaluateToolPolicy(
   if (category === "container_command") {
     return scopeKind === "container" ? "allow" : "block";
   }
+  if (category === "browser_purchase") return "block";
   if (category === "browser" || category === "browser_submit") {
     if (scopeKind !== "browser") return "block";
     return category === "browser" ? "allow" : "ask";

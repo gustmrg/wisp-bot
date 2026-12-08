@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BROWSER_TOOL, BrowserService, sensitiveAction } from "../backend/browser-service.js";
+import { BROWSER_TOOL, BrowserService, purchaseAction, sensitiveAction } from "../backend/browser-service.js";
 import {
   BROWSER_PROFILE_DIRECTORY,
   type BrowserProcess,
@@ -200,7 +200,7 @@ describe("BrowserService", () => {
   it("asks before submitting a data-sending form, and not before clicking ordinary buttons or following links", async () => {
     let info: { kind: string; label: string; form: { method: string; password: boolean } | null } = {
       kind: "submit",
-      label: "Place order",
+      label: "Add to cart",
       form: { method: "post", password: false },
     };
     const { service, authorize, requests } = await setup({
@@ -213,7 +213,7 @@ describe("BrowserService", () => {
     expect(authorize).toHaveBeenLastCalledWith(
       expect.objectContaining({
         category: "browser_submit",
-        summary: "Send a form with “Place order” on shop.example.com",
+        summary: "Send a form with “Add to cart” on shop.example.com",
         scope: { kind: "browser", value: "shop.example.com" },
       }),
       undefined,
@@ -229,13 +229,111 @@ describe("BrowserService", () => {
     expect(authorize).toHaveBeenLastCalledWith(expect.objectContaining({ category: "browser" }), undefined);
   });
 
+  it("refuses purchase steps without acting, even when the policy would allow them", async () => {
+    let info: Record<string, unknown> = {
+      kind: "button",
+      label: "Comprar agora",
+      form: null,
+      url: "https://www.amazon.com.br/dp/B0TEST",
+    };
+    const { service, authorize, requests, manager } = await setup({
+      answer: (request) => (request.action === "describe" ? { ok: true, result: info } : { ok: true, result: PAGE }),
+    });
+    const tool = await browserTool(service);
+
+    // An ordinary button, not a form: the page's script places the order.
+    await expect(tool.execute("call-1", { action: "click", ref: "e5" })).rejects.toThrow(
+      "Wisp never finishes a purchase",
+    );
+    expect(authorize).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        category: "browser_purchase",
+        summary: "Buy with “Comprar agora” on www.amazon.com.br",
+        scope: { kind: "browser", value: "www.amazon.com.br" },
+      }),
+      undefined,
+    );
+
+    info = { kind: "field", label: "Card number", form: null, url: "https://www.amazon.com.br/checkout/p/p-1/spc" };
+    await expect(tool.execute("call-2", { action: "type", ref: "e6", text: "4111" })).rejects.toThrow(
+      "Wisp never finishes a purchase",
+    );
+    await expect(tool.execute("call-3", { action: "select", ref: "e7", values: ["PIX"] })).rejects.toThrow(
+      "Wisp never finishes a purchase",
+    );
+    expect(requests.map(({ action }) => action)).toEqual(["describe", "describe", "describe"]);
+
+    await expect(
+      tool.execute("call-4", { action: "open", url: "https://shop.example.com/checkouts/c1" }),
+    ).rejects.toThrow("Wisp never finishes a purchase");
+    expect(authorize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: "browser_purchase", summary: "Open the checkout on shop.example.com" }),
+      undefined,
+    );
+    expect(manager.startBrowser).toHaveBeenCalledTimes(1);
+    expect(requests).toHaveLength(3);
+  });
+
+  it("tells purchase steps from building a cart", () => {
+    const product = "https://www.amazon.com.br/dp/B0TEST";
+    const click = { action: "click" } as const;
+    const button = (label: string, extra: Record<string, unknown> = {}) => ({
+      kind: "button" as const,
+      label,
+      form: null,
+      url: product,
+      ...extra,
+    });
+
+    for (const label of ["Comprar agora", "Finalizar pedido", "Fechar pedido", "Place your order", "Buy Now"]) {
+      expect(purchaseAction(click, button(label)), label).toBe(`Buy with “${label}” on www.amazon.com.br`);
+    }
+    // An image button named only by its id or name.
+    expect(purchaseAction(click, button("", { hint: "buy-now-button submit.buy-now" }))).toBeDefined();
+    expect(purchaseAction(click, button("", { hint: "placeYourOrder1" }))).toBeDefined();
+    expect(
+      purchaseAction(
+        click,
+        button("Continuar", { kind: "link", href: "https://www.amazon.com.br/checkout/entry/cart" }),
+      ),
+    ).toBe("Go to the checkout on www.amazon.com.br");
+    expect(
+      purchaseAction(click, {
+        ...button("Continuar", { kind: "submit" }),
+        form: { method: "post", password: false, action: "https://shop.example.com/checkout" },
+      }),
+    ).toBeDefined();
+    expect(
+      purchaseAction(click, button("Menu", { url: "https://www.amazon.com.br/gp/buy/spc/handlers/display.html" })),
+    ).toBe("Act on the checkout page on www.amazon.com.br");
+    expect(
+      purchaseAction(
+        { action: "type", submit: false },
+        button("CVV", { kind: "field", url: "https://shop.example.com/checkout" }),
+      ),
+    ).toBeDefined();
+
+    expect(purchaseAction(click, button("Adicionar ao carrinho", { hint: "add-to-cart-button" }))).toBeUndefined();
+    expect(
+      purchaseAction(click, button("Ver carrinho", { kind: "link", href: "https://www.amazon.com.br/cart" })),
+    ).toBeUndefined();
+    expect(
+      purchaseAction(
+        click,
+        button("Comprar novamente", { kind: "link", href: "https://www.amazon.com.br/gp/buyagain" }),
+      ),
+    ).toBeUndefined();
+    expect(purchaseAction(click, button("Excluir", { url: "https://www.amazon.com.br/cart" }))).toBeUndefined();
+    expect(purchaseAction({ action: "type", submit: true }, button("Pesquisar", { kind: "field" }))).toBeUndefined();
+  });
+
   it("does not click when the user denies it", async () => {
     const { service, authorize, requests } = await setup({
       answer: (request) =>
         request.action === "describe"
           ? {
               ok: true,
-              result: { kind: "submit", label: "Buy", form: { method: "post", password: false }, url: PAGE.url },
+              result: { kind: "submit", label: "Save", form: { method: "post", password: false }, url: PAGE.url },
             }
           : { ok: true, result: PAGE },
     });
@@ -407,9 +505,10 @@ describe("BrowserService", () => {
 });
 
 describe("browser policy", () => {
-  it("allows reading and navigation, asks before submitting forms or passwords, and requires browser scope", () => {
+  it("allows reading and navigation, asks before submitting forms or passwords, blocks purchases, and requires browser scope", () => {
     expect(evaluateToolPolicy("browser", "browser")).toBe("allow");
     expect(evaluateToolPolicy("browser_submit", "browser")).toBe("ask");
+    expect(evaluateToolPolicy("browser_purchase", "browser")).toBe("block");
     expect(evaluateToolPolicy("browser", "workspace_path")).toBe("block");
     expect(evaluateToolPolicy("browser_submit", "workspace_path")).toBe("block");
   });

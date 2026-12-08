@@ -623,8 +623,8 @@ function WispAccessForm({
                 </div>
                 <p className={policy.allowEverything ? "leading-relaxed text-warning" : "leading-relaxed text-dim"}>
                   {policy.allowEverything
-                    ? "Autonomous mode: this Wisp writes to connected apps, calls MCP tools (including ones that send workspace files), submits browser forms, and saves memory and skills without asking you first. Scheduled jobs and Wisp or circle changes still ask for review."
-                    : "Turn on to let this Wisp act on its own: no approval cards for apps, MCP tools, browser form submissions, memory, or skills. Scheduled jobs and Wisp or circle changes still ask for review."}
+                    ? "Autonomous mode: this Wisp writes to connected apps, calls MCP tools (including ones that send workspace files), submits browser forms, and saves memory and skills without asking you first. Scheduled jobs and Wisp or circle changes still ask for review, and you always finish purchases."
+                    : "Turn on to let this Wisp act on its own: no approval cards for apps, MCP tools, browser form submissions, memory, or skills. Scheduled jobs and Wisp or circle changes still ask for review, and you always finish purchases."}
                 </p>
               </div>
               {FILE_CATEGORIES.map((category) => {

@@ -33,6 +33,7 @@ describe("tool policy", () => {
     expect(evaluateToolPolicy("browser", "browser")).toBe("allow");
     expect(evaluateToolPolicy("browser_submit", "browser")).toBe("ask");
     expect(evaluateToolPolicy("browser_submit", "workspace_path")).toBe("block");
+    expect(evaluateToolPolicy("browser_purchase", "browser")).toBe("block");
 
     expect(evaluateToolPolicy("save_skill", "skill")).toBe("ask");
     expect(evaluateToolPolicy("save_skill", "workspace_path")).toBe("block");
@@ -793,7 +794,7 @@ describe("tool policy", () => {
     expect(broker.listPending()).toEqual([]);
   });
 
-  it("lets a Wisp in autonomous mode act without asking (including memory and skills), except jobs, Wisp changes, and file blocks", async () => {
+  it("lets a Wisp in autonomous mode act without asking (including memory and skills), except jobs, Wisp changes, purchases, and file blocks", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-everything-"));
     const wispPolicies = new WispToolPolicyStore(() => directory);
     await wispPolicies.save("one", { files: {}, allowEverything: true });
@@ -871,6 +872,16 @@ describe("tool policy", () => {
       .catch(() => undefined);
     expect(events[0]).toMatchObject({ type: "tool_approval_requested", request: { category: "schedule_job" } });
     broker.dispose();
+
+    // A purchase is always the person's to finish.
+    await expect(
+      broker.authorize({
+        ...base,
+        toolName: "browser",
+        category: "browser_purchase",
+        scope: { kind: "browser", value: "shop.example.com" },
+      }),
+    ).rejects.toMatchObject({ code: "tool_blocked" });
 
     // The Wisp's own file block still wins over autonomous mode.
     await wispPolicies.setFileBehavior("one", "modify_file", "block");

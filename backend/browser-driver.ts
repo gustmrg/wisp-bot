@@ -236,8 +236,14 @@ async function describe(target, ref) {
     const type = (node.getAttribute("type") || "").toLowerCase();
     const role = (node.getAttribute("role") || "").toLowerCase();
     const form = node.form || node.closest("form");
+    const link = node.closest("a[href]");
+    const labelledBy = (node.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .map((id) => (id && document.getElementById(id) ? document.getElementById(id).innerText : ""))
+      .join(" ");
     const label = (
       node.getAttribute("aria-label") ||
+      labelledBy.trim() ||
       node.innerText ||
       node.value ||
       node.getAttribute("title") ||
@@ -259,14 +265,22 @@ async function describe(target, ref) {
       kind = "button";
     else if (node.closest("a[href]")) kind = "link";
     else if (tag === "input" || tag === "textarea" || tag === "select" || node.isContentEditable) kind = "field";
+    // form.action is shadowed by a field named "action", so the attribute is read instead.
+    let action = "";
+    try {
+      action = form ? new URL(form.getAttribute("action") || "", location.href).href : "";
+    } catch {}
     return {
       kind,
       label,
+      hint: [node.id, node.getAttribute("name")].filter(Boolean).join(" ").slice(0, 200),
+      ...(link ? { href: link.href } : {}),
       url: location.href,
       form: form
         ? {
             method: (form.getAttribute("method") || "get").toLowerCase(),
             password: Boolean(form.querySelector('input[type="password"]')),
+            action,
           }
         : null,
     };

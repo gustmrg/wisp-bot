@@ -116,7 +116,7 @@ function ExecutionPanel({ conversationId }: { conversationId: string }) {
             Opens pages in headless Chromium directly on the server to follow links, check pages for errors, save
             screenshots into <code className="font-mono">screenshots/</code>, download files into{" "}
             <code className="font-mono">downloads/</code>, and fill in forms. Submitting forms and typing passwords ask
-            you first unless Allow everything is on.
+            you first unless Allow everything is on. Purchases and checkout pages are always left for you to finish.
           </FieldDescription>
         </FieldContent>
         <ToggleSwitch

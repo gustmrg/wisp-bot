@@ -241,7 +241,14 @@ from the browser subprocess environment.
 Opening and reading pages, following links, clicking ordinary buttons, and
 typing into ordinary fields run without asking (`browser`); sending a form
 other than a GET search, and typing a password ask first (`browser_submit`),
-unless **Allow everything** is on for that Wisp. Downloads are saved with
+unless **Allow everything** is on for that Wisp. Purchases are always yours
+to finish (`browser_purchase`): Wisp refuses buying, placing an order, going
+to a checkout, and any click, typing, or choice on a checkout page, even with
+**Allow everything** on. It recognizes these by button text and element
+names in Portuguese and English ("Comprar agora", "Finalizar pedido",
+"Place your order") and by checkout addresses (a `checkout` path segment, or
+`/gp/buy/`). This is a heuristic: a button it misses that leads to a
+checkout page still stops the next action there. Downloads are saved with
 sanitized unique filenames into `downloads/` inside the Wisp's workspace or
 bound project folder, and JavaScript dialogs are dismissed. Screenshots are
 saved as dated JPEG files into `screenshots/` in the same folder, never

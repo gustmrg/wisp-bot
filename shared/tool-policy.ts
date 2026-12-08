@@ -3,6 +3,8 @@
  * clicking ordinary buttons); it is allowed by default. "browser_submit" is a
  * browser action that sends data on the user's behalf: submitting a non-GET
  * form or typing a password. It asks, unless autonomous mode covers it.
+ * "browser_purchase" is buying, or acting on a checkout page; it is always
+ * blocked, autonomous mode included, so the person finishes every purchase.
  *
  * "integration_call" is the generic category for dynamically discovered MCP
  * tools. Server-supplied annotations are untrusted, so these calls never map to
@@ -44,6 +46,7 @@ export type ToolActionCategory =
   | "container_command"
   | "browser"
   | "browser_submit"
+  | "browser_purchase"
   | "shell";
 export type ToolPolicyBehavior = "allow" | "ask" | "block";
 

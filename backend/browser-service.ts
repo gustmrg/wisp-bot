@@ -36,6 +36,7 @@ const BROWSER_DESCRIPTION = [
   "action=screenshot waits for the page's fonts and network to settle, then returns an image of it (the visible part, or all of it with `fullPage`), saves it as a dated file in screenshots/ in this Wisp's workspace, and shows it to the user with the step; `width` and `height` resize the window first, and the page keeps that size.",
   "action=errors lists the console errors and failed or HTTP-error requests since the page was opened.",
   "Refs change when the page does: use those from the latest snapshot. Submitting forms that send data and typing passwords ask the user first unless autonomous mode is on. Downloads are saved into downloads/ inside this Wisp's workspace, and dialogs are dismissed.",
+  "The user always finishes purchases: buying, placing an order, going to a checkout and anything on a checkout page are refused. Stop before that step and tell the user what is ready.",
   "The browser closes after 10 minutes unused; cookies and sign-ins persist across sessions only when this Wisp's persistent browser profile is enabled.",
 ].join(" ");
 
@@ -84,9 +85,93 @@ interface PageProblems extends PageState {
 interface ElementInfo {
   kind: "link" | "submit" | "button" | "field" | "password" | "other";
   label: string;
-  form: { method: string; password: boolean } | null;
+  /** The element's id and name, which often say what an image or icon button does. */
+  hint?: string;
+  /** Where the link the element is in leads. */
+  href?: string;
+  form: { method: string; password: boolean; action?: string } | null;
   /** The page the element is on. */
   url?: string;
+}
+
+const PURCHASE_REFUSAL =
+  "Wisp never finishes a purchase: buying, placing an order, going to a checkout and acting on a checkout page are the user's steps. Stop here and tell the user what is ready, such as the items in the cart.";
+
+/**
+ * Words on a button that buys or starts a checkout, compared without accents or
+ * case. Adding to a cart is not among them.
+ */
+const PURCHASE_WORDS = new RegExp(
+  `\\b(?:${[
+    "comprar agora",
+    "finalizar pedido",
+    "finalizar compra",
+    "fechar pedido",
+    "fazer pedido",
+    "efetuar pedido",
+    "concluir pedido",
+    "concluir compra",
+    "confirmar pedido",
+    "confirmar compra",
+    "pagar agora",
+    "ir para o pagamento",
+    "buy now",
+    "place your order",
+    "place order",
+    "submit order",
+    "complete order",
+    "complete purchase",
+    "confirm order",
+    "confirm purchase",
+    "pay now",
+    "proceed to payment",
+    "checkout",
+  ].join("|")})\\b`,
+);
+
+/** Text as plain lowercase words, so "placeYourOrder1" and "Place your order" compare equal. */
+function plainWords(text: string): string {
+  return text
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z]+/g, " ")
+    .trim();
+}
+
+/** A checkout page: any path segment named checkout (Shopify's checkouts too), or Amazon's /gp/buy/. */
+export function isCheckoutAddress(address: string | undefined): boolean {
+  let pathname: string;
+  try {
+    pathname = new URL(address ?? "").pathname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return (
+    pathname.startsWith("/gp/buy/") || pathname.split("/").some((part) => /^checkouts?(?:portal)?(?:\.|$)/.test(part))
+  );
+}
+
+/**
+ * The purchase step an action would take, or undefined. It is a heuristic over
+ * labels and addresses, so acting on a checkout page is refused too: a missed
+ * button that leads there stops the next action.
+ */
+export function purchaseAction(
+  request: { action: "click" } | { action: "type"; submit: boolean } | { action: "select" },
+  info: ElementInfo,
+): string | undefined {
+  const host = hostOf(info.url) || "a page";
+  if (isCheckoutAddress(info.url)) return `Act on the checkout page on ${host}`;
+  const sends = request.action === "click" || (request.action === "type" && request.submit);
+  if (sends && (isCheckoutAddress(info.href) || isCheckoutAddress(info.form?.action))) {
+    return `Go to the checkout on ${host}`;
+  }
+  if (request.action === "click" && PURCHASE_WORDS.test(`${plainWords(info.label)} | ${plainWords(info.hint ?? "")}`)) {
+    return `Buy with ${info.label ? `“${info.label}”` : "a button"} on ${host}`;
+  }
+  return undefined;
 }
 
 /** A form sent with GET without a password only asks for a page, like a search; anything else may change something. */
@@ -322,19 +407,34 @@ export class BrowserService implements IntegrationToolSource {
           await this.close(wisp.storageId);
           return textResult("The browser was closed.");
         }
+        /** The policy always blocks a purchase; asking the broker still records the attempt. */
+        const refusePurchase = async (summary: string, host: string): Promise<never> => {
+          await authorize("browser_purchase", summary, host).catch((error: unknown) => {
+            if (signal?.aborted) throw error;
+          });
+          throw new WispBackendError("tool_blocked", PURCHASE_REFUSAL);
+        };
         const request = parseBrowserParams(params);
         const session = () => this.session(wisp, settings, signal);
-        if (request.action === "click" || request.action === "type") {
+        if (request.action === "click" || request.action === "type" || request.action === "select") {
           const info = await (await session()).request<ElementInfo>({ action: "describe", ref: request.ref }, signal);
           const host = hostOf(info.url);
-          const sensitive = sensitiveAction(request, info);
+          const purchase = purchaseAction(request, info);
+          if (purchase) await refusePurchase(purchase, host);
+          const sensitive = request.action === "select" ? undefined : sensitiveAction(request, info);
           await authorize(
             sensitive ? "browser_submit" : "browser",
-            sensitive ?? `${request.action === "click" ? "Click" : "Type in a field"} on ${host || "a page"}`,
+            sensitive ??
+              (request.action === "select"
+                ? "Choose an option on a page"
+                : `${request.action === "click" ? "Click" : "Type in a field"} on ${host || "a page"}`),
             host,
           );
         } else {
           const host = request.action === "open" ? hostOf(request.url) : "";
+          if (request.action === "open" && isCheckoutAddress(request.url)) {
+            await refusePurchase(`Open the checkout on ${host}`, host);
+          }
           await authorize("browser", BROWSER_SUMMARIES[request.action](host), host);
         }
         if (request.action === "errors") {
@@ -433,10 +533,12 @@ function parseBrowserParams(params: BrowserParams): BrowserRequest {
   }
 }
 
-const BROWSER_SUMMARIES: Record<Exclude<BrowserRequest["action"], "click" | "type">, (host: string) => string> = {
+const BROWSER_SUMMARIES: Record<
+  Exclude<BrowserRequest["action"], "click" | "type" | "select">,
+  (host: string) => string
+> = {
   open: (host) => `Open ${host} in the browser`,
   snapshot: () => "Read the page in the browser",
-  select: () => "Choose an option on a page",
   back: () => "Go back in the browser",
   wait: () => "Wait for a page to load",
   screenshot: () => "Take a screenshot of the page",
