@@ -25,6 +25,15 @@ import type {
   WispId,
 } from "../shared/conversations.js";
 import { isJobFinished, MAX_JOB_RUNS_KEPT, type Job, type JobRun } from "../shared/jobs.js";
+import {
+  MAX_PENDING_TRIGGER_EVENTS,
+  MAX_TRIGGER_EVENTS_KEPT,
+  MAX_TRIGGER_RUNS_KEPT,
+  type Trigger,
+  type TriggerEventRecord,
+  type TriggerEventStatus,
+  type TriggerRun,
+} from "../shared/triggers.js";
 import type { QueuedMessage } from "../shared/message-queue.js";
 import type { ScheduledMessage } from "../shared/scheduled-messages.js";
 import { WispBackendError } from "./backend-error.js";
@@ -46,6 +55,7 @@ import {
 } from "./conversation-normalizer.js";
 import { ConversationStore, type StoredPageRequest } from "./conversation-store.js";
 import { normalizeJob, normalizeJobRun } from "./job-records.js";
+import { normalizeTrigger, normalizeTriggerEvent, normalizeTriggerRun } from "./trigger-records.js";
 import { normalizeQueuedMessage } from "./message-queue.js";
 import { normalizeScheduledMessage } from "./message-schedule.js";
 import { buildSnippet, MessageSearchWorker } from "./message-search.js";
@@ -1053,6 +1063,132 @@ export class ConversationRepository {
     });
   }
 
+  /** Every polling trigger with its pending event count, soonest next poll first. Malformed records are skipped. */
+  async listTriggers(): Promise<Trigger[]> {
+    return this.enqueue(() => this.readTriggers());
+  }
+
+  /** Saves a new trigger for an existing Wisp that holds fewer than `limit`. */
+  async addTrigger(trigger: Trigger, limit: number): Promise<void> {
+    await this.enqueue(async () => {
+      if (this.state.conversations[trigger.conversationId]?.chat.kind !== "wisp") {
+        throw new WispBackendError("not_found", "The Wisp was not found.");
+      }
+      const triggers = await this.readTriggers();
+      if (triggers.some(({ id }) => id === trigger.id)) {
+        throw new WispBackendError("already_exists", "This trigger already exists.");
+      }
+      const held = triggers.filter((other) => other.conversationId === trigger.conversationId);
+      if (held.length >= limit) {
+        throw new WispBackendError("invalid_request", "This Wisp already has too many triggers.");
+      }
+      const store = await this.openStore();
+      store.transaction(() => store.putTrigger(trigger));
+    });
+  }
+
+  /**
+   * Replaces a trigger with what `change` returns: a new version, or null to
+   * delete it with its events and runs. Returning undefined leaves it as it is.
+   */
+  async changeTrigger(
+    id: string,
+    change: (current: Trigger) => Trigger | null | undefined,
+  ): Promise<Trigger | undefined> {
+    return this.enqueue(async () => {
+      const current = (await this.readTriggers()).find((trigger) => trigger.id === id);
+      if (!current) return undefined;
+      const next = change(current);
+      if (next === undefined) return undefined;
+      const store = await this.openStore();
+      const files = next ? [] : this.readTriggerRunsFrom(store, id, MAX_TRIGGER_RUNS_KEPT).flatMap(runFiles);
+      store.transaction(() => {
+        if (next) store.putTrigger({ ...next, id, conversationId: current.conversationId });
+        else store.deleteTrigger(id);
+      });
+      await this.removeRunFiles(files);
+      return current;
+    });
+  }
+
+  /**
+   * Atomically updates a trigger after a poll and enqueues deduplicated new
+   * events up to the trigger's pending queue cap. Returns how many new events
+   * were queued (duplicates and overflow past the cap are skipped).
+   */
+  async recordTriggerPoll(
+    id: string,
+    change: (current: Trigger) => Trigger | undefined,
+    events: ReadonlyArray<TriggerEventRecord>,
+    maxPending = MAX_PENDING_TRIGGER_EVENTS,
+  ): Promise<{ updated?: Trigger; queuedCount: number; droppedCount: number }> {
+    return this.enqueue(async () => {
+      const current = (await this.readTriggers()).find((trigger) => trigger.id === id);
+      if (!current) return { queuedCount: 0, droppedCount: 0 };
+      const next = change(current);
+      if (!next) return { queuedCount: 0, droppedCount: 0 };
+      const store = await this.openStore();
+      let queuedCount = 0;
+      let droppedCount = 0;
+      store.transaction(() => {
+        store.putTrigger({ ...next, id, conversationId: current.conversationId });
+        if (events.length) {
+          const pending = store.countPendingTriggerEvents(id);
+          const room = Math.max(0, maxPending - pending);
+          const toInsert = events.slice(0, room);
+          droppedCount = Math.max(0, events.length - toInsert.length);
+          queuedCount = store.enqueueTriggerEvents(toInsert, MAX_TRIGGER_EVENTS_KEPT);
+        }
+      });
+      return { updated: next, queuedCount, droppedCount };
+    });
+  }
+
+  /** Moves any trigger events left in `running` state after a crash back to `pending`. */
+  async resetRunningTriggerEvents(): Promise<void> {
+    await this.enqueue(async () => {
+      const store = await this.openStore();
+      store.transaction(() => store.resetRunningTriggerEvents());
+    });
+  }
+
+  /** Claims the oldest pending event for a trigger by marking it `running`. */
+  async claimNextTriggerEvent(triggerId: string): Promise<TriggerEventRecord | undefined> {
+    return this.enqueue(async () => {
+      const store = await this.openStore();
+      let raw: unknown;
+      store.transaction(() => {
+        raw = store.claimNextTriggerEvent(triggerId);
+      });
+      return raw ? normalizeTriggerEvent(raw) : undefined;
+    });
+  }
+
+  async updateTriggerEventStatus(eventId: string, status: TriggerEventStatus): Promise<void> {
+    await this.enqueue(async () => {
+      const store = await this.openStore();
+      store.transaction(() => store.updateTriggerEventStatus(eventId, status));
+    });
+  }
+
+  /** A trigger's most recent runs, newest first. Malformed records are skipped. */
+  async listTriggerRuns(triggerId: string, limit = MAX_TRIGGER_RUNS_KEPT): Promise<TriggerRun[]> {
+    return this.enqueue(async () => this.readTriggerRunsFrom(await this.openStore(), triggerId, limit));
+  }
+
+  /** Writes a trigger run record while its trigger exists; only the newest runs are kept. */
+  async putTriggerRun(run: TriggerRun): Promise<void> {
+    await this.enqueue(async () => {
+      if (!(await this.readTriggers()).some(({ id }) => id === run.triggerId)) return;
+      const store = await this.openStore();
+      let removed: string[] = [];
+      store.transaction(() => {
+        removed = store.putTriggerRun(run, MAX_TRIGGER_RUNS_KEPT);
+      });
+      await this.removeRunFiles(removed);
+    });
+  }
+
   /** Every queued message, oldest first. Malformed records are skipped. */
   async listQueuedMessages(): Promise<QueuedMessage[]> {
     return this.enqueue(() => this.readQueuedMessages());
@@ -1178,6 +1314,20 @@ export class ConversationRepository {
   private readJobRunsFrom(store: ConversationStore, jobId: string, limit: number): JobRun[] {
     return store.readJobRuns(jobId, limit).flatMap((value) => {
       const run = normalizeJobRun(value);
+      return run ? [run] : [];
+    });
+  }
+
+  private async readTriggers(): Promise<Trigger[]> {
+    return (await this.openStore()).readTriggers().flatMap((value) => {
+      const trigger = normalizeTrigger(value);
+      return trigger ? [trigger] : [];
+    });
+  }
+
+  private readTriggerRunsFrom(store: ConversationStore, triggerId: string, limit: number): TriggerRun[] {
+    return store.readTriggerRuns(triggerId, limit).flatMap((value) => {
+      const run = normalizeTriggerRun(value);
       return run ? [run] : [];
     });
   }
@@ -1603,7 +1753,7 @@ function readableMessage(stored: unknown): Message | undefined {
   }
 }
 
-function runFiles(run: JobRun): string[] {
+function runFiles(run: { sessionFile?: string }): string[] {
   return run.sessionFile ? [run.sessionFile] : [];
 }
 
