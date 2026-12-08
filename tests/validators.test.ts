@@ -16,6 +16,7 @@ import {
   parseDeleteWispRequest,
   parseRemoveProviderCredentialRequest,
   parseResolveToolApprovalRequest,
+  parseSaveWispToolPolicyRequest,
   parseSaveAiSettingsRequest,
   parseSaveAuxiliaryModelRequest,
   parseSaveFallbackModelRequest,
@@ -439,6 +440,17 @@ describe("IPC request validators", () => {
         decision: "allow_always",
       }).decision,
     ).toBe("allow_always");
+  });
+
+  it("accepts sites to forget only as host names", () => {
+    const base = { conversationId: "wisp-1", files: {}, allowEverything: false };
+    expect(parseSaveWispToolPolicyRequest(base)).not.toHaveProperty("forgetBrowserSubmitSites");
+    expect(
+      parseSaveWispToolPolicyRequest({ ...base, forgetBrowserSubmitSites: ["www.amazon.com.br", "localhost:8443"] }),
+    ).toMatchObject({ forgetBrowserSubmitSites: ["www.amazon.com.br", "localhost:8443"] });
+    for (const forgetBrowserSubmitSites of [["https://shop.example.com"], ["shop example"], [3], "shop.example.com"]) {
+      expect(() => parseSaveWispToolPolicyRequest({ ...base, forgetBrowserSubmitSites })).toThrow(WispBackendError);
+    }
   });
 
   it("accepts sign-in values by field kind, and nothing else", () => {

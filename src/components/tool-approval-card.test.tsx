@@ -338,6 +338,32 @@ describe("ToolApprovalCard", () => {
     expect(onResolve).toHaveBeenCalledWith("allow_once");
   });
 
+  it("offers to always allow forms on one site for this Wisp when the request allows it", async () => {
+    const user = userEvent.setup();
+    const onResolve = vi.fn();
+    render(
+      <ToolApprovalCard
+        request={{
+          approvalId: "approval-site",
+          conversationId: "atlas",
+          toolCallId: "tool-site",
+          toolName: "browser",
+          category: "browser_submit",
+          scope: { kind: "browser", display: "www.amazon.com.br" },
+          summary: "Send a form with “Adicionar ao carrinho” on www.amazon.com.br",
+          alwaysAllowSite: true,
+          expiresAt: "2026-09-07T12:01:00.000Z",
+        }}
+        wispName="Atlas"
+        onResolve={onResolve}
+      />,
+    );
+
+    expect(screen.getByText(/Applies to Atlas only, for forms on this site/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Always allow on www.amazon.com.br" }));
+    expect(onResolve).toHaveBeenCalledWith("allow_always");
+  });
+
   it("asks for sign-in values a password manager can fill, and sends them only with Sign in", async () => {
     const user = userEvent.setup();
     const onResolve = vi.fn();

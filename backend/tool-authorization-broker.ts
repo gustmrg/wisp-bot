@@ -5,7 +5,9 @@ import type { ConversationAgentEvent } from "../shared/contracts.js";
 import { getToolMetadata } from "../shared/tool-catalog.js";
 import {
   ALLOW_EVERYTHING_CATEGORIES,
+  isBrowserSiteHost,
   isWorkspaceFileCategory,
+  MAX_BROWSER_SUBMIT_SITES,
   type CredentialFieldKind,
   type CredentialValues,
   type ResolveToolApprovalRequest,
@@ -90,8 +92,9 @@ export interface ToolAuthorizationRequest {
 export interface WispToolPolicySource {
   /** Synchronous, so an approval card is published in the same tick as its action. */
   get(wispId: string): WispToolPolicy;
-  save(wispId: string, policy: WispToolPolicy): Promise<WispToolPolicy>;
+  save(wispId: string, policy: Omit<SaveWispToolPolicyRequest, "conversationId">): Promise<WispToolPolicy>;
   setFileBehavior(wispId: string, category: WorkspaceFileCategory, behavior: ToolPolicyBehavior): Promise<unknown>;
+  addBrowserSubmitSite(wispId: string, host: string): Promise<unknown>;
 }
 
 const NO_WISP_POLICIES: WispToolPolicySource = {
@@ -100,6 +103,9 @@ const NO_WISP_POLICIES: WispToolPolicySource = {
     throw new WispBackendError("unavailable", "This Wisp's permissions cannot be saved.");
   },
   setFileBehavior: async () => {
+    throw new WispBackendError("unavailable", "This Wisp's permissions cannot be saved.");
+  },
+  addBrowserSubmitSite: async () => {
     throw new WispBackendError("unavailable", "This Wisp's permissions cannot be saved.");
   },
 };
@@ -121,6 +127,8 @@ interface PendingApproval {
   reject: (error: unknown) => void;
   rememberApproval?: () => Promise<void>;
   rememberIntegration?: () => Promise<void>;
+  /** The host the card offers to always allow browser forms on. */
+  site?: string;
   signal?: AbortSignal;
   abortListener?: () => void;
 }
@@ -310,6 +318,14 @@ export class ToolAuthorizationBroker {
     const integrationTool =
       (effectiveAction.category === "integration_call" || effectiveAction.category === "external_write") &&
       effectiveAction.scope.kind === "integration";
+    const site = browserSubmitSite(effectiveAction);
+    const allowedSites = site ? this.readWispPolicy(effectiveAction.wispId).browserSubmitSites : [];
+    if (site && allowedSites.includes(site)) {
+      // The person's earlier "Always allow on" this site for this Wisp answers the prompt.
+      this.auditDecision(actionId, effectiveAction, behavior, "allow_always", "user", "allowed");
+      return Promise.resolve(undefined);
+    }
+    const offerSite = site && allowedSites.length < MAX_BROWSER_SUBMIT_SITES ? site : undefined;
     if (integrationTool && effectiveAction.alwaysAllowed) {
       // The user's earlier "Always allow" for this tool or integration and Wisp answers the prompt.
       this.auditDecision(actionId, effectiveAction, behavior, "allow_always", "user", "allowed");
@@ -352,6 +368,7 @@ export class ToolAuthorizationBroker {
         : {}),
       ...(rememberApproval ? { alwaysAllowTool: true } : {}),
       ...(rememberIntegration ? { alwaysAllowIntegration: true } : {}),
+      ...(offerSite ? { alwaysAllowSite: true } : {}),
       expiresAt,
     };
     this.auditDecision(actionId, effectiveAction, behavior, "ask", "policy", "pending");
@@ -369,6 +386,7 @@ export class ToolAuthorizationBroker {
         abortListener,
         ...(rememberApproval ? { rememberApproval } : {}),
         ...(rememberIntegration ? { rememberIntegration } : {}),
+        ...(offerSite ? { site: offerSite } : {}),
       });
       this.publish({ type: "tool_approval_requested", conversationId: effectiveAction.conversationId, request });
     });
@@ -387,10 +405,10 @@ export class ToolAuthorizationBroker {
     const { category } = pending.request;
     const fileCategory =
       isWorkspaceFileCategory(category) && pending.request.scope.kind === "workspace_path" ? category : null;
-    if (request.decision === "allow_always" && !fileCategory && !pending.rememberApproval) {
+    if (request.decision === "allow_always" && !fileCategory && !pending.rememberApproval && !pending.site) {
       throw new WispBackendError(
         "invalid_request",
-        "Always allow is available only for workspace file changes, or for an integration tool that offers it.",
+        "Always allow is available only for workspace file changes, an integration tool, or a site that offers it.",
       );
     }
     if (request.decision === "allow_integration" && !pending.rememberIntegration) {
@@ -427,6 +445,9 @@ export class ToolAuthorizationBroker {
       await remember(() => this.wispPolicies.setFileBehavior(wispOf(pending.request), fileCategory, "allow"));
     } else if (request.decision === "allow_always" && pending.rememberApproval) {
       await remember(pending.rememberApproval);
+    } else if (request.decision === "allow_always" && pending.site) {
+      const site = pending.site;
+      await remember(() => this.wispPolicies.addBrowserSubmitSite(wispOf(pending.request), site));
     }
     if (request.decision === "allow_integration" && pending.rememberIntegration) {
       await remember(pending.rememberIntegration);
@@ -558,6 +579,12 @@ export class ToolAuthorizationBroker {
       timestamp: this.now().toISOString(),
     });
   }
+}
+
+/** The host a browser form is sent on, when the action has a real one. */
+function browserSubmitSite(action: ToolAuthorizationRequest): string | undefined {
+  if (action.category !== "browser_submit" || action.scope.kind !== "browser") return undefined;
+  return isBrowserSiteHost(action.scope.value) ? action.scope.value : undefined;
 }
 
 /** Values for exactly the fields a sign-in card asked for, each filled in. */

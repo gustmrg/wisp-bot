@@ -1,11 +1,11 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { evaluateToolPolicy, ToolAuthorizationBroker } from "../backend/tool-authorization-broker.js";
-import { WispToolPolicyStore } from "../backend/wisp-tool-policy-store.js";
+import { WISP_TOOL_POLICY_FILE, WispToolPolicyStore } from "../backend/wisp-tool-policy-store.js";
 import type { ConversationAgentEvent } from "../shared/contracts.js";
 import { mcpToolAlias } from "../shared/mcp.js";
 import { registerDynamicToolMetadata, resetDynamicToolMetadata } from "../shared/tool-catalog.js";
@@ -624,6 +624,85 @@ describe("tool policy", () => {
     broker.dispose();
   });
 
+  it("lets the person always allow forms on one site for one Wisp, while other sites and purchases still ask or stop", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-sites-"));
+    const wispPolicies = new WispToolPolicyStore((wispId) => path.join(directory, wispId));
+    const events: ConversationAgentEvent[] = [];
+    let nextId = 0;
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+      createId: () => `id-${++nextId}`,
+      selectWindowId: () => 1,
+      wispPolicies,
+    });
+    const submit = (host: string, wispId = "one") => ({
+      conversationId: wispId,
+      wispId,
+      toolCallId: "call",
+      toolName: "browser",
+      category: "browser_submit" as const,
+      summary: "Send a form with “Add to cart”",
+      scope: { kind: "browser" as const, value: host },
+    });
+    const asked = () => events.filter(({ type }) => type === "tool_approval_requested");
+
+    const first = broker.authorize(submit("www.amazon.com.br"));
+    expect(asked()[0]).toMatchObject({ request: { alwaysAllowSite: true } });
+    await broker.resolve(
+      { approvalId: "id-1", conversationId: "one", toolCallId: "call", decision: "allow_always" },
+      1,
+    );
+    await expect(first).resolves.toBeUndefined();
+    expect(wispPolicies.get("one").browserSubmitSites).toEqual(["www.amazon.com.br"]);
+
+    await expect(broker.authorize(submit("www.amazon.com.br"))).resolves.toBeUndefined();
+    expect(asked()).toHaveLength(1);
+
+    void broker.authorize(submit("shop.example.com")).catch(() => undefined);
+    void broker.authorize(submit("www.amazon.com.br", "two")).catch(() => undefined);
+    expect(asked()).toHaveLength(3);
+    await expect(
+      broker.authorize({ ...submit("www.amazon.com.br"), category: "browser_purchase" }),
+    ).rejects.toMatchObject({ code: "tool_blocked" });
+
+    // Without a site, the card offers nothing lasting.
+    void broker.authorize(submit("")).catch(() => undefined);
+    expect(asked().at(-1)).not.toMatchObject({ request: { alwaysAllowSite: true } });
+    await expect(
+      broker.resolve(
+        {
+          approvalId: asked().at(-1)!.request.approvalId,
+          conversationId: "one",
+          toolCallId: "call",
+          decision: "allow_always",
+        },
+        1,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    broker.dispose();
+  });
+
+  it("keeps a Wisp's allowed sites when its permissions are saved, until the person forgets them", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-sites-"));
+    const wispPolicies = new WispToolPolicyStore(() => directory);
+    const broker = new ToolAuthorizationBroker(() => undefined, { wispPolicies });
+    await wispPolicies.addBrowserSubmitSite("one", "www.amazon.com.br");
+    await wispPolicies.addBrowserSubmitSite("one", "shop.example.com");
+    const policy = { conversationId: "one", files: {}, allowEverything: false, memoryWithoutAsking: false };
+
+    await broker.saveWispPolicy(policy);
+    expect(broker.getWispPolicy("one").browserSubmitSites).toEqual(["shop.example.com", "www.amazon.com.br"]);
+
+    await broker.saveWispPolicy({ ...policy, forgetBrowserSubmitSites: ["shop.example.com", "never.example.com"] });
+    expect(broker.getWispPolicy("one").browserSubmitSites).toEqual(["www.amazon.com.br"]);
+
+    // Entries that are not hosts are dropped when read.
+    await writeFile(
+      path.join(directory, WISP_TOOL_POLICY_FILE),
+      JSON.stringify({ files: {}, allowEverything: false, browserSubmitSites: ["www.amazon.com.br", "not a host", 3] }),
+    );
+    expect(new WispToolPolicyStore(() => directory).get("one").browserSubmitSites).toEqual(["www.amazon.com.br"]);
+  });
+
   it("asks for sign-in values on a card, even in autonomous mode, and gives them only to the caller", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-credential-"));
     const wispPolicies = new WispToolPolicyStore(() => directory);
@@ -1062,6 +1141,7 @@ describe("tool policy", () => {
       files: {},
       allowEverything: false,
       memoryWithoutAsking: false,
+      browserSubmitSites: [],
       defaults: { create_file: "allow", modify_file: "allow" },
     });
     await expect(
@@ -1077,6 +1157,7 @@ describe("tool policy", () => {
       files: { modify_file: "block" },
       allowEverything: true,
       memoryWithoutAsking: false,
+      browserSubmitSites: [],
     });
   });
 });

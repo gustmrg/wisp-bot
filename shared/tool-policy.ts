@@ -147,6 +147,21 @@ export interface WispToolPolicy {
   allowEverything: boolean;
   /** Adds and changes to memory skip the approval card; removals still ask. */
   memoryWithoutAsking: boolean;
+  /**
+   * Hosts where browser forms are sent without asking, each added from an
+   * approval card's "Always allow on" choice; sorted, exact hosts only.
+   */
+  browserSubmitSites: ReadonlyArray<string>;
+}
+
+/** Most hosts a Wisp keeps for browser forms; past it, the card stops offering "Always allow on". */
+export const MAX_BROWSER_SUBMIT_SITES = 100;
+
+/** A host as a URL gives it: lowercase name and an optional port, nothing else. */
+export function isBrowserSiteHost(value: string): boolean {
+  return (
+    value.length <= 253 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/.test(value)
+  );
 }
 
 /** What autonomous mode ("Allow everything") allows without asking. */
@@ -166,8 +181,13 @@ export interface WispToolPolicyView extends WispToolPolicy {
   defaults: Record<WorkspaceFileCategory, ToolPolicyBehavior>;
 }
 
-export interface SaveWispToolPolicyRequest extends WispToolPolicy {
+/**
+ * Sites are added only from an approval card, so saving names the ones to
+ * forget: a site allowed while the settings were open stays.
+ */
+export interface SaveWispToolPolicyRequest extends Omit<WispToolPolicy, "browserSubmitSites"> {
   conversationId: string;
+  forgetBrowserSubmitSites?: ReadonlyArray<string>;
 }
 
 export const CREDENTIAL_FIELD_KINDS = ["username", "password", "code"] as const;
@@ -215,6 +235,8 @@ export interface ToolApprovalRequest {
   alwaysAllowTool?: boolean;
   /** The integration can let this Wisp use all of it without asking, so the card offers that too. */
   alwaysAllowIntegration?: boolean;
+  /** A browser form on a known site, so the card offers "Always allow on" it for this Wisp. */
+  alwaysAllowSite?: boolean;
   expiresAt: string;
 }
 
@@ -281,8 +303,9 @@ export interface WispApprovalDetails {
 
 /**
  * "allow_always" lets this Wisp make that kind of workspace file change
- * without asking, or always allows one integration tool for this Wisp when the
- * request offers it (alwaysAllowTool). "allow_integration" lets this Wisp use
+ * without asking, always allows one integration tool for this Wisp when the
+ * request offers it (alwaysAllowTool), or sends browser forms on one site
+ * without asking (alwaysAllowSite). "allow_integration" lets this Wisp use
  * the whole integration without asking (alwaysAllowIntegration). "block"
  * blocks file changes of that kind for this Wisp, and integration calls for
  * every Wisp.

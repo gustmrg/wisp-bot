@@ -241,7 +241,13 @@ from the browser subprocess environment.
 Opening and reading pages, following links, clicking ordinary buttons, and
 typing into ordinary fields run without asking (`browser`); sending a form
 other than a GET search asks first (`browser_submit`), unless **Allow
-everything** is on for that Wisp.
+everything** is on for that Wisp, or the person chose **Always allow on
+{site}** on a card for that exact host. Allowed hosts are kept per Wisp in
+its `tool-policy.json`, with at most 100. Only that card adds one, and saving
+**Access** only removes the ones the person names, so a site allowed while
+the settings are open is kept. Allowed sites never cover
+`browser_purchase` or `browser_credential`, and job runs follow the tools
+approved with the job instead.
 
 The model never types a password. To sign in, it names the fields, and a
 sign-in card asks the person for the values (`browser_credential`). The card

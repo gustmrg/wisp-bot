@@ -55,7 +55,17 @@ const FILE_CATEGORIES: ReadonlyArray<{ value: WorkspaceFileCategory; label: stri
 
 const BEHAVIOR_LABELS: Record<ToolPolicyBehavior, string> = { allow: "Allow", ask: "Ask", block: "Block" };
 
-const NO_POLICY: WispToolPolicy = { files: {}, allowEverything: false, memoryWithoutAsking: false };
+const NO_POLICY: WispToolPolicy = {
+  files: {},
+  allowEverything: false,
+  memoryWithoutAsking: false,
+  browserSubmitSites: [],
+};
+
+/** The form's copy of a Wisp's permissions; a server from before allowed sites sends none. */
+function policyFromView({ defaults: _defaults, conversationId: _conversationId, ...view }: WispToolPolicyView) {
+  return { ...view, browserSubmitSites: view.browserSubmitSites ?? [] };
+}
 
 const MAX_PREVIEW_TOOLS = 6;
 const NO_PROVIDERS: WispWebProviders = { search: null, read: null };
@@ -99,6 +109,7 @@ function samePolicy(left: WispToolPolicy, right: WispToolPolicy): boolean {
   return (
     left.allowEverything === right.allowEverything &&
     left.memoryWithoutAsking === right.memoryWithoutAsking &&
+    sameList(left.browserSubmitSites, right.browserSubmitSites) &&
     FILE_CATEGORIES.every(({ value }) => left.files[value] === right.files[value])
   );
 }
@@ -127,11 +138,14 @@ function sameMcpGrant(left: McpGrant, right: McpGrant | undefined): boolean {
 function AlwaysAllowedChips({
   names,
   label,
+  askAgain = (name) => `Ask again before ${label(name)}`,
   disabled,
   onRemove,
 }: {
   names: ReadonlyArray<string>;
   label: (name: string) => string;
+  /** The chip's accessible name: what asks again once it is removed. */
+  askAgain?: (name: string) => string;
   disabled: boolean;
   onRemove: (name: string) => void;
 }) {
@@ -146,7 +160,7 @@ function AlwaysAllowedChips({
           size="xs"
           variant="secondary"
           disabled={disabled}
-          aria-label={`Ask again before ${label(name)}`}
+          aria-label={askAgain(name)}
           title="Ask again before every call"
           onClick={() => onRemove(name)}
         >
@@ -249,10 +263,10 @@ function WispAccessForm({
           setError("Could not load this Wisp's access settings.");
           return;
         }
-        const { defaults, conversationId: _policyConversation, ...nextPolicy } = wispPolicy.value;
+        const nextPolicy = policyFromView(wispPolicy.value);
         setPolicy(nextPolicy);
         setSavedPolicy(nextPolicy);
-        setPolicyDefaults(defaults);
+        setPolicyDefaults(wispPolicy.value.defaults);
         const nextGrants = completeGrants(access.value.grants);
         setSettings(plugins.value);
         setGrants(nextGrants);
@@ -311,15 +325,21 @@ function WispAccessForm({
     setSaved(false);
     try {
       if (policyDirty) {
-        const result = await window.wisp.saveWispToolPolicy({ conversationId, ...policy });
+        const { browserSubmitSites, ...choices } = policy;
+        const forget = savedPolicy.browserSubmitSites.filter((site) => !browserSubmitSites.includes(site));
+        const result = await window.wisp.saveWispToolPolicy({
+          conversationId,
+          ...choices,
+          ...(forget.length ? { forgetBrowserSubmitSites: forget } : {}),
+        });
         if (!result.ok) {
           setError(result.error.message);
           return;
         }
-        const { defaults, conversationId: _policyConversation, ...nextPolicy } = result.value;
+        const nextPolicy = policyFromView(result.value);
         setPolicy(nextPolicy);
         setSavedPolicy(nextPolicy);
-        setPolicyDefaults(defaults);
+        setPolicyDefaults(result.value.defaults);
       }
       if (dirty) {
         const result = await window.wisp.saveWispPluginAccess(
@@ -693,6 +713,36 @@ function WispAccessForm({
                       : undefined
                 }
               />
+              {savedPolicy.browserSubmitSites.length ? (
+                <div className="flex flex-col gap-1 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex size-7 flex-none items-center justify-center rounded-lg bg-muted">
+                      <GlobeIcon className="size-3.5 text-dim" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1 font-medium">Browser forms</span>
+                  </div>
+                  <p className="leading-relaxed text-dim">
+                    {policy.allowEverything
+                      ? "Allowed everywhere by Allow everything."
+                      : policy.browserSubmitSites.length
+                        ? "Sends forms on these sites without asking. Purchases and sign-ins still stop for you."
+                        : "Asks before sending forms on every site."}
+                  </p>
+                  <AlwaysAllowedChips
+                    names={policy.browserSubmitSites}
+                    label={(site) => site}
+                    askAgain={(site) => `Ask again before sending forms on ${site}`}
+                    disabled={saving}
+                    onRemove={(site) => {
+                      setPolicy((current) => ({
+                        ...current,
+                        browserSubmitSites: current.browserSubmitSites.filter((entry) => entry !== site),
+                      }));
+                      changed();
+                    }}
+                  />
+                </div>
+              ) : null}
             </AccessSection>
             {webRows.length ? (
               <AccessSection label="Web">

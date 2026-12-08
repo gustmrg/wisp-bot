@@ -27,7 +27,7 @@ function setup({
   defaultProviders = { search: "web-search", read: "firecrawl" },
   mcpServers = [],
   mcpGrants = [],
-  policy = { files: {}, allowEverything: false, memoryWithoutAsking: false },
+  policy = { files: {}, allowEverything: false, memoryWithoutAsking: false, browserSubmitSites: [] },
   providerId = "openai",
 }: {
   available?: ReadonlyArray<PluginId>;
@@ -87,9 +87,16 @@ function setup({
     }),
   );
   const saveWispToolPolicy = vi.fn(
-    async (request: SaveWispToolPolicyRequest): Promise<BackendResult<WispToolPolicyView>> => ({
+    async ({
+      forgetBrowserSubmitSites = [],
+      ...request
+    }: SaveWispToolPolicyRequest): Promise<BackendResult<WispToolPolicyView>> => ({
       ok: true,
-      value: { ...request, defaults },
+      value: {
+        ...request,
+        browserSubmitSites: policy.browserSubmitSites.filter((site) => !forgetBrowserSubmitSites.includes(site)),
+        defaults,
+      },
     }),
   );
   const getConversationModel = vi.fn(async () => ({
@@ -303,6 +310,30 @@ describe("WispPluginSettings", () => {
     });
     expect(api.saveWispPluginAccess).not.toHaveBeenCalled();
     expect(await screen.findByRole("status")).toHaveTextContent("Access settings saved for this Wisp.");
+  });
+
+  it("lists sites where forms go without asking, and forgets one only when saved", async () => {
+    const api = setup({
+      policy: {
+        files: {},
+        allowEverything: false,
+        memoryWithoutAsking: false,
+        browserSubmitSites: ["shop.example.com", "www.amazon.com.br"],
+      },
+    });
+    const user = userEvent.setup();
+    render(<WispPluginSettings conversationId="researcher" />);
+    await user.click(await screen.findByRole("button", { name: "Ask again before sending forms on shop.example.com" }));
+    expect(screen.queryByRole("button", { name: /shop\.example\.com/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save access" }));
+    expect(api.saveWispToolPolicy).toHaveBeenCalledWith({
+      conversationId: "researcher",
+      files: {},
+      allowEverything: false,
+      memoryWithoutAsking: false,
+      forgetBrowserSubmitSites: ["shop.example.com"],
+    });
+    expect(await screen.findByRole("button", { name: /www\.amazon\.com\.br/ })).toBeVisible();
   });
 
   it("summarizes unavailable plugins in one line and links to Settings", async () => {

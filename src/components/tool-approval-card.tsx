@@ -278,6 +278,7 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
   const fileCategory = !integration && isWorkspaceFileCategory(request.category) ? request.category : null;
   const alwaysAllowTool = integration && request.alwaysAllowTool === true;
   const alwaysAllowIntegration = integration && request.alwaysAllowIntegration === true;
+  const alwaysAllowSite = request.category === "browser_submit" && request.alwaysAllowSite === true;
   const remaining = Math.max(0, Math.ceil((new Date(request.expiresAt).getTime() - now.getTime()) / 1_000));
   const expiresSoon = remaining <= 10;
   return (
@@ -471,6 +472,11 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
             Always allow all of {request.scope.display}
           </Button>
         ) : null}
+        {alwaysAllowSite ? (
+          <Button type="button" size="sm" variant="secondary" onClick={() => onResolve("allow_always")}>
+            Always allow on {request.scope.display}
+          </Button>
+        ) : null}
         {credential ? (
           <Button type="submit" size="sm" form={credentialFormId} disabled={!credentialComplete}>
             Sign in
@@ -488,6 +494,12 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
       {fileCategory ? (
         <p className="m-0 mt-2 text-right text-xs text-faint">
           Always allow and Always block apply to {wispName} only. Change them in Wisp settings → Access.
+        </p>
+      ) : null}
+      {alwaysAllowSite ? (
+        <p className="m-0 mt-2 text-right text-xs text-faint">
+          Applies to {wispName} only, for forms on this site. Purchases and sign-ins still stop for you. Remove it in
+          Wisp settings → Access.
         </p>
       ) : null}
       {alwaysAllowTool || alwaysAllowIntegration ? (

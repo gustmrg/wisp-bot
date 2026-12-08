@@ -62,6 +62,8 @@ import {
 import { isValidSkillName, type ImportSkillRequest, type SkillRequest } from "../shared/skills.js";
 import {
   CREDENTIAL_FIELD_KINDS,
+  isBrowserSiteHost,
+  MAX_BROWSER_SUBMIT_SITES,
   MAX_CREDENTIAL_LENGTH,
   type CredentialValues,
   isWorkspaceFileCategory,
@@ -532,6 +534,16 @@ export function parseSaveWispToolPolicyRequest(value: unknown): SaveWispToolPoli
     allowEverything: request.allowEverything,
     memoryWithoutAsking: request.memoryWithoutAsking === true,
   };
+  if (request.forgetBrowserSubmitSites !== undefined) {
+    const sites = request.forgetBrowserSubmitSites;
+    if (
+      !Array.isArray(sites) ||
+      sites.length > MAX_BROWSER_SUBMIT_SITES ||
+      !sites.every((site) => typeof site === "string" && isBrowserSiteHost(site))
+    )
+      throw invalidRequest();
+    parsed.forgetBrowserSubmitSites = sites;
+  }
   for (const [category, behavior] of Object.entries(files)) {
     if (!isWorkspaceFileCategory(category) || (behavior !== "allow" && behavior !== "ask" && behavior !== "block"))
       throw invalidRequest();

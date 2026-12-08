@@ -104,6 +104,13 @@ asking. Sending a form that may change something asks you first unless
 **Allow everything** is on. A job runs only the tools
 approved with it. See [security](security.md#browser).
 
+To stop the questions on one site, such as each **Add to cart**, select
+**Always allow on {site}** on the card. The Wisp then sends forms on that
+exact address without asking, for that Wisp only. Other sites, including
+other subdomains, still ask. Purchases and sign-ins still stop for you. To
+ask again on a site, remove it under **Browser forms** in **Wisp settings →
+Access** and select **Save access**.
+
 You always finish purchases yourself. The Wisp can search a store and add
 items to the cart, but it never buys, places an order, or goes to a checkout.
 On a checkout page, it can only read. **Allow everything** and jobs do not
