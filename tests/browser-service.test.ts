@@ -79,6 +79,7 @@ async function setup(
     browserPersistentProfile?: boolean;
     runtime?: ContainerRuntimeStatus;
     answer?: (request: Request) => Answer | undefined;
+    values?: Record<string, string>;
   } = {},
 ) {
   const root = await mkdtemp(path.join(os.tmpdir(), "wisp-browser-"));
@@ -101,16 +102,20 @@ async function setup(
   );
   const driver = fakeDriver(options.answer ?? (() => ({ ok: true, result: PAGE })));
   const authorize = vi.fn(async (_request: { category: string; summary: string; scope: unknown }) => undefined);
+  const requestCredential = vi.fn(
+    async (_request: { category: string; summary: string; scope: unknown; credential?: unknown }) =>
+      options.values ?? { username: "ana@example.com", password: "s3cret" },
+  );
   const service = new BrowserService({
     resolveWisp: (id) => {
       if (id !== "atlas") throw new Error("not a Wisp");
       return wisp;
     },
-    authorizationBroker: { authorize },
+    authorizationBroker: { authorize, requestCredential },
     manager: driver.manager,
     runtime: { status: async () => options.runtime ?? { available: true, name: "host", version: "1.65.1" } },
   });
-  return { service, authorize, wisp, ...driver };
+  return { service, authorize, requestCredential, wisp, ...driver };
 }
 
 type BrowserTool = {
@@ -344,7 +349,7 @@ describe("BrowserService", () => {
     expect(requests.map(({ action }) => action)).toEqual(["describe"]);
   });
 
-  it("tells what asks: forms sent with POST or a password, and typed passwords, not ordinary buttons", () => {
+  it("tells what asks: forms sent with POST or a password, not ordinary buttons", () => {
     const at = { url: "https://example.com/login" };
     const get = { method: "get", password: false };
     const post = { method: "post", password: false };
@@ -368,9 +373,101 @@ describe("BrowserService", () => {
     );
     // Enter outside a form runs whatever the page does with it.
     expect(sensitiveAction(type(true), { kind: "field", label: "Message", form: null, ...at })).toBeDefined();
-    expect(sensitiveAction(type(false), { kind: "password", label: "", form: post, ...at })).toBe(
-      "Type a password on example.com",
+  });
+
+  it("signs in with values from a card, which the model never sees", async () => {
+    const login = "https://shop.example.com/login";
+    const form = { method: "post", password: true };
+    const fields: Record<string, Record<string, unknown>> = {
+      e1: { kind: "field", label: "Email", form, url: login },
+      e2: { kind: "password", label: "Password", form, url: login },
+    };
+    const { service, authorize, requestCredential, requests } = await setup({
+      answer: (request) =>
+        request.action === "describe"
+          ? { ok: true, result: fields[request.ref as string] }
+          : {
+              ok: true,
+              result: {
+                ...PAGE,
+                url: "https://shop.example.com/account",
+                snapshot: '- textbox "Password": s3cret\n- heading "Olá, ana@example.com"',
+              },
+            },
+    });
+    const tool = await browserTool(service);
+
+    const result = await tool.execute("call-1", {
+      action: "sign_in",
+      fields: [
+        { ref: "e1", kind: "username" },
+        { ref: "e2", kind: "password" },
+      ],
+      submit: true,
+    });
+
+    expect(requestCredential).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: BROWSER_TOOL,
+        category: "browser_credential",
+        summary: "Sign in on shop.example.com",
+        scope: { kind: "browser", value: "shop.example.com" },
+        credential: { fields: ["username", "password"] },
+      }),
+      undefined,
     );
+    expect(authorize).not.toHaveBeenCalled();
+    expect(requests.slice(2)).toEqual([
+      {
+        id: 3,
+        action: "sign_in",
+        origin: "https://shop.example.com",
+        fields: [
+          { ref: "e1", kind: "username", value: "ana@example.com" },
+          { ref: "e2", kind: "password", value: "s3cret" },
+        ],
+        submit: true,
+      },
+    ]);
+    const text = result.content[0]!.text!;
+    expect(text).toContain("The user's sign-in values were typed into the page");
+    expect(text).not.toContain("s3cret");
+    // A username is not secret, and pages show it once signed in.
+    expect(text).toContain("ana@example.com");
+  });
+
+  it("refuses a password typed by the model, and sign-ins it cannot keep to one secure page", async () => {
+    let fields: Record<string, Record<string, unknown>> = {};
+    const { service, authorize, requestCredential, requests } = await setup({
+      answer: (request) =>
+        request.action === "describe"
+          ? { ok: true, result: fields[request.ref as string] }
+          : { ok: true, result: PAGE },
+    });
+    const tool = await browserTool(service);
+    const login = "https://shop.example.com/login";
+
+    fields = { e2: { kind: "password", label: "Password", form: null, url: login } };
+    await expect(tool.execute("call-1", { action: "type", ref: "e2", text: "s3cret" })).rejects.toThrow(
+      "action=sign_in",
+    );
+    expect(authorize).not.toHaveBeenCalled();
+
+    const signIn = (...kinds: Array<[string, string]>) =>
+      tool.execute("call-2", { action: "sign_in", fields: kinds.map(([ref, kind]) => ({ ref, kind })) });
+    fields = { e1: { kind: "field", label: "Email", form: null, url: login } };
+    await expect(signIn(["e1", "password"])).rejects.toThrow("is not a password field");
+    await expect(signIn(["e1", "username"], ["e1", "username"])).rejects.toThrow("once");
+    fields = { e1: { kind: "field", label: "Email", form: null, url: "http://shop.example.com/login" } };
+    await expect(signIn(["e1", "username"])).rejects.toThrow("https");
+    fields = { e1: { kind: "field", label: "Email", form: null, url: "https://shop.example.com/checkout" } };
+    await expect(signIn(["e1", "username"])).rejects.toThrow("Wisp never finishes a purchase");
+    expect(requestCredential).not.toHaveBeenCalled();
+
+    fields = { e1: { kind: "field", label: "Email", form: null, url: login } };
+    requestCredential.mockRejectedValueOnce(new Error("The tool action was denied."));
+    await expect(signIn(["e1", "username"])).rejects.toThrow("denied");
+    expect(requests.map(({ action }) => action).filter((action) => action !== "describe")).toEqual([]);
   });
 
   it("saves each screenshot under a dated name in the workspace, and returns it to a model that can see images", async () => {

@@ -441,6 +441,25 @@ describe("IPC request validators", () => {
     ).toBe("allow_always");
   });
 
+  it("accepts sign-in values by field kind, and nothing else", () => {
+    const base = { approvalId: "approval-1", conversationId: "wisp-1", toolCallId: "tool-1", decision: "allow_once" };
+    expect(
+      parseResolveToolApprovalRequest({ ...base, values: { username: "ana@example.com", password: "p ä$s" } }),
+    ).toEqual({ ...base, values: { username: "ana@example.com", password: "p ä$s" } });
+    for (const values of [
+      { token: "x" },
+      { password: "" },
+      { password: 42 },
+      { password: "x".repeat(1_001) },
+      ["password"],
+      "password",
+    ]) {
+      expect(() => parseResolveToolApprovalRequest({ ...base, values }), JSON.stringify(values)).toThrow(
+        WispBackendError,
+      );
+    }
+  });
+
   it("rejects fields from the other conversation variant", () => {
     expect(() =>
       parseUpdateConversationRequest({

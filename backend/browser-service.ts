@@ -5,7 +5,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent" with { "re
 import { z } from "zod";
 
 import { BROWSER_IDLE_MS, BROWSER_SCREENSHOTS_DIRECTORY, type ContainerRuntimeStatus } from "../shared/execution.js";
-import type { ToolActionCategory } from "../shared/tool-policy.js";
+import { CREDENTIAL_FIELD_KINDS, type CredentialFieldKind, type ToolActionCategory } from "../shared/tool-policy.js";
 import { WispBackendError } from "./backend-error.js";
 import { readExecutionSettings, type ExecutionSettings, type ExecutionWisp } from "./execution-service.js";
 import { BROWSER_PROFILE_DIRECTORY, type BrowserProcess, type HostBrowserManager } from "./host-browser-manager.js";
@@ -35,19 +35,27 @@ const BROWSER_DESCRIPTION = [
   "action=back goes back one page; action=wait waits `seconds` (1 to 30) for a page that is still loading, or, with `selector` (a CSS selector), until that element shows, for an app that draws itself after loading; action=close closes the browser.",
   "action=screenshot waits for the page's fonts and network to settle, then returns an image of it (the visible part, or all of it with `fullPage`), saves it as a dated file in screenshots/ in this Wisp's workspace, and shows it to the user with the step; `width` and `height` resize the window first, and the page keeps that size.",
   "action=errors lists the console errors and failed or HTTP-error requests since the page was opened.",
-  "Refs change when the page does: use those from the latest snapshot. Submitting forms that send data and typing passwords ask the user first unless autonomous mode is on. Downloads are saved into downloads/ inside this Wisp's workspace, and dialogs are dismissed.",
+  "action=sign_in fills a sign-in form: give `fields`, each a field's `ref` and its `kind` (username, password, or code for a verification code), and `submit` to press Enter after the last one. The user types the values on a card that you never see, and the browser types them into the page; it only works on https pages. Never ask the user for a password or code in the conversation, and never type one with action=type.",
+  "Refs change when the page does: use those from the latest snapshot. Submitting forms that send data asks the user first unless autonomous mode is on. Downloads are saved into downloads/ inside this Wisp's workspace, and dialogs are dismissed.",
   "The user always finishes purchases: buying, placing an order, going to a checkout and anything on a checkout page are refused. Stop before that step and tell the user what is ready.",
   "The browser closes after 10 minutes unused; cookies and sign-ins persist across sessions only when this Wisp's persistent browser profile is enabled.",
 ].join(" ");
 
+const REF_PARAMETER = z
+  .string()
+  .regex(/^[a-z0-9]{1,20}$/, "Give the ref of an element from the latest snapshot, such as e12.");
+
 export const BROWSER_PARAMETERS = z.strictObject({
-  action: z.enum(["open", "snapshot", "click", "type", "select", "back", "wait", "screenshot", "errors", "close"], {
-    error: "action must be open, snapshot, click, type, select, back, wait, screenshot, errors or close.",
-  }),
+  action: z.enum(
+    ["open", "snapshot", "click", "type", "select", "sign_in", "back", "wait", "screenshot", "errors", "close"],
+    { error: "action must be open, snapshot, click, type, select, sign_in, back, wait, screenshot, errors or close." },
+  ),
   url: z.string().max(MAX_URL_LENGTH, "The address is too long.").optional(),
-  ref: z
-    .string()
-    .regex(/^[a-z0-9]{1,20}$/, "Give the ref of an element from the latest snapshot, such as e12.")
+  ref: REF_PARAMETER.optional(),
+  fields: z
+    .array(z.strictObject({ ref: REF_PARAMETER, kind: z.enum(CREDENTIAL_FIELD_KINDS) }))
+    .min(1)
+    .max(CREDENTIAL_FIELD_KINDS.length)
     .optional(),
   text: z.string().max(MAX_TEXT_LENGTH, "The text is too long.").optional(),
   submit: z.boolean().optional(),
@@ -189,9 +197,30 @@ class BrowserSession {
   private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   private process: BrowserProcess | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
+  /** Requests outside the driver, such as a sign-in card, that keep the browser open while they wait. */
+  private holds = 0;
   ended = false;
 
   constructor(private readonly onIdle: () => void) {}
+
+  /** Keeps the browser from closing as unused until `waiting` settles. */
+  async keepOpen<T>(waiting: Promise<T>): Promise<T> {
+    this.holds += 1;
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    try {
+      return await waiting;
+    } finally {
+      this.holds -= 1;
+      this.armIdle();
+    }
+  }
+
+  private armIdle(): void {
+    if (this.pending.size || this.holds || this.ended) return;
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(this.onIdle, BROWSER_IDLE_MS);
+    this.idleTimer.unref();
+  }
 
   attach(process: BrowserProcess): void {
     this.process = process;
@@ -229,10 +258,7 @@ class BrowserSession {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
         this.pending.delete(id);
-        if (!this.pending.size && !this.ended) {
-          this.idleTimer = setTimeout(this.onIdle, BROWSER_IDLE_MS);
-          this.idleTimer.unref();
-        }
+        this.armIdle();
       };
       // The driver carries on with an abandoned request; its answer is dropped.
       const onAbort = () => {
@@ -282,7 +308,7 @@ function browserError(error: unknown): string {
 export interface BrowserServiceOptions {
   /** A Wisp's own conversation; throws for circles and unknown conversations. */
   resolveWisp: (conversationId: string) => ExecutionWisp;
-  authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">;
+  authorizationBroker: Pick<ToolAuthorizationBroker, "authorize" | "requestCredential">;
   manager: Pick<HostBrowserManager, "startBrowser" | "closeBrowser">;
   runtime: { status(): Promise<ContainerRuntimeStatus> };
 }
@@ -416,11 +442,52 @@ export class BrowserService implements IntegrationToolSource {
         };
         const request = parseBrowserParams(params);
         const session = () => this.session(wisp, settings, signal);
+        if (request.action === "sign_in") {
+          const browser = await session();
+          const infos: ElementInfo[] = [];
+          for (const { ref } of request.fields) {
+            infos.push(await browser.request<ElementInfo>({ action: "describe", ref }, signal));
+          }
+          const url = infos[0]?.url;
+          const host = hostOf(url);
+          if (isCheckoutAddress(url)) await refusePurchase(`Sign in on the checkout page on ${host}`, host);
+          const origin = signInOrigin(url, request.fields, infos);
+          const values = await browser.keepOpen(
+            this.options.authorizationBroker.requestCredential(
+              {
+                conversationId,
+                wispId: conversationId,
+                toolCallId,
+                toolName: BROWSER_TOOL,
+                category: "browser_credential",
+                summary: `Sign in on ${host}`,
+                scope: { kind: "browser", value: host },
+                credential: { fields: request.fields.map(({ kind }) => kind) },
+              },
+              signal,
+            ),
+          );
+          const typed = request.fields.map((field) => ({ ...field, value: values[field.kind] ?? "" }));
+          const state = await browser.request<PageState>(
+            { action: "sign_in", origin, fields: typed, submit: request.submit },
+            signal,
+          );
+          // A username is not secret, and pages show it once signed in.
+          const secrets = typed.flatMap(({ kind, value }) => (kind === "username" || !value ? [] : [value]));
+          const hidden = hideSecrets(state, secrets);
+          const note = `The user's sign-in values were typed into the page${request.submit ? " and sent" : ""}.`;
+          return textResult(pageText({ ...hidden, notes: [...hidden.notes, note] }));
+        }
         if (request.action === "click" || request.action === "type" || request.action === "select") {
           const info = await (await session()).request<ElementInfo>({ action: "describe", ref: request.ref }, signal);
           const host = hostOf(info.url);
           const purchase = purchaseAction(request, info);
           if (purchase) await refusePurchase(purchase, host);
+          if (request.action === "type" && info.kind === "password") {
+            throw new Error(
+              "Passwords are typed only with action=sign_in, where the user fills them in on a card you never see.",
+            );
+          }
           const sensitive = request.action === "select" ? undefined : sensitiveAction(request, info);
           await authorize(
             sensitive ? "browser_submit" : "browser",
@@ -478,6 +545,7 @@ type BrowserRequest =
   | { action: "click"; ref: string }
   | { action: "type"; ref: string; text: string; submit: boolean }
   | { action: "select"; ref: string; values: string[] }
+  | { action: "sign_in"; fields: Array<{ ref: string; kind: CredentialFieldKind }>; submit: boolean }
   | { action: "back" }
   | { action: "wait"; seconds: number; selector?: string }
   | { action: "screenshot"; fullPage: boolean; width?: number; height?: number }
@@ -515,6 +583,13 @@ function parseBrowserParams(params: BrowserParams): BrowserRequest {
     case "select":
       if (!params.values) throw new Error("Give the values to choose.");
       return { action: "select", ref: ref(), values: params.values };
+    case "sign_in": {
+      if (!params.fields) throw new Error("Give the sign-in fields, each with its ref and kind.");
+      if (new Set(params.fields.map(({ kind }) => kind)).size !== params.fields.length) {
+        throw new Error("Give each kind of sign-in field once.");
+      }
+      return { action: "sign_in", fields: params.fields, submit: params.submit ?? false };
+    }
     case "wait":
       return params.selector === undefined
         ? { action: "wait", seconds: params.seconds ?? 2 }
@@ -534,7 +609,7 @@ function parseBrowserParams(params: BrowserParams): BrowserRequest {
 }
 
 const BROWSER_SUMMARIES: Record<
-  Exclude<BrowserRequest["action"], "click" | "type" | "select">,
+  Exclude<BrowserRequest["action"], "click" | "type" | "select" | "sign_in">,
   (host: string) => string
 > = {
   open: (host) => `Open ${host} in the browser`,
@@ -560,9 +635,47 @@ export function sensitiveAction(
     if (info.kind === "submit" && sendsData(info.form)) return `Send a form with ${label || "its button"} on ${host}`;
     return undefined;
   }
-  if (info.kind === "password") return `Type a password on ${host}`;
   if (request.submit && sendsData(info.form)) return `Type in ${label || "a field"} and send it on ${host}`;
   return undefined;
+}
+
+/**
+ * The https origin a sign-in's values may be typed into: every field on that
+ * one page, and each a password field exactly when it is given as one.
+ */
+function signInOrigin(
+  url: string | undefined,
+  fields: ReadonlyArray<{ ref: string; kind: CredentialFieldKind }>,
+  infos: ReadonlyArray<ElementInfo>,
+): string {
+  let page: URL;
+  try {
+    page = new URL(url ?? "");
+  } catch {
+    throw new Error("Sign-ins are typed only into https pages.");
+  }
+  if (page.protocol !== "https:") throw new Error("Sign-ins are typed only into https pages.");
+  fields.forEach(({ ref, kind }, index) => {
+    const info = infos[index]!;
+    if (info.url !== url) throw new Error("The page changed while its fields were read. Take a new snapshot.");
+    if (kind === "password" && info.kind !== "password") throw new Error(`${ref} is not a password field.`);
+    if (kind !== "password" && info.kind === "password")
+      throw new Error(`${ref} is a password field: give kind=password.`);
+    if (kind !== "password" && info.kind !== "field") throw new Error(`${ref} is not a text field.`);
+  });
+  return page.origin;
+}
+
+/** Hides typed secrets that a page echoes back, such as a code shown in a field. */
+function hideSecrets(state: PageState, secrets: ReadonlyArray<string>): PageState {
+  const hide = (text: string) => secrets.reduce((result, secret) => result.replaceAll(secret, "[hidden]"), text);
+  return {
+    ...state,
+    url: hide(state.url),
+    title: hide(state.title),
+    notes: state.notes.map(hide),
+    ...(state.snapshot === undefined ? {} : { snapshot: hide(state.snapshot) }),
+  };
 }
 
 function hostOf(url: string | undefined): string {

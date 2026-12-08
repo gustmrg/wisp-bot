@@ -11,7 +11,7 @@ import {
   type WispCollection,
 } from "../../../shared/conversations";
 import type { ChatListAction, ChatView, ChatViewCollection } from "@/chat-data";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../../shared/tool-policy";
+import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../../shared/tool-policy";
 import type { BackendError, ModelSelection } from "../../../shared/contracts";
 import type { QueuedMessage } from "../../../shared/message-queue";
 import { usePersistedPreferences } from "@/features/persistence/use-persisted-preferences";
@@ -69,7 +69,7 @@ export interface WorkspaceController {
   retryMessage: (messageId: string | undefined) => Promise<boolean>;
   /** Stops the active Wisp's turn; resolves with the follow-ups it never read, or null. */
   abortActiveChat: () => Promise<ReadonlyArray<QueuedMessage> | null>;
-  resolveApproval: (request: ToolApprovalRequest, decision: ToolApprovalDecision) => Promise<boolean>;
+  resolveApproval: (request: ToolApprovalRequest, answer: ToolApprovalAnswer) => Promise<boolean>;
   updatePreferences: (preferences: AppPreferences) => void;
 }
 
@@ -239,8 +239,8 @@ export function useWorkspaceController(): WorkspaceController {
   );
 
   const resolveApproval = useCallback(
-    (request: ToolApprovalRequest, decision: ToolApprovalDecision): Promise<boolean> =>
-      conversations.resolveApproval(request, decision),
+    (request: ToolApprovalRequest, answer: ToolApprovalAnswer): Promise<boolean> =>
+      conversations.resolveApproval(request, answer),
     [conversations.resolveApproval],
   );
 

@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useId, useState, type ChangeEvent } from "react";
 import { ShieldAlertIcon } from "lucide-react";
 
 import { toolDisplayLabel } from "../../shared/tool-catalog";
 import { isWorkspaceFileCategory } from "../../shared/tool-policy";
 import type {
+  CredentialFieldKind,
+  CredentialValues,
   JobApprovalDetails,
-  ToolApprovalDecision,
+  ToolApprovalAnswer,
   ToolApprovalRequest,
   TriggerApprovalDetails,
   WispApprovalDetails,
@@ -13,6 +15,9 @@ import type {
 import { useTimeFormat, useTimeZone } from "@/hooks/use-time-zone";
 import { clockTimeOptions } from "@/lib/clock-time";
 import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { useClock } from "@/hooks/use-clock";
 import { cn } from "@/lib/utils";
 
@@ -20,8 +25,15 @@ interface ToolApprovalCardProps {
   request: ToolApprovalRequest;
   /** Display name of the Wisp that asked. */
   wispName: string;
-  onResolve: (decision: ToolApprovalDecision) => void;
+  onResolve: (answer: ToolApprovalAnswer) => void;
 }
+
+/** Each sign-in field's label, and the autocomplete hint that lets a password manager fill it in. */
+const CREDENTIAL_FIELDS: Record<CredentialFieldKind, { label: string; autoComplete: string }> = {
+  username: { label: "Username or email", autoComplete: "username" },
+  password: { label: "Password", autoComplete: "current-password" },
+  code: { label: "Verification code", autoComplete: "one-time-code" },
+};
 
 const ALWAYS_ALLOW_LABELS = {
   create_file: "Always allow creating files",
@@ -59,6 +71,8 @@ function approvalAsk(request: ToolApprovalRequest): string {
     case "browser":
     case "browser_submit":
       return `wants to act on ${request.scope.display}`;
+    case "browser_credential":
+      return `wants to sign in on ${request.scope.display}`;
     case "external_write":
     case "integration_call":
       return `wants to use ${request.scope.display}`;
@@ -67,9 +81,13 @@ function approvalAsk(request: ToolApprovalRequest): string {
   }
 }
 
-/** Jobs, skills, memory and Wisp changes are read in full before they are approved, so they have no one-tap answer. */
+/**
+ * Jobs, skills, memory and Wisp changes are read in full before they are approved, and a sign-in
+ * is filled in, so they have no one-tap answer.
+ */
 function needsReview(request: ToolApprovalRequest): boolean {
   return (
+    request.category === "browser_credential" ||
     request.category === "save_skill" ||
     request.category === "save_memory" ||
     request.category === "schedule_job" ||
@@ -251,6 +269,12 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
   const trigger =
     request.category === "manage_trigger" && request.scope.kind === "trigger" ? request.trigger : undefined;
   const wisp = request.category === "manage_wisp" && request.scope.kind === "wisp" ? request.wisp : undefined;
+  const credential =
+    request.category === "browser_credential" && request.scope.kind === "browser" ? request.credential : undefined;
+  const credentialFormId = useId();
+  // Held only while the card is open, and sent once to the server.
+  const [values, setValues] = useState<CredentialValues>({});
+  const credentialComplete = credential?.fields.every((field) => Boolean(values[field])) ?? false;
   const fileCategory = !integration && isWorkspaceFileCategory(request.category) ? request.category : null;
   const alwaysAllowTool = integration && request.alwaysAllowTool === true;
   const alwaysAllowIntegration = integration && request.alwaysAllowIntegration === true;
@@ -276,23 +300,25 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
                     : wisp.action === "update"
                       ? "Approve Wisp change?"
                       : "Approve new Wisp?"
-                : job
-                  ? "Approve job?"
-                  : trigger
-                    ? "Approve trigger?"
-                    : skill
-                      ? "Approve skill?"
-                      : memory
-                        ? "Save to memory?"
-                        : integration
-                          ? "Approve integration change?"
-                          : request.category === "shell" ||
-                              request.category === "host_command" ||
-                              request.category === "container_command"
-                            ? "Approve command?"
-                            : request.category === "browser" || request.category === "browser_submit"
-                              ? "Approve browser action?"
-                              : "Approve file change?"}
+                : credential
+                  ? `Sign in on ${request.scope.display}?`
+                  : job
+                    ? "Approve job?"
+                    : trigger
+                      ? "Approve trigger?"
+                      : skill
+                        ? "Approve skill?"
+                        : memory
+                          ? "Save to memory?"
+                          : integration
+                            ? "Approve integration change?"
+                            : request.category === "shell" ||
+                                request.category === "host_command" ||
+                                request.category === "container_command"
+                              ? "Approve command?"
+                              : request.category === "browser" || request.category === "browser_submit"
+                                ? "Approve browser action?"
+                                : "Approve file change?"}
             </strong>
             {Number.isNaN(remaining) ? null : (
               <time
@@ -310,9 +336,49 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
             <TriggerDetails trigger={trigger} />
           ) : wisp && wisp.action !== "delete" ? (
             <WispDetails wisp={wisp} />
-          ) : (
+          ) : credential ? null : (
             <p className="my-1 break-words text-sm text-dim">{request.summary}</p>
           )}
+          {credential ? (
+            <form
+              id={credentialFormId}
+              className="my-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!credentialComplete) return;
+                const answer = { decision: "allow_once" as const, values };
+                setValues({});
+                onResolve(answer);
+              }}
+            >
+              <FieldGroup className="gap-2">
+                {credential.fields.map((kind) => {
+                  const id = `${credentialFormId}-${kind}`;
+                  const field = CREDENTIAL_FIELDS[kind];
+                  const props = {
+                    id,
+                    name: field.autoComplete,
+                    autoComplete: field.autoComplete,
+                    value: values[kind] ?? "",
+                    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+                      const value = event.target.value;
+                      setValues((current) => ({ ...current, [kind]: value }));
+                    },
+                  };
+                  return (
+                    <Field key={kind}>
+                      <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
+                      {kind === "password" ? (
+                        <SecretInput {...props} />
+                      ) : (
+                        <Input {...props} type="text" {...(kind === "code" ? { inputMode: "numeric" as const } : {})} />
+                      )}
+                    </Field>
+                  );
+                })}
+              </FieldGroup>
+            </form>
+          ) : null}
           {(skill || memory) && request.preview ? (
             <pre
               className="my-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background/60 p-2 font-mono text-xs text-foreground"
@@ -322,7 +388,12 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
             </pre>
           ) : null}
           <small className="text-faint">
-            {wisp ? (
+            {credential ? (
+              <>
+                What you type goes straight into {wispName}'s browser on {request.scope.display}. {wispName} never sees
+                it, and Wisp does not save it. Check the site's address before you type.
+              </>
+            ) : wisp ? (
               wisp.target === "circle" ? (
                 wisp.action === "update" ? (
                   <>{wisp.name} uses these settings right away. You can edit it again in its settings.</>
@@ -400,7 +471,11 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
             Always allow all of {request.scope.display}
           </Button>
         ) : null}
-        {wisp?.action === "delete" ? (
+        {credential ? (
+          <Button type="submit" size="sm" form={credentialFormId} disabled={!credentialComplete}>
+            Sign in
+          </Button>
+        ) : wisp?.action === "delete" ? (
           <Button type="button" size="sm" variant="destructive" onClick={() => onResolve("allow_once")}>
             Confirm deletion
           </Button>
@@ -445,6 +520,7 @@ function approvalKind(request: ToolApprovalRequest): readonly [one: string, many
       return ["command", "commands"];
     case "browser":
     case "browser_submit":
+    case "browser_credential":
       return ["browser action", "browser actions"];
     case "external_write":
     case "integration_call":

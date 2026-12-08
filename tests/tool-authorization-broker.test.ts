@@ -624,6 +624,91 @@ describe("tool policy", () => {
     broker.dispose();
   });
 
+  it("asks for sign-in values on a card, even in autonomous mode, and gives them only to the caller", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-credential-"));
+    const wispPolicies = new WispToolPolicyStore(() => directory);
+    await wispPolicies.save("one", { files: {}, allowEverything: true });
+    const events: ConversationAgentEvent[] = [];
+    const audit = { append: vi.fn() };
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+      createId: () => "approval-sign-in",
+      selectWindowId: () => 1,
+      audit,
+      wispPolicies,
+    });
+    const asked = broker.requestCredential({
+      conversationId: "one",
+      wispId: "one",
+      toolCallId: "call-sign-in",
+      toolName: "browser",
+      category: "browser_credential",
+      summary: "Sign in on shop.example.com",
+      scope: { kind: "browser", value: "shop.example.com" },
+      credential: { fields: ["username", "password"] },
+    });
+    expect(events[0]).toMatchObject({
+      type: "tool_approval_requested",
+      request: { category: "browser_credential", credential: { fields: ["username", "password"] } },
+    });
+
+    const answer = { approvalId: "approval-sign-in", conversationId: "one", toolCallId: "call-sign-in" };
+    // A wrong answer leaves the card waiting, so the person can fill it in again.
+    for (const wrong of [
+      { decision: "allow_once" as const },
+      { decision: "allow_once" as const, values: { username: "ana" } },
+      { decision: "allow_once" as const, values: { username: "ana", password: "s3cret", code: "123456" } },
+      { decision: "allow_always" as const, values: { username: "ana", password: "s3cret" } },
+    ]) {
+      await expect(broker.resolve({ ...answer, ...wrong }, 1)).rejects.toMatchObject({ code: "invalid_request" });
+    }
+    expect(broker.listPending()).toHaveLength(1);
+
+    await broker.resolve({ ...answer, decision: "allow_once", values: { username: "ana", password: "s3cret" } }, 1);
+    await expect(asked).resolves.toEqual({ username: "ana", password: "s3cret" });
+    expect(events[1]).toMatchObject({ type: "tool_approval_resolved", decision: "allow_once" });
+    expect(JSON.stringify([events, audit.append.mock.calls, broker.listPending()])).not.toContain("s3cret");
+  });
+
+  it("refuses sign-in values for other cards, and denies a sign-in on a card or with no one present", async () => {
+    const events: ConversationAgentEvent[] = [];
+    let nextId = 0;
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+      createId: () => `id-${++nextId}`,
+      selectWindowId: () => 1,
+    });
+    const signIn = {
+      conversationId: "one",
+      wispId: "one",
+      toolCallId: "call",
+      toolName: "browser",
+      category: "browser_credential" as const,
+      summary: "Sign in on shop.example.com",
+      scope: { kind: "browser" as const, value: "shop.example.com" },
+      credential: { fields: ["password" as const] },
+    };
+
+    const submit = broker.authorize({ ...signIn, category: "browser_submit", credential: undefined });
+    const values = { password: "s3cret" };
+    await expect(
+      broker.resolve(
+        { approvalId: "id-1", conversationId: "one", toolCallId: "call", decision: "allow_once", values },
+        1,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await broker.resolve({ approvalId: "id-1", conversationId: "one", toolCallId: "call", decision: "allow_once" }, 1);
+    await expect(submit).resolves.toBeUndefined();
+
+    const denied = broker.requestCredential(signIn);
+    await broker.resolve({ approvalId: "id-2", conversationId: "one", toolCallId: "call", decision: "deny" }, 1);
+    await expect(denied).rejects.toMatchObject({ code: "tool_blocked" });
+
+    // Approving the browser with a job does not cover a sign-in.
+    await broker.runUnattended({ conversationId: "one", approvedTools: new Set(["browser"]) }, async () => {
+      await expect(broker.requestCredential(signIn)).rejects.toMatchObject({ code: "tool_blocked" });
+    });
+    expect(broker.listPending()).toEqual([]);
+  });
+
   it("always asks for jobs, even in autonomous mode, shows what they may do, and refuses lasting decisions", async () => {
     const events: ConversationAgentEvent[] = [];
     const broker = new ToolAuthorizationBroker((event) => events.push(event), {

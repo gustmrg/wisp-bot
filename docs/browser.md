@@ -81,11 +81,27 @@ console errors, uncaught exceptions, requests that failed, and responses with
 an HTTP error status. When there are any, the Wisp is told how many, and it
 can list them. Opening another page starts over. The browser keeps 50 of each.
 
+## Sign in to a site
+
+When a page asks for a sign-in, the Wisp never asks you for a password in the
+conversation. A card asks you for the values instead, and names the site they
+are for. Check the address, fill in the card, and select **Sign in**. A
+password manager in your browser or phone can fill it in.
+
+The browser types what you enter into the page. The Wisp and its model never
+see it, and Wisp does not save it. The card also asks for a verification code
+when the site sends one. Sign-ins work only on `https` pages.
+
+To stay signed in between sessions, turn on **Keep browser profile**. A job
+cannot sign in, because no one is there to fill in the card. Sign the Wisp in
+from its conversation first. On WhatsApp, the Wisp asks you to open Wisp Bot
+to sign in.
+
 ## Permissions
 
 Opening and reading pages, screenshots, and checking for errors run without
-asking. Sending a form that may change something, and typing a password, ask
-you first unless **Allow everything** is on. A job runs only the tools
+asking. Sending a form that may change something asks you first unless
+**Allow everything** is on. A job runs only the tools
 approved with it. See [security](security.md#browser).
 
 You always finish purchases yourself. The Wisp can search a store and add

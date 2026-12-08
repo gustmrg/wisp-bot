@@ -215,8 +215,24 @@ async function state(target, withSnapshot) {
     consoleErrors: problems.console.length,
     failedRequests: problems.requests.length,
   };
-  if (withSnapshot) result.snapshot = await target.ariaSnapshot({ mode: "ai", timeout: ACTION_TIMEOUT });
+  if (withSnapshot) {
+    const snapshot = await target.ariaSnapshot({ mode: "ai", timeout: ACTION_TIMEOUT });
+    result.snapshot = (await passwordValues(target)).reduce((text, value) => text.split(value).join("[hidden]"), snapshot);
+  }
   return result;
+}
+
+/** What password fields hold, in every frame: the accessibility snapshot shows a field's value in plain text. */
+async function passwordValues(target) {
+  const values = [];
+  for (const frame of target.frames()) {
+    const found = await frame
+      .evaluate(() => [...document.querySelectorAll('input[type="password"]')].map((field) => field.value))
+      .catch(() => []);
+    values.push(...found.filter(Boolean));
+  }
+  // Longest first, so a value inside another is not hidden in pieces.
+  return values.sort((left, right) => right.length - left.length);
 }
 
 /** Fails at once for a ref the page no longer has, rather than when the action times out. */
@@ -245,7 +261,7 @@ async function describe(target, ref) {
       node.getAttribute("aria-label") ||
       labelledBy.trim() ||
       node.innerText ||
-      node.value ||
+      (type === "password" ? "" : node.value) ||
       node.getAttribute("title") ||
       node.getAttribute("placeholder") ||
       node.getAttribute("name") ||
@@ -311,6 +327,29 @@ async function handle(request) {
       await field.fill(request.text);
       if (request.submit) {
         await field.press("Enter");
+        await settle(await current());
+      }
+      return state(await current(), true);
+    }
+    case "sign_in": {
+      // The server checked these fields before the user filled in the card; the page may have moved on since.
+      if (new URL(target.url()).origin !== request.origin) {
+        throw new Error("The page is no longer the one the sign-in was for. Open it again and take a new snapshot.");
+      }
+      let last = null;
+      for (const field of request.fields) {
+        const locator = await element(target, field.ref);
+        const password = await locator.evaluate(
+          (node) => node.tagName.toLowerCase() === "input" && (node.getAttribute("type") || "").toLowerCase() === "password",
+        );
+        if (password !== (field.kind === "password")) {
+          throw new Error("The sign-in fields changed. Take a new snapshot and try again.");
+        }
+        await locator.fill(field.value);
+        last = locator;
+      }
+      if (request.submit && last) {
+        await last.press("Enter");
         await settle(await current());
       }
       return state(await current(), true);

@@ -15,7 +15,11 @@ import {
 import type { AiSettingsView, ModelSelection } from "../../shared/contracts";
 import type { ManagedConversationStatus, WispCollection } from "../../shared/conversations";
 import { isJobFinished, type JobsView } from "../../shared/jobs";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../shared/tool-policy";
+import {
+  toResolveToolApprovalRequest,
+  type ToolApprovalAnswer,
+  type ToolApprovalRequest,
+} from "../../shared/tool-policy";
 
 /** `home` is This computer (or the browser's only server); `all` adds every other environment. */
 export type TeamScope = "home" | "all";
@@ -138,7 +142,7 @@ export function useTeamOverview({
 }: {
   scope: TeamScope;
   activeWorkspace: ActiveWorkspaceSnapshot;
-  onResolveActiveApproval: (request: ToolApprovalRequest, decision: ToolApprovalDecision) => Promise<boolean>;
+  onResolveActiveApproval: (request: ToolApprovalRequest, answer: ToolApprovalAnswer) => Promise<boolean>;
   onOpenActiveChat: (conversationId: string, options?: { openDetails?: boolean }) => void;
 }) {
   const connectionsView = useContext(ActiveConnectionContext);
@@ -268,22 +272,15 @@ export function useTeamOverview({
   }, [scopedEnvironments]);
 
   const resolveApproval = useCallback(
-    async (
-      environmentId: string,
-      request: ToolApprovalRequest,
-      decision: ToolApprovalDecision,
-    ): Promise<string | null> => {
+    async (environmentId: string, request: ToolApprovalRequest, answer: ToolApprovalAnswer): Promise<string | null> => {
       if (environmentId === activeId) {
-        const ok = await onResolveActiveApproval(request, decision);
+        const ok = await onResolveActiveApproval(request, answer);
         return ok ? null : "Could not send your decision. Try again.";
       }
       try {
-        const result = await createEnvironmentApi(environmentId, activeId).resolveToolApproval({
-          approvalId: request.approvalId,
-          conversationId: request.conversationId,
-          toolCallId: request.toolCallId,
-          decision,
-        });
+        const result = await createEnvironmentApi(environmentId, activeId).resolveToolApproval(
+          toResolveToolApprovalRequest(request, answer),
+        );
         if (!result.ok) return result.error.message;
         setResolvedApprovals((current) => new Set(current).add(request.approvalId));
         return null;

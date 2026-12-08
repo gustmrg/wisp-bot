@@ -2,9 +2,12 @@
  * "browser" is the Wisp's browser reading and moving around the web (including
  * clicking ordinary buttons); it is allowed by default. "browser_submit" is a
  * browser action that sends data on the user's behalf: submitting a non-GET
- * form or typing a password. It asks, unless autonomous mode covers it.
+ * form. It asks, unless autonomous mode covers it.
  * "browser_purchase" is buying, or acting on a checkout page; it is always
  * blocked, autonomous mode included, so the person finishes every purchase.
+ * "browser_credential" asks the person to type sign-in values on a card, which
+ * the browser types into the page, so the model never sees them. It always
+ * asks: autonomous mode and a job's approved tools never answer it.
  *
  * "integration_call" is the generic category for dynamically discovered MCP
  * tools. Server-supplied annotations are untrusted, so these calls never map to
@@ -47,6 +50,7 @@ export type ToolActionCategory =
   | "browser"
   | "browser_submit"
   | "browser_purchase"
+  | "browser_credential"
   | "shell";
 export type ToolPolicyBehavior = "allow" | "ask" | "block";
 
@@ -166,6 +170,12 @@ export interface SaveWispToolPolicyRequest extends WispToolPolicy {
   conversationId: string;
 }
 
+export const CREDENTIAL_FIELD_KINDS = ["username", "password", "code"] as const;
+export type CredentialFieldKind = (typeof CREDENTIAL_FIELD_KINDS)[number];
+/** Values typed on a sign-in card, by field; they go to the browser and nowhere else. */
+export type CredentialValues = Partial<Record<CredentialFieldKind, string>>;
+export const MAX_CREDENTIAL_LENGTH = 1_000;
+
 export interface ToolApprovalRequest {
   approvalId: string;
   conversationId: string;
@@ -199,6 +209,8 @@ export interface ToolApprovalRequest {
   wisp?: WispApprovalDetails;
   /** Exact content to review, shown for skill and memory changes; bounded and stripped of control characters. */
   preview?: string;
+  /** The fields a sign-in card asks for, in order; only for browser_credential. */
+  credential?: { fields: ReadonlyArray<CredentialFieldKind> };
   /** The integration can remember this tool for this Wisp, so the card offers "Always allow". */
   alwaysAllowTool?: boolean;
   /** The integration can let this Wisp use all of it without asking, so the card offers that too. */
@@ -282,4 +294,19 @@ export interface ResolveToolApprovalRequest {
   conversationId: string;
   toolCallId: string;
   decision: ToolApprovalDecision;
+  /** A sign-in card's values, with allow_once; every field it asked for and no other. */
+  values?: CredentialValues;
+}
+
+/** How a client answers a card: a decision, or a sign-in card's values. */
+export type ToolApprovalAnswer = ToolApprovalDecision | { decision: "allow_once"; values: CredentialValues };
+
+export function toResolveToolApprovalRequest(
+  request: Pick<ToolApprovalRequest, "approvalId" | "conversationId" | "toolCallId">,
+  answer: ToolApprovalAnswer,
+): ResolveToolApprovalRequest {
+  const { approvalId, conversationId, toolCallId } = request;
+  return typeof answer === "string"
+    ? { approvalId, conversationId, toolCallId, decision: answer }
+    : { approvalId, conversationId, toolCallId, decision: answer.decision, values: answer.values };
 }

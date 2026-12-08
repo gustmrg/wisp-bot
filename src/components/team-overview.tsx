@@ -37,7 +37,7 @@ import { wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
 import type { ConnectionPhase, ConnectionProfileView } from "../../shared/connections";
 import type { ModelSelection } from "../../shared/contracts";
 import type { ManagedConversationStatus } from "../../shared/conversations";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../shared/tool-policy";
+import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../shared/tool-policy";
 
 type StatusFilter = "all" | "working" | "approval" | "unread";
 type KindFilter = "all" | "wisp" | "circle";
@@ -71,7 +71,7 @@ export interface TeamOverviewProps {
   ) => Promise<string | null>;
   onCreateCircle?: (circle: NewCircle) => Promise<boolean>;
   onOpenTemplates?: () => void;
-  onResolveActiveApproval: (request: ToolApprovalRequest, decision: ToolApprovalDecision) => Promise<boolean>;
+  onResolveActiveApproval: (request: ToolApprovalRequest, answer: ToolApprovalAnswer) => Promise<boolean>;
   onOpenActiveChat: (conversationId: string, options?: { openDetails?: boolean }) => void;
   onConversations?: () => void;
   onOpenApprovals?: () => void;
@@ -551,11 +551,11 @@ export function TeamOverview({
         <ApprovalSheet
           chat={reviewingApproval.chat}
           request={reviewingApproval.request}
-          onResolve={(decision) => {
+          onResolve={(answer) => {
             const current = reviewingApproval;
             setReviewingApproval(null);
             void runAction(`approval:${current.request.approvalId}`, () =>
-              team.resolveApproval(current.environmentId, current.request, decision),
+              team.resolveApproval(current.environmentId, current.request, answer),
             );
           }}
           onClose={() => setReviewingApproval(null)}

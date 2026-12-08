@@ -61,6 +61,9 @@ import {
 } from "../shared/storage.js";
 import { isValidSkillName, type ImportSkillRequest, type SkillRequest } from "../shared/skills.js";
 import {
+  CREDENTIAL_FIELD_KINDS,
+  MAX_CREDENTIAL_LENGTH,
+  type CredentialValues,
   isWorkspaceFileCategory,
   type ResolveToolApprovalRequest,
   type SaveWispToolPolicyRequest,
@@ -502,7 +505,18 @@ export function parseResolveToolApprovalRequest(value: unknown): ResolveToolAppr
     conversationId: parseId(request.conversationId),
     toolCallId: parseId(request.toolCallId),
     decision,
+    ...(request.values === undefined ? {} : { values: parseCredentialValues(request.values) }),
   };
+}
+
+function parseCredentialValues(value: unknown): CredentialValues {
+  const values: CredentialValues = {};
+  for (const [kind, text] of Object.entries(asRecord(value))) {
+    const known = CREDENTIAL_FIELD_KINDS.find((field) => field === kind);
+    if (!known || typeof text !== "string" || !text || text.length > MAX_CREDENTIAL_LENGTH) throw invalidRequest();
+    values[known] = text;
+  }
+  return values;
 }
 
 export function parseSaveWispToolPolicyRequest(value: unknown): SaveWispToolPolicyRequest {

@@ -240,8 +240,22 @@ from the browser subprocess environment.
 
 Opening and reading pages, following links, clicking ordinary buttons, and
 typing into ordinary fields run without asking (`browser`); sending a form
-other than a GET search, and typing a password ask first (`browser_submit`),
-unless **Allow everything** is on for that Wisp. Purchases are always yours
+other than a GET search asks first (`browser_submit`), unless **Allow
+everything** is on for that Wisp.
+
+The model never types a password. To sign in, it names the fields, and a
+sign-in card asks the person for the values (`browser_credential`). The card
+always asks: **Allow everything**, **Allow all**, and a job's approved tools
+never answer it, and a job cannot sign in. Wisp checks that the fields are on
+one `https` page, and that each is a password field exactly when it is named as
+one. The values travel in the approval answer over IPC or HTTP, are held in
+memory only until the browser types them, and never enter events, the audit
+log, the transcript, or the model's input. Before typing, the driver checks that
+the page still has the origin the card named. Every page snapshot replaces the
+contents of password fields with `[hidden]`, since Chromium's accessibility
+snapshot shows them in plain text, and the sign-in result also hides a typed
+code. Wisp does not store sign-in values; with **Keep browser profile**, the
+site's cookies keep the session. Purchases are always yours
 to finish (`browser_purchase`): Wisp refuses buying, placing an order, going
 to a checkout, and any click, typing, or choice on a checkout page, even with
 **Allow everything** on. It recognizes these by button text and element

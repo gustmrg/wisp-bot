@@ -338,6 +338,53 @@ describe("ToolApprovalCard", () => {
     expect(onResolve).toHaveBeenCalledWith("allow_once");
   });
 
+  it("asks for sign-in values a password manager can fill, and sends them only with Sign in", async () => {
+    const user = userEvent.setup();
+    const onResolve = vi.fn();
+    render(
+      <ToolApprovalCard
+        request={{
+          approvalId: "approval-sign-in",
+          conversationId: "atlas",
+          toolCallId: "tool-sign-in",
+          toolName: "browser",
+          category: "browser_credential",
+          scope: { kind: "browser", display: "www.amazon.com.br" },
+          summary: "Sign in on www.amazon.com.br",
+          credential: { fields: ["username", "password"] },
+          expiresAt: "2026-09-07T12:01:00.000Z",
+        }}
+        wispName="Atlas"
+        onResolve={onResolve}
+      />,
+    );
+
+    expect(screen.getByText("Sign in on www.amazon.com.br?")).toBeVisible();
+    expect(screen.getByText(/Atlas never sees it, and Wisp does not save it/)).toBeVisible();
+    const username = screen.getByLabelText("Username or email");
+    const password = screen.getByLabelText("Password");
+    expect(username).toHaveAttribute("autocomplete", "username");
+    expect(password).toHaveAttribute("type", "password");
+    expect(password).toHaveAttribute("autocomplete", "current-password");
+    expect(screen.queryByRole("button", { name: "Allow once" })).not.toBeInTheDocument();
+
+    const signIn = screen.getByRole("button", { name: "Sign in" });
+    await user.type(username, "ana@example.com");
+    expect(signIn).toBeDisabled();
+    await user.type(password, "s3cret");
+    await user.click(signIn);
+    expect(onResolve).toHaveBeenCalledExactlyOnceWith({
+      decision: "allow_once",
+      values: { username: "ana@example.com", password: "s3cret" },
+    });
+    // Nothing typed stays in the form once it is sent.
+    expect(username).toHaveValue("");
+    expect(password).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: "Deny" }));
+    expect(onResolve).toHaveBeenLastCalledWith("deny");
+  });
+
   it("offers to always allow an MCP tool for this Wisp only when the request allows it", async () => {
     const user = userEvent.setup();
     const onResolve = vi.fn();
@@ -505,7 +552,7 @@ function fileApproval(approvalId: string): ToolApprovalRequest {
 }
 
 describe("AllowAllApprovals", () => {
-  it("allows every approval a tap may answer once, and leaves skills and jobs to their review", async () => {
+  it("allows every approval a tap may answer once, and leaves skills, jobs, and sign-ins to their review", async () => {
     const user = userEvent.setup();
     const onAllow = vi.fn();
     const skill: ToolApprovalRequest = {
@@ -513,10 +560,16 @@ describe("AllowAllApprovals", () => {
       category: "save_skill",
       scope: { kind: "skill", display: "notes" },
     };
-    const requests = [fileApproval("one"), skill, fileApproval("two"), fileApproval("three")];
+    const signIn: ToolApprovalRequest = {
+      ...fileApproval("sign-in"),
+      category: "browser_credential",
+      scope: { kind: "browser", display: "shop.example.com" },
+      credential: { fields: ["password"] },
+    };
+    const requests = [fileApproval("one"), skill, fileApproval("two"), signIn, fileApproval("three")];
     const { rerender } = render(<AllowAllApprovals requests={requests} onAllow={onAllow} />);
 
-    expect(screen.getByText("1 needs a review", { exact: false })).toBeVisible();
+    expect(screen.getByText("2 need a review", { exact: false })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Allow all 3 once" }));
     expect(onAllow.mock.calls.map(([request]) => request.approvalId)).toEqual(["one", "two", "three"]);
     // Answered ones are not offered again while they wait to leave the list.

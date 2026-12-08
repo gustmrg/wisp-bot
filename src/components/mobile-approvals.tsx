@@ -5,13 +5,13 @@ import { ApprovalSummaries } from "@/components/approval-summary";
 import { WispAvatar } from "@/components/chat-avatar";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { AllowAllApprovals, type ApprovalAnswer } from "@/components/tool-approval-card";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../shared/tool-policy";
+import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../shared/tool-policy";
 
 interface MobileApprovalsProps {
   chats: ChatViewCollection;
   approvals: Record<string, ReadonlyArray<ToolApprovalRequest>>;
   unreadCount: number;
-  onResolve: (request: ToolApprovalRequest, decision: ToolApprovalDecision) => ApprovalAnswer;
+  onResolve: (request: ToolApprovalRequest, answer: ToolApprovalAnswer) => ApprovalAnswer;
   onOpenChat: (chatId: ChatId) => void;
   onConversations: () => void;
   onSettings: () => void;
