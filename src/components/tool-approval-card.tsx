@@ -7,6 +7,7 @@ import type {
   JobApprovalDetails,
   ToolApprovalDecision,
   ToolApprovalRequest,
+  TriggerApprovalDetails,
   WispApprovalDetails,
 } from "../../shared/tool-policy";
 import { useTimeFormat, useTimeZone } from "@/hooks/use-time-zone";
@@ -40,6 +41,8 @@ function approvalAsk(request: ToolApprovalRequest): string {
       return "wants to change its memory";
     case "schedule_job":
       return "wants to schedule a job";
+    case "manage_trigger":
+      return "wants to set up an automation trigger";
     case "manage_wisp":
       if (request.wisp?.target === "circle") {
         return request.wisp.action === "update" ? "wants to change a circle" : "wants to create a circle";
@@ -70,6 +73,7 @@ function needsReview(request: ToolApprovalRequest): boolean {
     request.category === "save_skill" ||
     request.category === "save_memory" ||
     request.category === "schedule_job" ||
+    request.category === "manage_trigger" ||
     request.category === "manage_wisp"
   );
 }
@@ -111,6 +115,37 @@ function JobDetails({ job }: { job: JobApprovalDetails }) {
           aria-label="Job instructions"
         >
           {job.instructions}
+        </pre>
+      </dd>
+    </dl>
+  );
+}
+
+/** Everything a polling trigger watches and may use while no one is present. */
+function TriggerDetails({ trigger }: { trigger: TriggerApprovalDetails }) {
+  const tools = trigger.tools.map(toolDisplayLabel);
+  const source = trigger.configSummary
+    ? `${trigger.pluginName} · ${trigger.triggerLabel} (${trigger.configSummary})`
+    : `${trigger.pluginName} · ${trigger.triggerLabel}`;
+  return (
+    <dl className="my-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      <dt className="text-dim">Trigger</dt>
+      <dd className="m-0 break-words font-medium">{trigger.title}</dd>
+      <dt className="text-dim">Source</dt>
+      <dd className="m-0 break-words">{source}</dd>
+      <dt className="text-dim">Checks</dt>
+      <dd className="m-0 break-words">{trigger.interval}</dd>
+      <dt className="text-dim">Tools</dt>
+      <dd className="m-0 break-words">{tools.length ? tools.join(", ") : "None"}</dd>
+      <dt className="text-dim">Skills</dt>
+      <dd className="m-0 break-words">{trigger.skills.length ? trigger.skills.join(", ") : "None"}</dd>
+      <dt className="col-span-2 mt-1 text-dim">Instructions</dt>
+      <dd className="col-span-2 m-0">
+        <pre
+          className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background/60 p-2 font-mono text-xs text-foreground"
+          aria-label="Trigger instructions"
+        >
+          {trigger.instructions}
         </pre>
       </dd>
     </dl>
@@ -213,6 +248,8 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
   const skill = request.category === "save_skill" && request.scope.kind === "skill";
   const memory = request.category === "save_memory" && request.scope.kind === "memory";
   const job = request.category === "schedule_job" && request.scope.kind === "job" ? request.job : undefined;
+  const trigger =
+    request.category === "manage_trigger" && request.scope.kind === "trigger" ? request.trigger : undefined;
   const wisp = request.category === "manage_wisp" && request.scope.kind === "wisp" ? request.wisp : undefined;
   const fileCategory = !integration && isWorkspaceFileCategory(request.category) ? request.category : null;
   const alwaysAllowTool = integration && request.alwaysAllowTool === true;
@@ -241,19 +278,21 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
                       : "Approve new Wisp?"
                 : job
                   ? "Approve job?"
-                  : skill
-                    ? "Approve skill?"
-                    : memory
-                      ? "Save to memory?"
-                      : integration
-                        ? "Approve integration change?"
-                        : request.category === "shell" ||
-                            request.category === "host_command" ||
-                            request.category === "container_command"
-                          ? "Approve command?"
-                          : request.category === "browser" || request.category === "browser_submit"
-                            ? "Approve browser action?"
-                            : "Approve file change?"}
+                  : trigger
+                    ? "Approve trigger?"
+                    : skill
+                      ? "Approve skill?"
+                      : memory
+                        ? "Save to memory?"
+                        : integration
+                          ? "Approve integration change?"
+                          : request.category === "shell" ||
+                              request.category === "host_command" ||
+                              request.category === "container_command"
+                            ? "Approve command?"
+                            : request.category === "browser" || request.category === "browser_submit"
+                              ? "Approve browser action?"
+                              : "Approve file change?"}
             </strong>
             {Number.isNaN(remaining) ? null : (
               <time
@@ -267,6 +306,8 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
           </div>
           {job ? (
             <JobDetails job={job} />
+          ) : trigger ? (
+            <TriggerDetails trigger={trigger} />
           ) : wisp && wisp.action !== "delete" ? (
             <WispDetails wisp={wisp} />
           ) : (
@@ -302,6 +343,11 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
               <>
                 {wispName} will run this job in the background with no one present, using only these tools, and send you
                 its results here. You can pause or delete it in Settings → Jobs.
+              </>
+            ) : trigger ? (
+              <>
+                {wispName} will check this plugin deterministically without calling a model until a new event arrives,
+                then run in the background using only these tools. You can pause or delete it in Settings → Automations.
               </>
             ) : memory ? (
               <>

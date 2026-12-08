@@ -10,6 +10,7 @@ import {
   PencilIcon,
   SparklesIcon,
   TerminalIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -19,6 +20,7 @@ import { FormStatus } from "@/components/ui/form-status";
 import { WispContextSettings } from "@/components/wisp-context-settings";
 import { WispExecutionSettings } from "@/components/wisp-execution-settings";
 import { WispJobSettings } from "@/components/wisp-job-settings";
+import { WispAutomationSettings } from "@/components/wisp-automation-settings";
 import { WispMemorySettings } from "@/components/wisp-memory-settings";
 import { WispModelSettings } from "@/components/wisp-model-settings";
 import { WispPluginSettings } from "@/components/wisp-plugin-settings";
@@ -41,6 +43,7 @@ export type WispSettingsSection =
   | "workspace"
   | "execution"
   | "jobs"
+  | "automations"
   | "whatsapp";
 
 export interface WispSettingsSectionInfo {
@@ -71,6 +74,7 @@ export const WISP_SETTINGS_MORE: ReadonlyArray<WispSettingsSectionInfo> = [
     description: "Commands and a browser in containers",
   },
   { section: "jobs", label: "Jobs", icon: CalendarClockIcon, description: "Tasks on a schedule" },
+  { section: "automations", label: "Automations", icon: ZapIcon, description: "Event triggers on plugins" },
   { section: "whatsapp", label: "WhatsApp", icon: MessageCircleIcon, description: "Dedicated bot number" },
 ];
 
@@ -121,6 +125,9 @@ export function WispSettingsSectionContent({ chat, section, onChangeWisp, onOpen
           ) : null}
           {section === "execution" ? <WispExecutionSettings conversationId={id} /> : null}
           {section === "jobs" ? <WispJobSettings conversationId={id} onOpenSettings={onOpenSettings} /> : null}
+          {section === "automations" ? (
+            <WispAutomationSettings conversationId={id} onOpenSettings={onOpenSettings} />
+          ) : null}
           {section === "whatsapp" ? <WispWhatsAppSettings conversationId={id} /> : null}
         </div>
       );

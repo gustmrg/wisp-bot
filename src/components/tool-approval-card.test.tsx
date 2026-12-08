@@ -246,6 +246,42 @@ describe("ToolApprovalCard", () => {
     expect(onResolve).toHaveBeenCalledWith("deny");
   });
 
+  it("shows trigger details for manage_trigger approvals and approves once", async () => {
+    const user = userEvent.setup();
+    const onResolve = vi.fn();
+    const request = {
+      approvalId: "approval-trigger-1",
+      conversationId: "scout",
+      toolCallId: "tool-trigger-1",
+      toolName: "create_trigger",
+      category: "manage_trigger" as const,
+      scope: { kind: "trigger" as const, display: "Watch Linear issues" },
+      summary: "Create trigger: Watch Linear issues",
+      trigger: {
+        title: "Watch Linear issues",
+        pluginName: "Linear",
+        triggerLabel: "Issue updated",
+        configSummary: "Assigned to me",
+        interval: "Every 5 minutes",
+        instructions: "Summarize newly assigned issues.",
+        skills: [],
+        tools: ["linear_get_issue"],
+      },
+      expiresAt: "2026-12-07T12:30:00.000Z",
+    };
+
+    render(<ToolApprovalCard request={request} wispName="Scout" onResolve={onResolve} />);
+
+    expect(approvalAsk(request)).toBe("wants to set up an automation trigger");
+    expect(screen.getByText("Approve trigger?")).toBeVisible();
+    expect(screen.getByText("Linear · Issue updated (Assigned to me)")).toBeVisible();
+    expect(screen.getByText("Every 5 minutes")).toBeVisible();
+    expect(screen.getByText("Summarize newly assigned issues.")).toBeVisible();
+    expect(screen.getByText(/Settings → Automations/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(onResolve).toHaveBeenCalledWith("allow_once");
+  });
+
   it("names the tool in words, never by its identifier", () => {
     const request = {
       approvalId: "approval-5",
