@@ -70,6 +70,7 @@ export function useNotificationSounds(options: NotificationSoundsOptions): void 
           notify(id, "needs-input");
           return;
         case "job_message_delivered":
+        case "trigger_message_delivered":
           notify(id, "finished");
           return;
       }

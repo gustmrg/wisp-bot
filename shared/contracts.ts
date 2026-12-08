@@ -42,6 +42,7 @@ import type {
   WispsView,
 } from "./conversations.js";
 import type { JobRequest, JobRunsView, JobsView, SetJobMemoryRequest } from "./jobs.js";
+import type { SetTriggerMemoryRequest, TriggerRequest, TriggerRunsView, TriggersView } from "./triggers.js";
 import type {
   RemoteAccessPairing,
   RemoteAccessView,
@@ -196,6 +197,14 @@ export const WISP_IPC_CHANNELS = {
   deleteJob: "wisp:jobs:delete",
   setJobMemory: "wisp:jobs:set-memory",
   jobsChanged: "wisp:jobs:changed",
+  getTriggers: "wisp:triggers:get",
+  getTriggerRuns: "wisp:triggers:get-runs",
+  pauseTrigger: "wisp:triggers:pause",
+  resumeTrigger: "wisp:triggers:resume",
+  checkTriggerNow: "wisp:triggers:check-now",
+  deleteTrigger: "wisp:triggers:delete",
+  setTriggerMemory: "wisp:triggers:set-memory",
+  triggersChanged: "wisp:triggers:changed",
   getSessionReport: "wisp:conversations:get-session-report",
   getUsageReport: "wisp:usage:get",
   getRuntimeEvents: "wisp:runtime-events:get",
@@ -708,6 +717,13 @@ type ConversationAgentEventBody =
       messageId: string;
     }
   | {
+      /** A trigger's event run added its message to the conversation; it notifies like a reply. */
+      type: "trigger_message_delivered";
+      conversationId: string;
+      triggerId: string;
+      messageId: string;
+    }
+  | {
       /** In a circle, a member's turn for the person's message `requestId` started. */
       type: "circle_turn_started";
       conversationId: string;
@@ -1001,6 +1017,21 @@ export interface WispApi {
   setJobMemory(request: SetJobMemoryRequest): Promise<BackendResult<JobsView>>;
   /** Pushes every job after any change, including runs. */
   subscribeToJobs(listener: (view: JobsView) => void): () => void;
+  /** Every polling trigger of every Wisp, soonest next poll first. */
+  getTriggers(): Promise<BackendResult<TriggersView>>;
+  /** A trigger's recent event runs, newest first. */
+  getTriggerRuns(request: TriggerRequest): Promise<BackendResult<TriggerRunsView>>;
+  pauseTrigger(request: TriggerRequest): Promise<BackendResult<TriggersView>>;
+  /** Resumes polling from now and clears consecutive failure counts. */
+  resumeTrigger(request: TriggerRequest): Promise<BackendResult<TriggersView>>;
+  /** Runs a deterministic poll now without waiting for the next scheduled tick. */
+  checkTriggerNow(request: TriggerRequest): Promise<BackendResult<TriggersView>>;
+  /** Deletes a trigger with its pending events and runs. */
+  deleteTrigger(request: TriggerRequest): Promise<BackendResult<TriggersView>>;
+  /** Whether the trigger's next runs read the Wisp's memory; they do not by default. */
+  setTriggerMemory(request: SetTriggerMemoryRequest): Promise<BackendResult<TriggersView>>;
+  /** Pushes every trigger after any change, including polls and runs. */
+  subscribeToTriggers(listener: (view: TriggersView) => void): () => void;
   /** Every message waiting for its Wisp, oldest first. */
   getMessageQueue(): Promise<BackendResult<MessageQueueView>>;
   /**

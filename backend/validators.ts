@@ -4,6 +4,7 @@ import {
   type StartWispWhatsAppPairingRequest,
 } from "../shared/whatsapp.js";
 import type { JobRequest, SetJobMemoryRequest } from "../shared/jobs.js";
+import type { SetTriggerMemoryRequest, TriggerRequest } from "../shared/triggers.js";
 import type { RuntimeEventLogRequest, RuntimeEventRecordingRequest } from "../shared/runtime-events.js";
 import { isContextPolicy, type ContextRequest } from "../shared/context-policy.js";
 import {
@@ -714,6 +715,16 @@ export function parseSetJobMemoryRequest(value: unknown): SetJobMemoryRequest {
   const request = asRecord(value);
   if (typeof request.useMemory !== "boolean") throw invalidRequest();
   return { jobId: parseId(request.jobId), useMemory: request.useMemory };
+}
+
+export function parseTriggerRequest(value: unknown): TriggerRequest {
+  return { triggerId: parseId(asRecord(value).triggerId) };
+}
+
+export function parseSetTriggerMemoryRequest(value: unknown): SetTriggerMemoryRequest {
+  const request = asRecord(value);
+  if (typeof request.useMemory !== "boolean") throw invalidRequest();
+  return { triggerId: parseId(request.triggerId), useMemory: request.useMemory };
 }
 
 export function parseScheduledMessageRequest(value: unknown): ScheduledMessageRequest {

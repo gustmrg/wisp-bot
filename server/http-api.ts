@@ -49,6 +49,7 @@ const PUSH_OPERATIONS = new Set([
   "scheduledMessagesChanged",
   "messageQueueChanged",
   "jobsChanged",
+  "triggersChanged",
   "whatsappChannelChanged",
   "updateState",
 ]);

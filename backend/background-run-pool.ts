@@ -8,6 +8,8 @@ export interface BackgroundRunTask {
   execute: (signal: AbortSignal) => Promise<void>;
   /** Called if `execute` rejects unexpectedly; errors are swallowed after reporting. */
   onError?: (error: unknown) => void;
+  /** Called immediately after the task releases its slot, before draining waiting tasks. */
+  onSettled?: () => void;
 }
 
 /**
@@ -78,6 +80,7 @@ export class BackgroundRunPool {
         .catch((error) => task!.onError?.(error))
         .finally(() => {
           this.active.delete(task!.ownerKey);
+          task!.onSettled?.();
           this.drain();
         });
     }

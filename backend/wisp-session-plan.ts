@@ -11,6 +11,12 @@ import { normalizeUserName } from "./conversation-agent.js";
 import type { CommandsOff, IntegrationSkill, IntegrationToolSource } from "./integration-tool-source.js";
 import { createJobTools, JOB_INSTRUCTIONS, JOB_TOOL_NAMES, type JobToolHost } from "./job-tools.js";
 import {
+  buildTriggerInstructions,
+  createTriggerTools,
+  TRIGGER_TOOL_NAMES,
+  type TriggerToolHost,
+} from "./trigger-tools.js";
+import {
   deferDefinition,
   deferIntegrationTools,
   deferredToolsSection,
@@ -59,6 +65,7 @@ export const TOOLS_NEVER_IN_JOB_RUNS: ReadonlySet<string> = new Set([
   // A run declares every tool approved with its job, so it has nothing to look for.
   "tool_search",
   ...JOB_TOOL_NAMES,
+  ...TRIGGER_TOOL_NAMES,
   ...WISP_TOOL_NAMES,
 ]);
 
@@ -96,6 +103,7 @@ export interface WispSessionPlan {
   skills: SkillStore;
   findSkill(name: string): Promise<SkillDraft | undefined>;
   jobTools: string[];
+  triggerTools: string[];
   wispTools: string[];
   /** Integration tools the model loads with tool_search instead of seeing them all. */
   deferred: DeferredTools;
@@ -121,6 +129,8 @@ export interface WispSessionBuilderOptions {
   toolSource?: IntegrationToolSource;
   /** Where the Wisp's jobs live; without it, Wisps have no job tools. */
   jobs?: JobToolHost;
+  /** Where the Wisp's plugin polling triggers live; without it, Wisps have no trigger tools. */
+  triggers?: TriggerToolHost;
   /** Where the person's Wisps live; without it, Wisps have no Wisp tools. */
   wisps?: WispToolHost;
 }
@@ -133,12 +143,14 @@ export class WispSessionBuilder {
   private readonly authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">;
   private readonly toolSource?: IntegrationToolSource;
   private readonly jobs?: JobToolHost;
+  private readonly triggers?: TriggerToolHost;
   private readonly wisps?: WispToolHost;
 
   constructor(options: WispSessionBuilderOptions) {
     this.authorizationBroker = options.authorizationBroker;
     this.toolSource = options.toolSource;
     this.jobs = options.jobs;
+    this.triggers = options.triggers;
     this.wisps = options.wisps;
   }
 
@@ -174,6 +186,11 @@ export class WispSessionBuilder {
     const jobSkills = job ? await loadJobSkills(findSkill, job.skills) : [];
     // A job's own runs and consultations never manage jobs, and a job delivers to the Wisp's own conversation, not a circle's.
     const jobTools = this.jobs && !job && !consultation && !context.circle ? [...JOB_TOOL_NAMES] : [];
+    const availableTriggers =
+      this.triggers && !job && !consultation && !context.circle
+        ? await this.triggers.listAvailable(context.wispId)
+        : [];
+    const triggerTools = availableTriggers.length > 0 ? [...TRIGGER_TOOL_NAMES] : [];
     // Nor do job runs or consultations manage Wisps or call ask_wisp (prevents recursion).
     const wispTools = this.wisps && !job && !consultation ? [...WISP_TOOL_NAMES] : [];
     const deferred =
@@ -187,6 +204,7 @@ export class WispSessionBuilder {
       skills,
       findSkill,
       jobTools,
+      triggerTools,
       wispTools,
       deferred,
       systemPrompt: () =>
@@ -198,6 +216,7 @@ export class WispSessionBuilder {
           ...(consultation ? { consultation } : {}),
           memory: readsMemory(),
           jobs: jobTools.length > 0,
+          triggers: availableTriggers.length > 0 ? buildTriggerInstructions(availableTriggers) : undefined,
           wisps: wispTools.length > 0,
           deferred,
         }),
@@ -251,7 +270,7 @@ export class WispSessionBuilder {
       createWriteToolDefinition,
     } = await import("@earendil-works/pi-coding-agent");
     const { job, consultation } = options;
-    const { snapshot, jobTools, wispTools, findSkill, deferred } = plan;
+    const { snapshot, jobTools, triggerTools, wispTools, findSkill, deferred } = plan;
     const confinedTools = [
       secureTool(
         withDocumentReading(createReadToolDefinition(context.workspaceDirectory), options.transcriber),
@@ -302,7 +321,7 @@ export class WispSessionBuilder {
         ...new Set((current?.activeNames ?? []).filter((name) => registeredIntegrationNames.has(name))),
         ...(options.runtimeTools?.() ?? []),
       ];
-      if (!job) return [...allowed, ...jobTools, ...wispTools];
+      if (!job) return [...allowed, ...jobTools, ...triggerTools, ...wispTools];
       // A run offers only the job's tools the Wisp still has, and the tools only runs have.
       const offered = allowed.filter((name) => job.tools.includes(name) && !TOOLS_NEVER_IN_JOB_RUNS.has(name));
       return [...offered, ...runToolNames];
@@ -317,6 +336,7 @@ export class WispSessionBuilder {
         ...registeredIntegrationNames,
         ...runToolNames,
         ...jobTools,
+        ...triggerTools,
         ...wispTools,
       ],
       getAllowedTools,
@@ -350,6 +370,16 @@ export class WispSessionBuilder {
                 (await getAllowedTools()).filter((name) => !TOOLS_NEVER_IN_JOB_RUNS.has(name)),
             })
           : []),
+        ...(this.triggers && triggerTools.length
+          ? createTriggerTools({
+              host: this.triggers,
+              context,
+              authorizationBroker: this.authorizationBroker,
+              hasSkill: async (name) => (await findSkill(name)) !== undefined,
+              availableTools: async () =>
+                (await getAllowedTools()).filter((name) => !TOOLS_NEVER_IN_JOB_RUNS.has(name)),
+            })
+          : []),
         ...(this.wisps && wispTools.length
           ? createWispTools({ host: this.wisps, context, authorizationBroker: this.authorizationBroker })
           : []),
@@ -372,6 +402,7 @@ function buildSystemPrompt(
     /** Whether the prompt has a Memory section to point to. */
     memory: boolean;
     jobs?: boolean;
+    triggers?: string;
     wisps?: boolean;
     deferred?: DeferredTools;
   },
@@ -468,6 +499,7 @@ function buildSystemPrompt(
           ]),
     ...(context.memoryOff && !options.job && !options.consultation ? [MEMORY_OFF_INSTRUCTIONS, ""] : []),
     ...(options.jobs ? [JOB_INSTRUCTIONS, ""] : []),
+    ...(options.triggers ? [options.triggers, ""] : []),
     ...(options.wisps ? [WISP_INSTRUCTIONS, ""] : []),
     ...(options.job
       ? jobRunInstructions(options.job.skills)

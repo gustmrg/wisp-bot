@@ -6,6 +6,7 @@ import { registerConversationHandlers } from "./register-conversation-handlers.j
 import { registerExecutionHandlers } from "./register-execution-handlers.js";
 import { registerMcpHandlers } from "./register-mcp-handlers.js";
 import { registerJobHandlers } from "./register-job-handlers.js";
+import { registerTriggerHandlers } from "./register-trigger-handlers.js";
 import { registerMessageQueueHandlers } from "./register-message-queue-handlers.js";
 import { registerModelSettingsHandlers } from "./register-model-settings-handlers.js";
 import { registerPluginHandlers } from "./register-plugin-handlers.js";
@@ -57,6 +58,7 @@ export function registerRuntimeHandlers(
     registerScheduledMessageHandlers(router, runtime.scheduledMessages, authorizeSender),
     registerMessageQueueHandlers(router, runtime.messageQueue, authorizeSender),
     registerJobHandlers(router, runtime.jobs, authorizeSender),
+    registerTriggerHandlers(router, runtime.triggers, authorizeSender),
     registerAgentHandlers(
       router,
       runtime.registry,

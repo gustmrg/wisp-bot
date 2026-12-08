@@ -4,6 +4,7 @@ import type { McpSettingsView } from "./mcp.js";
 import type { PluginSettingsView } from "./plugins.js";
 import type { MessageQueueView } from "./message-queue.js";
 import type { JobsView } from "./jobs.js";
+import type { TriggersView } from "./triggers.js";
 import type { ScheduledMessagesView } from "./scheduled-messages.js";
 
 /**
@@ -115,6 +116,7 @@ export interface RemoteEventPayloads {
   scheduledMessagesChanged: ScheduledMessagesView;
   messageQueueChanged: MessageQueueView;
   jobsChanged: JobsView;
+  triggersChanged: TriggersView;
   whatsappChannelChanged: import("./whatsapp.js").WhatsAppChannelView;
   /** Sent only to the device that asked for the operation; never replayed. */
   hostRequest: HostRequest;

@@ -10,6 +10,7 @@ import {
   type Message,
   type MessageStatus,
   type JobOrigin,
+  type TriggerOrigin,
   type MessageFailure,
   MESSAGE_FAILURE_MAX_LENGTH,
   MAX_MESSAGE_STEPS,
@@ -129,6 +130,16 @@ export function normalizeJobOrigin(value: unknown): JobOrigin {
     jobId: normalizeConversationId(raw.jobId),
     runId: normalizeConversationId(raw.runId),
     title: string(raw.title, 200),
+  };
+}
+
+export function normalizeTriggerOrigin(value: unknown): TriggerOrigin {
+  const raw = asRecord(value);
+  return {
+    triggerId: normalizeConversationId(raw.triggerId),
+    runId: normalizeConversationId(raw.runId),
+    title: string(raw.title, 200),
+    eventTitle: string(raw.eventTitle, 200),
   };
 }
 
@@ -268,6 +279,7 @@ export function normalizeMessage(value: unknown, fallbackId?: string): Message {
         ? {}
         : { scheduled: normalizeScheduledOrigin(raw.scheduled) }),
       ...(raw.job === undefined || raw.type !== "incoming" ? {} : { job: normalizeJobOrigin(raw.job) }),
+      ...(raw.trigger === undefined || raw.type !== "incoming" ? {} : { trigger: normalizeTriggerOrigin(raw.trigger) }),
       ...(raw.fallbackModel === undefined || raw.type !== "incoming"
         ? {}
         : { fallbackModel: string(raw.fallbackModel, 256, false) }),

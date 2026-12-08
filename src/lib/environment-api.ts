@@ -13,6 +13,7 @@ const RUNTIME_SUBSCRIPTIONS: ReadonlyArray<readonly [keyof WispApi, ConnectionPu
   ["subscribeToScheduledMessages", "scheduledMessagesChanged"],
   ["subscribeToMessageQueue", "messageQueueChanged"],
   ["subscribeToJobs", "jobsChanged"],
+  ["subscribeToTriggers", "triggersChanged"],
   ["subscribeToWhatsAppChannels", "whatsappChannelChanged"],
 ];
 

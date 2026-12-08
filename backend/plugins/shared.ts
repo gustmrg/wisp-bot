@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { BackendErrorCode } from "../../shared/contracts.js";
 import { WispBackendError } from "../backend-error.js";
-import type { PluginToolSpec } from "../plugin-types.js";
+import type { PluginPollContext, PluginPollResult, PluginToolSpec, PluginTriggerSpec } from "../plugin-types.js";
 import { parseToolArguments, toolParameters } from "../tool-schema.js";
 
 const REQUEST_TIMEOUT_MS = 25_000;
@@ -45,6 +45,35 @@ export function pluginTool<TSchema extends z.ZodType>(draft: PluginToolDraft<TSc
     summarize: (raw) => summarize(parseToolArguments(parameters, raw)),
     execute: async (credential, raw, signal, endpoint) =>
       execute(credential, parseToolArguments(parameters, raw), signal, endpoint),
+  };
+}
+
+/**
+ * A bundled plugin polling trigger as it is written: config as a zod schema,
+ * whose parsed object `summarizeConfig` and `poll` receive.
+ */
+export interface PluginTriggerDraft<TSchema extends z.ZodType<Record<string, unknown>>>
+  extends Omit<PluginTriggerSpec, "parameters" | "parseConfig" | "summarizeConfig" | "poll"> {
+  parameters: TSchema;
+  summarizeConfig(config: z.output<TSchema>): string;
+  poll(ctx: Omit<PluginPollContext, "config"> & { config: z.output<TSchema> }): Promise<PluginPollResult>;
+}
+
+/**
+ * The polling trigger as the plugin service runs it: config validated against
+ * its zod schema before cards are shown or polls run.
+ */
+export function pluginTrigger<TSchema extends z.ZodType<Record<string, unknown>>>(
+  draft: PluginTriggerDraft<TSchema>,
+): PluginTriggerSpec {
+  const { parameters, summarizeConfig, poll, ...rest } = draft;
+  const parseConfig = (raw: unknown) => parseToolArguments(parameters, raw ?? {});
+  return {
+    ...rest,
+    parameters: toolParameters(parameters),
+    parseConfig,
+    summarizeConfig: (raw) => summarizeConfig(parseConfig(raw)),
+    poll: async (ctx) => poll({ ...ctx, config: parseConfig(ctx.config) }),
   };
 }
 
