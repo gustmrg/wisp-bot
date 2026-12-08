@@ -1,8 +1,13 @@
 import type { PluginId } from "../plugins.js";
+import { GMAIL_TRIGGER_CATALOG } from "./gmail.js";
+import { LINEAR_TRIGGER_CATALOG } from "./linear.js";
 import type { PluginTriggerMetadata } from "./types.js";
 
 /** Metadata for every bundled plugin trigger; individual plugins register theirs here. */
-export const PLUGIN_TRIGGER_CATALOG: ReadonlyArray<PluginTriggerMetadata> = [];
+export const PLUGIN_TRIGGER_CATALOG: ReadonlyArray<PluginTriggerMetadata> = [
+  ...LINEAR_TRIGGER_CATALOG,
+  ...GMAIL_TRIGGER_CATALOG,
+];
 
 const triggersById = new Map<string, PluginTriggerMetadata>(
   PLUGIN_TRIGGER_CATALOG.map((trigger) => [trigger.id, trigger]),

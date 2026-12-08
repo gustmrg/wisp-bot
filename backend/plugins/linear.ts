@@ -1,8 +1,10 @@
 import { z } from "zod";
 
 import { LINEAR_TOOL_METADATA } from "../../shared/plugin-tools/linear.js";
+import { LINEAR_TRIGGER_METADATA } from "../../shared/plugin-triggers/linear.js";
+import { MAX_TRIGGER_EVENTS_PER_POLL } from "../../shared/triggers.js";
 import { WispBackendError } from "../backend-error.js";
-import type { PluginAdapter } from "../plugin-types.js";
+import type { PluginAdapter, PluginTriggerEvent } from "../plugin-types.js";
 import {
   emptyableTextArgument,
   type Fields,
@@ -11,6 +13,7 @@ import {
   output,
   PluginRequestError,
   pluginTool,
+  pluginTrigger,
   requestJson,
   textArgument,
   textField,
@@ -117,6 +120,46 @@ const ADD_COMMENT_PARAMETERS = z.strictObject({
 });
 
 const NULLABLE_ISSUE_KEYS = ["assigneeId", "projectId", "parentId", "dueDate"];
+const MAX_LINEAR_TRIGGER_SEEN = 200;
+
+const LINEAR_ISSUE_TRIGGER_CONFIG = z.strictObject({
+  teamId: teamArgument.optional(),
+  assignee: textArgument(100, 'Filter by assignee: "me", "none", or a user UUID.').optional(),
+  stateId: stateArgument.optional(),
+  labelId: textArgument(100, "Label UUID from linear_list_labels.").optional(),
+  projectId: textArgument(100, "Project UUID from linear_list_projects.").optional(),
+});
+
+interface LinearPollCursor {
+  watermark?: string;
+  seen: Record<string, string>;
+}
+
+function parseLinearCursor(raw: string | undefined): LinearPollCursor {
+  if (!raw) return { seen: {} };
+  try {
+    const parsed = object(JSON.parse(raw));
+    const watermark = typeof parsed.watermark === "string" ? parsed.watermark : undefined;
+    const rawSeen = object(parsed.seen);
+    const seen: Record<string, string> = {};
+    for (const [id, updatedAt] of Object.entries(rawSeen)) {
+      if (typeof updatedAt === "string") seen[id] = updatedAt;
+    }
+    return { ...(watermark ? { watermark } : {}), seen };
+  } catch {
+    return { seen: {} };
+  }
+}
+
+function serializeLinearCursor(cursor: LinearPollCursor): string {
+  const entries = Object.entries(cursor.seen)
+    .sort(([, a], [, b]) => b.localeCompare(a))
+    .slice(0, MAX_LINEAR_TRIGGER_SEEN);
+  return JSON.stringify({
+    ...(cursor.watermark ? { watermark: cursor.watermark } : {}),
+    seen: Object.fromEntries(entries),
+  });
+}
 
 type CreateIssueInput = z.output<typeof CREATE_ISSUE_PARAMETERS>;
 type UpdateIssueInput = z.output<typeof UPDATE_ISSUE_PARAMETERS>;
@@ -579,6 +622,84 @@ export const linear: PluginAdapter = {
       summarize: ({ issueId, body, parentId }) =>
         `${parentId ? "Reply on" : "Comment on"} issue ${issueId}: ${body.slice(0, 100)}`,
       execute: addComment,
+    }),
+  ],
+  triggers: [
+    pluginTrigger({
+      ...LINEAR_TRIGGER_METADATA.issueUpdated,
+      parameters: LINEAR_ISSUE_TRIGGER_CONFIG,
+      summarizeConfig: (config) => {
+        const parts: string[] = [];
+        if (config.assignee === "me") parts.push("Assigned to me");
+        else if (config.assignee === "none") parts.push("Unassigned");
+        else if (config.assignee) parts.push(`Assignee ${config.assignee}`);
+        if (config.teamId) parts.push(`Team ${config.teamId}`);
+        if (config.stateId) parts.push(`Status ${config.stateId}`);
+        if (config.labelId) parts.push(`Label ${config.labelId}`);
+        if (config.projectId) parts.push(`Project ${config.projectId}`);
+        return parts.length ? parts.join(" · ") : "All issues";
+      },
+      poll: async ({ credential, config, cursor: rawCursor, isBootstrap, signal }) => {
+        const previous = parseLinearCursor(rawCursor);
+        const filter: Fields = {
+          ...(config.teamId ? { team: { id: { eq: config.teamId } } } : {}),
+          ...(config.assignee ? { assignee: assigneeFilter(config.assignee) } : {}),
+          ...(config.stateId ? { state: { id: { eq: config.stateId } } } : {}),
+          ...(config.labelId ? { labels: { some: { id: { eq: config.labelId } } } } : {}),
+          ...(config.projectId ? { project: { id: { eq: config.projectId } } } : {}),
+          ...(!isBootstrap && previous.watermark ? { updatedAt: { gte: previous.watermark } } : {}),
+        };
+        const data = await linearRequest(
+          credential,
+          `query WispTriggerIssues($filter: IssueFilter, $first: Int!) {
+            issues(filter: $filter, first: $first, orderBy: updatedAt) {
+              nodes { ${ISSUE_FIELDS} }
+            }
+          }`,
+          { filter, first: 25 },
+          signal,
+        );
+        const nodes = connection(data.issues, 25, (value) => issue(value)).nodes;
+        const nextSeen: Record<string, string> = { ...previous.seen };
+        let newestUpdatedAt = previous.watermark;
+        for (const item of nodes) {
+          if (!item.id || !item.updatedAt) continue;
+          if (!newestUpdatedAt || item.updatedAt > newestUpdatedAt) newestUpdatedAt = item.updatedAt;
+        }
+        if (isBootstrap) {
+          for (const item of nodes) {
+            if (item.id && item.updatedAt) nextSeen[item.id] = item.updatedAt;
+          }
+          return {
+            events: [],
+            cursor: serializeLinearCursor({
+              ...(newestUpdatedAt ? { watermark: newestUpdatedAt } : {}),
+              seen: nextSeen,
+            }),
+          };
+        }
+        // Process oldest changes first so conversation updates arrive in chronological order.
+        const changed = [...nodes]
+          .filter((item) => item.id && item.updatedAt && previous.seen[item.id] !== item.updatedAt)
+          .sort((a, b) => (a.updatedAt ?? "").localeCompare(b.updatedAt ?? ""))
+          .slice(0, MAX_TRIGGER_EVENTS_PER_POLL);
+        const events: PluginTriggerEvent[] = [];
+        for (const item of changed) {
+          if (!item.id || !item.updatedAt) continue;
+          nextSeen[item.id] = item.updatedAt;
+          const label = item.identifier ? `${item.identifier}: ${item.title ?? "Untitled"}` : (item.title ?? item.id);
+          events.push({
+            dedupeKey: `linear:${item.id}:${item.updatedAt}`,
+            title: label,
+            occurredAt: item.updatedAt,
+            payload: item as unknown as Record<string, unknown>,
+          });
+        }
+        return {
+          events,
+          cursor: serializeLinearCursor({ ...(newestUpdatedAt ? { watermark: newestUpdatedAt } : {}), seen: nextSeen }),
+        };
+      },
     }),
   ],
   testConnection: async (apiKey, signal) => {
