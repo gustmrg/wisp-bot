@@ -88,6 +88,16 @@ asking. Sending a form that may change something, and typing a password, ask
 you first unless **Allow everything** is on. A job runs only the tools
 approved with it. See [security](security.md#browser).
 
+You always finish purchases yourself. The Wisp can search a store and add
+items to the cart, but it never buys, places an order, or goes to a checkout.
+On a checkout page, it can only read. **Allow everything** and jobs do not
+change this. When it stops, the Wisp tells you what is ready. On a store
+that keeps the cart in your account, such as Amazon, finish on any device.
+
+Wisp recognizes these steps by their button text and checkout addresses. A
+store's wording it does not know can slip past one click, but the next action
+on the checkout page stops.
+
 ## Why a built-in browser
 
 Screenshots could also have come from the Playwright MCP server
