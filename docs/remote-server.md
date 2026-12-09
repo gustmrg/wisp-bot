@@ -443,10 +443,10 @@ the browser app answers 404 until you set `WISP_WEB: "1"`.
 ## Connect the desktop app
 
 With more than one connection saved, the sidebar lists the conversations of
-every connected environment together. Rows from a server show its icon, with
-its name on hover, and a reconnecting server's rows stay dimmed until it is
-back. To write the name beside the icon, turn on **Settings → General →
-Environment names**. To pick an environment's icon, open **Settings →
+every connected environment together. Rows from a server show its icon and
+name on a line under the preview, and a reconnecting server's rows stay dimmed
+until it is back. To show the name only on hover, turn off **Settings →
+General → Show environments**. To pick an environment's icon, open **Settings →
 Connections**, then its edit button. **This computer** has one too. Opening a conversation
 from another environment switches to it; nothing else needs choosing. New
 Wisps and circles ask where to go, **This computer** first. If the server in

@@ -98,6 +98,12 @@ describe("normalizePreferences", () => {
     expect(normalizePreferences({}).sidebarCollapsed).toBe(false);
   });
 
+  it("shows environments unless turned off, whatever the old names-only setting was", () => {
+    expect(normalizePreferences({}).showEnvironments).toBe(true);
+    expect(normalizePreferences({ environmentNames: false }).showEnvironments).toBe(true);
+    expect(normalizePreferences({ showEnvironments: false }).showEnvironments).toBe(false);
+  });
+
   it("keeps saved panel widths within each panel's bounds", () => {
     expect(normalizePreferences({ sidebarWidth: 312.4, detailsWidth: 9000 })).toMatchObject({
       sidebarWidth: 312,

@@ -440,7 +440,7 @@ function Workspace({
               onChatAction={applyChatAction}
               otherEnvironments={otherEnvironments}
               {...(activeEnvironmentLabel ? { activeEnvironment: activeEnvironmentLabel } : {})}
-              environmentNames={workspace.preferences.environmentNames}
+              showEnvironments={workspace.preferences.showEnvironments}
               onSelectEnvironmentChat={selectEnvironmentChat}
               onEnvironmentChatAction={applyOtherEnvironmentChatAction}
             />
