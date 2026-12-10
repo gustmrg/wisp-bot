@@ -97,6 +97,11 @@ cannot sign in, because no one is there to fill in the card. Sign the Wisp in
 from its conversation first. On WhatsApp, the Wisp asks you to open Wisp Bot
 to sign in.
 
+Some sites block sign-ins from a headless browser. After you select **Sign
+in**, the page stays the same and shows no error. Wisp cannot get past this.
+Use a link that works without signing in, such as a tracking link from an
+email, or a [plugin](plugins.md) for that service.
+
 ## Permissions
 
 Opening and reading pages, screenshots, and checking for errors run without

@@ -1002,6 +1002,38 @@ describe("SdkPiSessionFactory", () => {
     expect(prompt).not.toContain("must not execute shell commands");
   });
 
+  it("tells a Wisp with the browser to sign in with action=sign_in, never with credentials from the chat", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-pi-browser-"));
+    const context = {
+      conversationId: "shopper",
+      sessionId: "shopper",
+      name: "Shopper",
+      wispId: "shopper",
+      role: "Assistant",
+      soul: "Help with errands.",
+      workspaceDirectory: directory,
+      sessionDirectory: directory,
+      configDirectory: path.join(directory, "config"),
+    };
+    const runtime = {
+      hasConfiguredAuth: () => true,
+      getModel: () => ({ provider: "provider", id: "model" }),
+    } as unknown as ModelRuntimeLike;
+    const pluginTools: PluginToolSource = {
+      getTools: vi.fn(() => [toolDefinition("browser")]) as PluginToolSource["getTools"],
+      getActiveToolNames: vi.fn(async () => ["browser"]),
+    };
+
+    await new SdkPiSessionFactory(runtime, undefined, toToolSource(pluginTools)).create(context, {
+      providerId: "provider",
+      modelId: "model",
+    });
+
+    const prompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
+    expect(prompt).toContain("action=sign_in");
+    expect(prompt).not.toContain("Enter credentials");
+  });
+
   it("tells a circle's member what it shares when it runs commands there, and that it cannot when it does not", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-pi-circle-commands-"));
     const context = {

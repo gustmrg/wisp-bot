@@ -476,7 +476,7 @@ function buildSystemPrompt(
       : "You must not execute shell commands.",
     ...(options.browses
       ? [
-          `Use ${BROWSER_TOOL} when a page needs JavaScript, links to follow or forms to fill in; web_read is enough to read a single page. Base what you say about a page on its snapshot or screenshot, never on guesses. Enter credentials, payment details or personal data only when the user gave them to you for that site in this conversation, and never buy anything or accept terms unless the user asked for that exact action.`,
+          `Use ${BROWSER_TOOL} when a page needs JavaScript, links to follow or forms to fill in; web_read is enough to read a single page. Base what you say about a page on its snapshot or screenshot, never on guesses. When a page asks the user to sign in or for a verification code, use ${BROWSER_TOOL} action=sign_in: the user types the values on a card you never see, so never ask for a password or code in the conversation. Enter payment details or personal data only when the user gave them to you for that site in this conversation, and never buy anything or accept terms unless the user asked for that exact action.`,
         ]
       : []),
     "",
