@@ -96,10 +96,12 @@ config directory, and can be changed in the Wisp's **Access** tab.
 **Allow everything** (autonomous mode) in a Wisp's **Access** tab lets that
 Wisp create and edit files, write to plugins, call MCP tools (including calls
 that send workspace files), send forms in its browser, save memory, and save
-skills without asking. It never covers scheduled jobs, Wisp or circle changes,
-or commands outside a container, and the Wisp's own Block for a kind of file
-change still wins. Each action it allows is logged as `allow_everything` in the
-tool audit log.
+skills without asking. It never covers scheduled jobs, event triggers, Wisp or
+circle changes, or commands outside a container, and the Wisp's own Block for a
+kind of file change still wins. Each action it allows is logged as
+`allow_everything` in the tool audit log. Event trigger runs treat external
+event payloads as untrusted data separate from the user-approved instructions,
+and polling runs strictly inside the backend plugin credential boundary.
 
 **Save memory: Allow** in the same tab lets a Wisp add and change memory
 entries, including **About you**, which every Wisp reads, without asking. A

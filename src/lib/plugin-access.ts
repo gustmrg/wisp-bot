@@ -33,6 +33,7 @@ export type IntegrationSettingsTarget =
   | { section: "mcp" }
   | { section: "storage"; conversationId: string }
   | { section: "jobs" }
+  | { section: "automations" }
   | { section: "usage" }
   | { section: "profile" }
   | { section: "general" };

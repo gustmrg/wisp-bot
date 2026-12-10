@@ -15,6 +15,8 @@ export interface ToolMetadata {
   mcpServerId?: string;
   /** Manages the Wisp's jobs; offered only where jobs can run. */
   jobs?: boolean;
+  /** Manages the Wisp's plugin polling triggers; offered only where triggers can run. */
+  triggers?: boolean;
   /** Creates, changes or deletes Wisps; offered only where the backend can manage them. */
   wisps?: boolean;
   /** The Wisp's browser; offered only to Wisps that have one. */
@@ -94,6 +96,35 @@ export const TOOL_CATALOG: ReadonlyArray<ToolMetadata> = [
   { name: "list_jobs", label: "List jobs", activityLabel: "Checking jobs…", category: "read", jobs: true },
   { name: "update_job", label: "Update job", activityLabel: "Updating a job…", category: "schedule_job", jobs: true },
   { name: "cancel_job", label: "Cancel job", activityLabel: "Cancelling a job…", category: "schedule_job", jobs: true },
+  // Trigger tools are offered only to Wisps with at least one plugin that supports triggers.
+  {
+    name: "create_trigger",
+    label: "Create trigger",
+    activityLabel: "Creating a trigger…",
+    category: "manage_trigger",
+    triggers: true,
+  },
+  {
+    name: "list_triggers",
+    label: "List triggers",
+    activityLabel: "Checking triggers…",
+    category: "read",
+    triggers: true,
+  },
+  {
+    name: "update_trigger",
+    label: "Update trigger",
+    activityLabel: "Updating a trigger…",
+    category: "manage_trigger",
+    triggers: true,
+  },
+  {
+    name: "delete_trigger",
+    label: "Delete trigger",
+    activityLabel: "Deleting a trigger…",
+    category: "manage_trigger",
+    triggers: true,
+  },
   { name: "list_wisps", label: "List Wisps", activityLabel: "Checking your Wisps…", category: "read", wisps: true },
   {
     name: "list_circles",
@@ -203,12 +234,13 @@ function boundedText(value: string, maxLength: number): string {
  * enabled get them, and only Wisps with a browser get the browser.
  */
 export const BUILTIN_TOOL_NAMES = TOOL_CATALOG.filter(
-  ({ pluginId, pluginIds, category, jobs, wisps, browser, discovery }) =>
+  ({ pluginId, pluginIds, category, jobs, triggers, wisps, browser, discovery }) =>
     !pluginId &&
     !pluginIds &&
     category !== "host_command" &&
     category !== "container_command" &&
     !jobs &&
+    !triggers &&
     !wisps &&
     !browser &&
     !discovery,

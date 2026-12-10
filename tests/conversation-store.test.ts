@@ -293,7 +293,7 @@ describe("ConversationStore versions", () => {
     upgraded.transaction(() =>
       upgraded.putConversation({ ...record, chat: { ...record.chat, responder: "auto" } } as ConversationRecord),
     );
-    expect(meta(file)).toMatchObject({ store_version: "17" });
+    expect(meta(file)).toMatchObject({ store_version: "18" });
     upgraded.close();
   });
 
@@ -318,7 +318,7 @@ describe("ConversationStore versions", () => {
     const reopened = ConversationStore.open(file);
     const stored = reopened.read().conversations as Record<string, { projectDirectory?: string }>;
     expect(stored.crew?.projectDirectory).toBe("/srv/repos/demo");
-    expect(meta(file)).toMatchObject({ store_version: "17", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
     reopened.transaction(() => reopened.putConversation({ ...record, projectDirectory: null } as ConversationRecord));
     const cleared = reopened.read().conversations as Record<string, { projectDirectory?: string }>;
     expect(cleared.crew?.projectDirectory).toBeUndefined();
@@ -337,19 +337,19 @@ describe("ConversationStore versions", () => {
       db.close();
     };
 
-    raise(readable, "18", "12");
+    raise(readable, "19", "12");
     const newer = ConversationStore.open(readable);
     expect(newer.read().initialized).toBe(true);
     // Writing here must not lower the markers the newer build set.
     newer.transaction(() => newer.setInitialized(true));
     newer.close();
-    expect(meta(readable)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(readable)).toMatchObject({ store_version: "19", min_reader_version: "12" });
 
-    raise(readable, "19", "18");
+    raise(readable, "20", "19");
     expect(() => ConversationStore.open(readable)).toThrow(IntactDatabaseError);
     expect(() => ConversationStore.open(readable)).toThrow("saved by a newer version of Wisp Bot");
     // Refusing leaves the newer build's layout exactly as it was.
-    expect(meta(readable)).toMatchObject({ store_version: "19", min_reader_version: "18" });
+    expect(meta(readable)).toMatchObject({ store_version: "20", min_reader_version: "19" });
   });
 
   it("refuses a store older than the oldest release it opens, and leaves it as it was", async () => {

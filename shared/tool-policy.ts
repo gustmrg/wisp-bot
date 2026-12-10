@@ -20,6 +20,10 @@
  * "schedule_job" creates a job, or changes what one does. It always
  * asks: approving the card authorizes the job's tools for its runs.
  *
+ * "manage_trigger" creates a plugin polling trigger, or changes what one
+ * watches or does. It always asks: approving the card authorizes the
+ * trigger's tools for its unattended event runs.
+ *
  * "manage_wisp" creates, changes or deletes another Wisp or circle.
  * It always asks: a soul becomes another agent's standing
  * instructions, and deleting a Wisp removes its conversation.
@@ -34,6 +38,7 @@ export type ToolActionCategory =
   | "save_skill"
   | "save_memory"
   | "schedule_job"
+  | "manage_trigger"
   | "manage_wisp"
   | "host_command"
   | "container_command"
@@ -169,12 +174,24 @@ export interface ToolApprovalRequest {
   toolLabel?: string;
   category: ToolActionCategory;
   scope: {
-    kind: "workspace_path" | "integration" | "skill" | "memory" | "host" | "container" | "browser" | "job" | "wisp";
+    kind:
+      | "workspace_path"
+      | "integration"
+      | "skill"
+      | "memory"
+      | "host"
+      | "container"
+      | "browser"
+      | "job"
+      | "trigger"
+      | "wisp";
     display: string;
   };
   summary: string;
   /** What a job will do, shown for job approvals. */
   job?: JobApprovalDetails;
+  /** What a trigger will watch and do, shown for trigger approvals. */
+  trigger?: TriggerApprovalDetails;
   /** The Wisp to create, change or delete, shown for Wisp approvals. */
   wisp?: WispApprovalDetails;
   /** Exact content to review, shown for skill and memory changes; bounded and stripped of control characters. */
@@ -193,6 +210,23 @@ export interface JobApprovalDetails {
   schedule: string;
   /** When it would run first (ISO 8601), absent when its schedule has ended. */
   nextRunAt?: string;
+  instructions: string;
+  skills: ReadonlyArray<string>;
+  /** Tool names; the card shows their labels. */
+  tools: ReadonlyArray<string>;
+}
+
+/** A polling trigger as its approval card shows it: what it watches and what runs may use. */
+export interface TriggerApprovalDetails {
+  title: string;
+  /** Human-readable plugin name, e.g. "Linear". */
+  pluginName: string;
+  /** Human-readable trigger name, e.g. "Issue updated". */
+  triggerLabel: string;
+  /** Human-readable, secret-free summary of the trigger filter/configuration. */
+  configSummary: string;
+  /** Polling interval in words, e.g. "Every 5 minutes". */
+  interval: string;
   instructions: string;
   skills: ReadonlyArray<string>;
   /** Tool names; the card shows their labels. */

@@ -9,6 +9,7 @@ import {
   type ResolveToolApprovalRequest,
   type ToolActionCategory,
   type JobApprovalDetails,
+  type TriggerApprovalDetails,
   type ToolApprovalRequest,
   type WispApprovalDetails,
   type ToolPolicyBehavior,
@@ -46,7 +47,17 @@ export interface ToolAuthorizationRequest {
   category: ToolActionCategory;
   summary: string;
   scope: {
-    kind: "workspace_path" | "integration" | "skill" | "memory" | "host" | "container" | "browser" | "job" | "wisp";
+    kind:
+      | "workspace_path"
+      | "integration"
+      | "skill"
+      | "memory"
+      | "host"
+      | "container"
+      | "browser"
+      | "job"
+      | "trigger"
+      | "wisp";
     value: string;
   };
   /** Content the user must see to decide; only sent for skill and memory changes. */
@@ -55,6 +66,8 @@ export interface ToolAuthorizationRequest {
   removesMemory?: boolean;
   /** The job the user must see to decide; only sent for job approvals. */
   job?: JobApprovalDetails;
+  /** The polling trigger the user must see to decide; only sent for trigger approvals. */
+  trigger?: TriggerApprovalDetails;
   /** The Wisp the user must see to decide; only sent for Wisp approvals. */
   wisp?: WispApprovalDetails;
   /**
@@ -255,6 +268,7 @@ export class ToolAuthorizationBroker {
         effectiveAction.category !== "save_skill" &&
         effectiveAction.category !== "save_memory" &&
         effectiveAction.category !== "schedule_job" &&
+        effectiveAction.category !== "manage_trigger" &&
         effectiveAction.category !== "manage_wisp" &&
         unattended.approvedTools.has(effectiveAction.toolName);
       if (approved) {
@@ -302,6 +316,9 @@ export class ToolAuthorizationBroker {
       ...(effectiveAction.preview ? { preview: sanitizePreview(effectiveAction.preview) } : {}),
       ...(effectiveAction.job && effectiveAction.category === "schedule_job"
         ? { job: sanitizeJob(effectiveAction.job) }
+        : {}),
+      ...(effectiveAction.trigger && effectiveAction.category === "manage_trigger"
+        ? { trigger: sanitizeTrigger(effectiveAction.trigger) }
         : {}),
       ...(effectiveAction.wisp && effectiveAction.category === "manage_wisp"
         ? { wisp: sanitizeWisp(effectiveAction.wisp) }
@@ -531,6 +548,9 @@ export function evaluateToolPolicy(
   if (category === "schedule_job") {
     return scopeKind === "job" ? "ask" : "block";
   }
+  if (category === "manage_trigger") {
+    return scopeKind === "trigger" ? "ask" : "block";
+  }
   if (category === "save_skill") {
     return scopeKind === "skill" ? "ask" : "block";
   }
@@ -607,6 +627,19 @@ function sanitizeJob(job: JobApprovalDetails): JobApprovalDetails {
     instructions: sanitizePreview(job.instructions),
     skills: job.skills.slice(0, 50).map(sanitizeSummary),
     tools: job.tools.slice(0, 100).map(sanitizeSummary),
+  };
+}
+
+function sanitizeTrigger(trigger: TriggerApprovalDetails): TriggerApprovalDetails {
+  return {
+    title: sanitizeSummary(trigger.title),
+    pluginName: sanitizeSummary(trigger.pluginName),
+    triggerLabel: sanitizeSummary(trigger.triggerLabel),
+    configSummary: trigger.configSummary.trim() ? sanitizeSummary(trigger.configSummary) : "",
+    interval: sanitizeSummary(trigger.interval),
+    instructions: sanitizePreview(trigger.instructions),
+    skills: trigger.skills.slice(0, 50).map(sanitizeSummary),
+    tools: trigger.tools.slice(0, 100).map(sanitizeSummary),
   };
 }
 

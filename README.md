@@ -185,6 +185,7 @@ backups, and the browser app.
 | [Context and memory](docs/context-and-memory.md) | Context renewal, summaries, new topics, memory, skills |
 | [Circles](docs/circles.md) | Conversations with several Wisps, mentions, handoffs, and parallel work |
 | [Scheduled jobs](docs/jobs.md) | Tasks Wisps run on a schedule and how runs report back |
+| [Automations](docs/automations.md) | Deterministic plugin polling triggers and isolated event runs |
 | [Queued and scheduled messages](docs/scheduled-messages.md) | Messages sent while a Wisp works, and messages sent later |
 | [Token usage](docs/token-usage.md) | Session reports, runtime events, and the usage dashboard |
 | [Mobile layout](docs/mobile-layout.md) | Responsive single-screen layout on phones and below 760px |

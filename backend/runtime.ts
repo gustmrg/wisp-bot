@@ -18,6 +18,7 @@ import {
 } from "../shared/conversations.js";
 import { CLAUDE_CODE_PROVIDER } from "../shared/claude-code.js";
 import { isJobFinished, type JobsView } from "../shared/jobs.js";
+import type { TriggersView } from "../shared/triggers.js";
 import type { McpSettingsView } from "../shared/mcp.js";
 import { pluginCatalogEntry, type PluginSettingsView } from "../shared/plugins.js";
 import type { MessageQueueView } from "../shared/message-queue.js";
@@ -36,9 +37,14 @@ import type { EncryptionService } from "./encrypted-credential-store.js";
 import { FakeConversationAgentFactory } from "./fake-conversation-agent.js";
 import { CompositeIntegrationToolSource } from "./integration-tool-source.js";
 import { jobCardItems, jobResultContext } from "./job-host.js";
+import { BackgroundRunPool, MAX_CONCURRENT_BACKGROUND_RUNS } from "./background-run-pool.js";
 import { JobRunner } from "./job-runner.js";
 import { JobScheduler, type JobRunOutcome } from "./job-scheduler.js";
 import type { JobToolHost } from "./job-tools.js";
+import { triggerCardItems, triggerResultContext } from "./trigger-host.js";
+import { TriggerRunner } from "./trigger-runner.js";
+import { TriggerScheduler } from "./trigger-scheduler.js";
+import type { TriggerToolHost } from "./trigger-tools.js";
 import { McpService } from "./mcp-service.js";
 import type { McpSignInBrowser } from "./mcp-oauth.js";
 import { MessageQueue } from "./message-queue.js";
@@ -122,6 +128,8 @@ export interface BackendRuntimeOptions {
   onMessageQueueChanged: (view: MessageQueueView) => void;
   /** Receives every job after any change, including runs. */
   onJobsChanged: (view: JobsView) => void;
+  /** Receives every trigger after any change, including polls and runs. */
+  onTriggersChanged?: (view: TriggersView) => void;
   /** Receives per-Wisp WhatsApp pairing and connection updates. */
   onWhatsAppChannelChanged?: (view: WhatsAppChannelView) => void;
   /** Override host Playwright/Chromium detection (used in tests and fake mode). */
@@ -141,6 +149,7 @@ export interface BackendRuntime {
   scheduledMessages: MessageScheduler;
   messageQueue: MessageQueue;
   jobs: JobScheduler;
+  triggers: TriggerScheduler;
   sessionReports: SessionReportService;
   /** Raw runtime events of the conversations someone is debugging, kept in the data directory. */
   runtimeEvents: RuntimeEventLog;
@@ -237,9 +246,14 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   let mcpServiceRef: McpService | undefined;
   let consultationRunner: WispConsultationRunner | undefined;
   let jobScheduler: JobScheduler | undefined;
+  let triggerScheduler: TriggerScheduler | undefined;
   const requireJobs = (): JobScheduler => {
     if (!jobScheduler) throw new Error("Jobs are not ready.");
     return jobScheduler;
+  };
+  const requireTriggers = (): TriggerScheduler => {
+    if (!triggerScheduler) throw new Error("Triggers are not ready.");
+    return triggerScheduler;
   };
   // The job tools reach the scheduler, which is created once the conversations are.
   const jobHost: JobToolHost = {
@@ -250,6 +264,28 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     delete: (jobId) => requireJobs().delete(jobId),
     recordChange: (job, change) =>
       service.addJobCard(job.conversationId, jobCardItems(job, change), `job-card-${randomUUID()}`),
+  };
+  const triggerHost: TriggerToolHost = {
+    list: async (conversationId) =>
+      (await requireTriggers().getView()).triggers.filter((trigger) => trigger.conversationId === conversationId),
+    create: (trigger) => requireTriggers().create(trigger),
+    update: (triggerId, changes) => requireTriggers().update(triggerId, changes),
+    delete: (triggerId) => requireTriggers().delete(triggerId),
+    listAvailable: (wispId) => pluginServiceRef?.listAvailableTriggers(wispId) ?? Promise.resolve([]),
+    validate: async (wispId, pluginId, triggerId, config) => {
+      if (!pluginServiceRef) throw new Error("Plugins are not ready.");
+      const validated = await pluginServiceRef.validateTriggerForWisp(wispId, pluginId, triggerId, config);
+      return {
+        pluginName: validated.pluginName,
+        triggerLabel: validated.spec.label,
+        minIntervalMs: validated.spec.minIntervalMs,
+        defaultIntervalMs: validated.spec.defaultIntervalMs,
+        config: validated.config,
+        configSummary: validated.configSummary,
+      };
+    },
+    recordChange: (trigger, change) =>
+      service.addJobCard(trigger.conversationId, triggerCardItems(trigger, change), `trigger-card-${randomUUID()}`),
   };
   // The Wisp tools reach the conversation service, which is created after the session factory.
   const requireConversations = (): ConversationService => {
@@ -403,6 +439,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         ...base,
         skills: skills.map(({ name, description }) => ({ name, description })),
         jobs,
+        triggers,
         capabilities: {
           ...base.capabilities,
           ...(workspaceView
@@ -607,12 +644,14 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     jobHost,
     fallbackModel,
     wispHost,
+    triggerHost,
   );
   const claudeCodeSessionFactory = new ClaudeCodeSessionFactory({
     builder: new WispSessionBuilder({
       authorizationBroker: toolAuthorizationBroker,
       toolSource,
       jobs: jobHost,
+      triggers: triggerHost,
       wisps: wispHost,
     }),
     status: claudeCodeStatus,
@@ -715,6 +754,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       onConversationsRemoved: () => {
         messageScheduler?.refresh();
         jobScheduler?.refresh();
+        triggerScheduler?.refresh();
         messageQueue?.refresh();
         // A deleted Wisp's container goes with it.
         void executionService.reconcile().catch(() => undefined);
@@ -800,6 +840,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   });
   messageScheduler = scheduler;
 
+  const backgroundRunPool = new BackgroundRunPool(MAX_CONCURRENT_BACKGROUND_RUNS);
   const jobRunner = new JobRunner({
     sessionFactory,
     getContext: (conversationId) => conversationRepository.getAgentContext(conversationId),
@@ -808,6 +849,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   });
   const jobs = new JobScheduler({
     repository: conversationRepository,
+    runPool: backgroundRunPool,
     // The fake agent mode never reaches a model, so its runs answer at once.
     runJob: async (job, context) => {
       // A job's commands and files change its conversation's workspace, as a turn does.
@@ -830,6 +872,37 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     logger,
   });
   jobScheduler = jobs;
+
+  const triggerRunner = new TriggerRunner({
+    sessionFactory,
+    getContext: (conversationId) => conversationRepository.getAgentContext(conversationId),
+    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
+    runUnattended: (grant, run) => toolAuthorizationBroker.runUnattended(grant, run),
+  });
+  const triggers = new TriggerScheduler({
+    repository: conversationRepository,
+    runPool: backgroundRunPool,
+    poll: (request) => pluginService.pollTrigger(request),
+    runEvent: async (trigger, event, context) => {
+      storageService?.markChanged(trigger.conversationId);
+      try {
+        return await (options.agentMode === "fake" ? fakeTriggerRun : triggerRunner.run)(trigger, event, context);
+      } finally {
+        storageService?.markChanged(trigger.conversationId);
+      }
+    },
+    deliver: (trigger, event, text, run) =>
+      service.deliverTriggerMessage(
+        trigger.conversationId,
+        text,
+        { triggerId: trigger.id, runId: run.id, title: trigger.title, eventTitle: event.title },
+        triggerResultContext(trigger, event, text, new Date(), conversationRepository.getUserTimeZone()),
+      ),
+    notify: (trigger, text) => service.addJobNotice(trigger.conversationId, text, `trigger-notice-${randomUUID()}`),
+    onChanged: (view) => options.onTriggersChanged?.(view),
+    logger,
+  });
+  triggerScheduler = triggers;
 
   const sessionReportService = new SessionReportService(
     conversationRepository,
@@ -890,6 +963,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     await queue.start();
     scheduler.start();
     jobs.start();
+    await triggers.start();
     // Startup used the cached catalog; network updates land after the host is ready, and keep
     // landing while it runs, so a server that is never restarted still sees new models.
     if (options.allowModelNetwork ?? true) {
@@ -915,6 +989,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     scheduledMessages: scheduler,
     messageQueue: queue,
     jobs,
+    triggers,
     sessionReports: sessionReportService,
     runtimeEvents,
     workspace: workspaceService,
@@ -956,6 +1031,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       stopFollowingClaudeCode();
       stopCatalogRefresh();
       await jobs.dispose();
+      await triggers.dispose();
       await scheduler.dispose();
       queue.dispose();
       modelService.dispose();
@@ -980,6 +1056,13 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
 
 async function fakeJobRun(job: { title: string }): Promise<JobRunOutcome> {
   return { kind: "message", text: `## ${job.title}\n\nThis is a test result from the fake agent.` };
+}
+
+async function fakeTriggerRun(trigger: { title: string }, event: { title: string }): Promise<JobRunOutcome> {
+  return {
+    kind: "message",
+    text: `## ${trigger.title}\n\nEvent: ${event.title}\n\nThis is a test result from the fake agent.`,
+  };
 }
 
 /**

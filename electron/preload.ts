@@ -86,6 +86,14 @@ const WISP_IPC_CHANNELS = {
   deleteJob: "wisp:jobs:delete",
   setJobMemory: "wisp:jobs:set-memory",
   jobsChanged: "wisp:jobs:changed",
+  getTriggers: "wisp:triggers:get",
+  getTriggerRuns: "wisp:triggers:get-runs",
+  pauseTrigger: "wisp:triggers:pause",
+  resumeTrigger: "wisp:triggers:resume",
+  checkTriggerNow: "wisp:triggers:check-now",
+  deleteTrigger: "wisp:triggers:delete",
+  setTriggerMemory: "wisp:triggers:set-memory",
+  triggersChanged: "wisp:triggers:changed",
   getUsageReport: "wisp:usage:get",
   getRuntimeEvents: "wisp:runtime-events:get",
   setRuntimeEventRecording: "wisp:runtime-events:set-recording",
@@ -280,6 +288,19 @@ const wispApi: WispApi = {
       listener(view);
     ipcRenderer.on(WISP_IPC_CHANNELS.jobsChanged, handleView);
     return () => ipcRenderer.removeListener(WISP_IPC_CHANNELS.jobsChanged, handleView);
+  },
+  getTriggers: () => ipcRenderer.invoke(WISP_IPC_CHANNELS.getTriggers),
+  getTriggerRuns: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.getTriggerRuns, request),
+  pauseTrigger: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.pauseTrigger, request),
+  resumeTrigger: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.resumeTrigger, request),
+  checkTriggerNow: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.checkTriggerNow, request),
+  deleteTrigger: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.deleteTrigger, request),
+  setTriggerMemory: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.setTriggerMemory, request),
+  subscribeToTriggers: (listener) => {
+    const handleView = (_event: Electron.IpcRendererEvent, view: Parameters<typeof listener>[0]): void =>
+      listener(view);
+    ipcRenderer.on(WISP_IPC_CHANNELS.triggersChanged, handleView);
+    return () => ipcRenderer.removeListener(WISP_IPC_CHANNELS.triggersChanged, handleView);
   },
   getMessageQueue: () => ipcRenderer.invoke(WISP_IPC_CHANNELS.getMessageQueue),
   queueMessage: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.queueMessage, request),

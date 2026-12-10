@@ -13,6 +13,7 @@ import {
 } from "../shared/jobs.js";
 import { nextOccurrence, type Schedule } from "../shared/schedule.js";
 import { sanitizeBackendError, WispBackendError } from "./backend-error.js";
+import { BackgroundRunPool, MAX_CONCURRENT_BACKGROUND_RUNS } from "./background-run-pool.js";
 import type { ConversationRepository } from "./conversation-repository.js";
 import type { StructuredLogger } from "./structured-logger.js";
 
@@ -24,7 +25,9 @@ const PAST_TIME_GRACE_MS = 60_000;
 const CATCH_UP_AFTER_MS = 2 * 60_000;
 
 export const JOB_RUN_TIMEOUT_MS = 15 * 60_000;
-export const MAX_CONCURRENT_JOB_RUNS = 2;
+export const MAX_CONCURRENT_JOB_RUNS = MAX_CONCURRENT_BACKGROUND_RUNS;
+const JOB_OWNER_PREFIX = "job:";
+const jobOwnerKey = (jobId: string) => `${JOB_OWNER_PREFIX}${jobId}`;
 /** Delays before the first and second retry of an occurrence that failed for a reason that may pass. */
 export const JOB_RETRY_DELAYS_MS: ReadonlyArray<number> = [5 * 60_000, 15 * 60_000];
 /** Failed occurrences in a row after which a job pauses itself. */
@@ -73,6 +76,8 @@ export interface JobSchedulerOptions {
   createId?: () => string;
   runTimeoutMs?: number;
   maxConcurrentRuns?: number;
+  /** Shared concurrency pool across background schedulers; defaults to a private pool. */
+  runPool?: BackgroundRunPool;
 }
 
 export interface QueuedRun {
@@ -100,12 +105,9 @@ export class JobScheduler {
   private readonly now: () => Date;
   private readonly createId: () => string;
   private readonly runTimeoutMs: number;
-  private readonly maxConcurrentRuns: number;
+  private readonly runPool: BackgroundRunPool;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private checking: Promise<void> = Promise.resolve();
-  private readonly waiting: QueuedRun[] = [];
-  /** Runs going now, by job ID. */
-  private readonly active = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private disposed = false;
 
   constructor(options: JobSchedulerOptions) {
@@ -118,7 +120,7 @@ export class JobScheduler {
     this.now = options.now ?? (() => new Date());
     this.createId = options.createId ?? randomUUID;
     this.runTimeoutMs = options.runTimeoutMs ?? JOB_RUN_TIMEOUT_MS;
-    this.maxConcurrentRuns = options.maxConcurrentRuns ?? MAX_CONCURRENT_JOB_RUNS;
+    this.runPool = options.runPool ?? new BackgroundRunPool(options.maxConcurrentRuns ?? MAX_CONCURRENT_JOB_RUNS);
   }
 
   /** Starts watching the clock; overdue jobs run right after. */
@@ -191,8 +193,7 @@ export class JobScheduler {
   async delete(jobId: string): Promise<void> {
     const previous = await this.repository.changeJob(jobId, () => null);
     if (!previous) throw notFound();
-    this.active.get(jobId)?.controller.abort(new WispBackendError("aborted", "The job was deleted."));
-    this.removeWaiting(jobId);
+    this.runPool.cancel(jobOwnerKey(jobId), new WispBackendError("aborted", "The job was deleted."));
     await this.changed();
   }
 
@@ -227,7 +228,7 @@ export class JobScheduler {
   /** Runs a job now without changing its schedule, unless it is running already. */
   async runNow(jobId: string): Promise<void> {
     const job = await this.getJob(jobId);
-    if (this.active.has(jobId) || this.waiting.some((queued) => queued.job.id === jobId)) {
+    if (this.isRunning(jobId)) {
       throw new WispBackendError("invalid_request", "This job is already running.");
     }
     this.enqueue({ job, trigger: "manual", scheduledAt: this.now().toISOString(), attempt: 0 });
@@ -235,7 +236,7 @@ export class JobScheduler {
 
   /** True while the job is running or waiting for a free slot. */
   isRunning(jobId: string): boolean {
-    return this.active.has(jobId) || this.waiting.some((queued) => queued.job.id === jobId);
+    return this.runPool.isActiveOrQueued(jobOwnerKey(jobId));
   }
 
   /** Publishes the current jobs after a change made elsewhere, such as a deleted Wisp. */
@@ -248,12 +249,8 @@ export class JobScheduler {
     this.disposed = true;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
-    this.waiting.length = 0;
     await this.checking;
-    for (const { controller } of this.active.values()) {
-      controller.abort(new WispBackendError("disposed", "The backend stopped."));
-    }
-    await Promise.all([...this.active.values()].map(({ done }) => done));
+    await this.runPool.cancelByPrefix(JOB_OWNER_PREFIX, new WispBackendError("disposed", "The backend stopped."));
   }
 
   private async change(jobId: string, change: (current: Job) => Job | undefined): Promise<Job> {
@@ -328,34 +325,14 @@ export class JobScheduler {
 
   private enqueue(queued: QueuedRun): void {
     if (this.disposed) return;
-    this.waiting.push(queued);
-    this.startWaiting();
+    this.runPool.enqueue({
+      ownerKey: jobOwnerKey(queued.job.id),
+      execute: (signal) => this.execute(queued, signal),
+      onError: (error) => this.warn("job_run_failed", error, queued.job),
+    });
   }
 
-  private startWaiting(): void {
-    while (!this.disposed && this.active.size < this.maxConcurrentRuns) {
-      const index = this.waiting.findIndex((queued) => !this.active.has(queued.job.id));
-      if (index < 0) return;
-      const [queued] = this.waiting.splice(index, 1);
-      const controller = new AbortController();
-      const entry = { controller, done: Promise.resolve() };
-      this.active.set(queued!.job.id, entry);
-      entry.done = this.execute(queued!, controller)
-        .catch((error) => this.warn("job_run_failed", error, queued!.job))
-        .finally(() => {
-          this.active.delete(queued!.job.id);
-          this.startWaiting();
-        });
-    }
-  }
-
-  private removeWaiting(jobId: string): void {
-    for (let index = this.waiting.length - 1; index >= 0; index -= 1) {
-      if (this.waiting[index]!.job.id === jobId) this.waiting.splice(index, 1);
-    }
-  }
-
-  private async execute(queued: QueuedRun, controller: AbortController): Promise<void> {
+  private async execute(queued: QueuedRun, poolSignal: AbortSignal): Promise<void> {
     // The latest version, in case it changed while waiting for a slot.
     const job = (await this.repository.listJobs()).find(({ id }) => id === queued.job.id);
     if (!job) return;
@@ -368,6 +345,11 @@ export class JobScheduler {
       startedAt: this.now().toISOString(),
     };
     await this.repository.putJobRun(run);
+
+    const controller = new AbortController();
+    const onPoolAbort = () => controller.abort(poolSignal.reason);
+    if (poolSignal.aborted) controller.abort(poolSignal.reason);
+    else poolSignal.addEventListener("abort", onPoolAbort, { once: true });
 
     const timedOut = new WispBackendError("aborted", "The job ran for too long.");
     const timeout = setTimeout(() => controller.abort(timedOut), this.runTimeoutMs);
@@ -407,6 +389,7 @@ export class JobScheduler {
       return;
     } finally {
       clearTimeout(timeout);
+      poolSignal.removeEventListener("abort", onPoolAbort);
     }
     await this.repository.putJobRun(ended);
     await this.recordOutcome(job, ended);

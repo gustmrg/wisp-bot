@@ -1,5 +1,13 @@
 import { memo, useState } from "react";
-import { CalendarClockIcon, CheckIcon, CircleAlertIcon, CircleStopIcon, CopyIcon, LifeBuoyIcon } from "lucide-react";
+import {
+  CalendarClockIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  CircleStopIcon,
+  CopyIcon,
+  LifeBuoyIcon,
+  ZapIcon,
+} from "lucide-react";
 
 import type { Message, Wisp } from "@/chat-data";
 import { WispAvatar } from "@/components/chat-avatar";
@@ -280,11 +288,15 @@ const MessageView = memo(function MessageView({
       message.status === "failed" ||
       message.scheduled ||
       message.job ||
+      message.trigger ||
       message.chosenAutomatically ||
       message.fallbackModel ? (
         <div className={cn("mt-1 flex items-center gap-2 text-2xs text-faint", outgoing && "mr-1")}>
           {message.scheduled ? <ScheduledBadge scheduledAt={message.scheduled.scheduledAt} /> : null}
           {message.job ? <JobBadge title={message.job.title} /> : null}
+          {message.trigger ? (
+            <TriggerBadge title={message.trigger.title} eventTitle={message.trigger.eventTitle} />
+          ) : null}
           {message.chosenAutomatically ? <span>Chosen automatically</span> : null}
           {message.fallbackModel ? <FallbackBadge model={message.fallbackModel} /> : null}
           {message.status === "queued" || message.status === "cancelled" ? (
@@ -394,6 +406,18 @@ function JobBadge({ title }: { title: string }) {
         <span className="truncate">{`Job · ${title}`}</span>
       </TooltipTrigger>
       <TooltipContent>{`Sent by the job "${title}", which ran in the background`}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function TriggerBadge({ title, eventTitle }: { title: string; eventTitle: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span />} className="inline-flex min-w-0 items-center gap-1" delay={300}>
+        <ZapIcon aria-hidden="true" className="size-3 flex-none" />
+        <span className="truncate">{`Trigger · ${title}`}</span>
+      </TooltipTrigger>
+      <TooltipContent>{`Sent by the trigger "${title}" for "${eventTitle}"`}</TooltipContent>
     </Tooltip>
   );
 }

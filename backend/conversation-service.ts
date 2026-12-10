@@ -19,6 +19,7 @@ import {
   type ConversationDelta,
   type ConversationStateView,
   type JobOrigin,
+  type TriggerOrigin,
   MAX_MESSAGE_STEPS,
   type Message,
   type MessagePage,
@@ -746,6 +747,39 @@ export class ConversationService {
     // The person already has the message; the Wisp learning it later is not worth failing the delivery.
     void this.registry.rememberJobResult(conversationId, context).catch((error) => {
       this.logger?.warn("job_result_context_failed", { conversationId, code: sanitizeBackendError(error).code });
+    });
+    return message.id;
+  }
+
+  /**
+   * Adds a trigger event run's message as the Wisp's own, unread and notifying
+   * like a reply, and records it in the Wisp's context so the user can follow up.
+   */
+  async deliverTriggerMessage(
+    conversationId: string,
+    text: string,
+    origin: TriggerOrigin,
+    context: string,
+  ): Promise<string> {
+    const message: Message & { id: string } = {
+      id: `trigger-${origin.runId}`,
+      type: "incoming",
+      text,
+      status: "complete",
+      createdAt: new Date().toISOString(),
+      ...this.authorOf(conversationId),
+      trigger: origin,
+    };
+    const change = await this.repository.appendMessage(conversationId, message);
+    this.publish(conversationId, changesOf(change));
+    this.registry.publishExternalEvent({
+      type: "trigger_message_delivered",
+      conversationId,
+      triggerId: origin.triggerId,
+      messageId: message.id,
+    });
+    void this.registry.rememberJobResult(conversationId, context).catch((error) => {
+      this.logger?.warn("trigger_result_context_failed", { conversationId, code: sanitizeBackendError(error).code });
     });
     return message.id;
   }

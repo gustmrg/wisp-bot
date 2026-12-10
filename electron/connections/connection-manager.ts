@@ -113,6 +113,7 @@ const PUSHED: ReadonlySet<string> = new Set<ConnectionPushedEventType>([
   "scheduledMessagesChanged",
   "messageQueueChanged",
   "jobsChanged",
+  "triggersChanged",
   "whatsappChannelChanged",
 ]);
 interface ManagedSession {

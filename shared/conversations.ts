@@ -103,6 +103,16 @@ export interface JobOrigin {
   title: string;
 }
 
+/** The polling trigger run that produced a Wisp's message. */
+export interface TriggerOrigin {
+  triggerId: string;
+  runId: string;
+  /** The trigger's title when the run delivered, so the badge survives the trigger's deletion. */
+  title: string;
+  /** Short title of the event that fired this run. */
+  eventTitle: string;
+}
+
 /** Why a Wisp's reply failed, kept apart from what it wrote before failing. */
 export interface MessageFailure {
   /** A `BackendErrorCode`; stored as any short string so codes added later still load. */
@@ -148,6 +158,8 @@ export interface TextMessage extends MessageMetadata {
   scheduled?: ScheduledOrigin;
   /** Set on an incoming message a job's run delivered, with no request before it. */
   job?: JobOrigin;
+  /** Set on an incoming message a polling trigger's run delivered, with no request before it. */
+  trigger?: TriggerOrigin;
   /** The fallback model's name, set on a reply it wrote because the Wisp's model failed. */
   fallbackModel?: string;
   /** Set on a circle's reply from the member the decision model chose to answer. */

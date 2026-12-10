@@ -15,6 +15,7 @@ import type { ModelSelection, ThinkingLevel } from "../shared/contracts.js";
 import { WispBackendError } from "./backend-error.js";
 import type { AgentScope, IntegrationToolSource } from "./integration-tool-source.js";
 import type { JobToolHost } from "./job-tools.js";
+import type { TriggerToolHost } from "./trigger-tools.js";
 import type { WispToolHost } from "./wisp-tools.js";
 import type { ConversationAgentContext } from "./conversation-agent.js";
 import type { ModelRuntimeLike } from "./model-service.js";
@@ -75,12 +76,14 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     getFallbackModel?: (wispId: string) => Promise<ModelSelection | null>,
     /** Where the person's Wisps live; without it, Wisps have no Wisp tools. */
     wisps?: WispToolHost,
+    /** Where the Wisp's plugin polling triggers live; without it, Wisps have no trigger tools. */
+    triggers?: TriggerToolHost,
   ) {
     this.modelRuntime = modelRuntime;
     this.toolSource = toolSource;
     this.getImageModel = getImageModel;
     this.getFallbackModel = getFallbackModel;
-    this.builder = new WispSessionBuilder({ authorizationBroker, toolSource, jobs, wisps });
+    this.builder = new WispSessionBuilder({ authorizationBroker, toolSource, jobs, wisps, triggers });
   }
 
   async getToolRevision(scope: AgentScope): Promise<string | null> {

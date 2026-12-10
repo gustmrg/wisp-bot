@@ -5,6 +5,7 @@ import type { Message } from "../shared/conversations.js";
 import type { Job, JobRun } from "../shared/jobs.js";
 import type { QueuedMessage } from "../shared/message-queue.js";
 import type { ScheduledMessage } from "../shared/scheduled-messages.js";
+import type { Trigger, TriggerEventRecord, TriggerEventStatus, TriggerRun } from "../shared/triggers.js";
 import { backUpBeforeUpgrade, IntactDatabaseError } from "./sqlite-backup.js";
 import type { ConversationRecord, WispRecord } from "./workspace-actions.js";
 
@@ -16,7 +17,7 @@ import type { ConversationRecord, WispRecord } from "./workspace-actions.js";
 // to an older release means restoring the backup made before the upgrade.
 // Beta releases share this database with stable ones, so once a beta ships an
 // upgrade it is never edited: a fix is a new upgrade with a new version.
-const STORE_VERSION = 17;
+const STORE_VERSION = 18;
 const MIN_READER_VERSION = 12;
 /**
  * The oldest layout this build opens: the one v0.25.3 wrote. Older data is opened
@@ -251,6 +252,71 @@ const JOBS_SCHEMA = `
   CREATE INDEX IF NOT EXISTS job_runs_by_job ON job_runs (job_id, seq);
 `;
 
+// Plugin polling triggers, their deduplicated event queue, and a record of each
+// event run. Additive tables: older readers keep working while ignoring them.
+const TRIGGERS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS triggers (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    plugin_id TEXT NOT NULL,
+    trigger_id TEXT NOT NULL,
+    config TEXT NOT NULL CHECK (json_valid(config)),
+    config_summary TEXT NOT NULL,
+    interval_ms INTEGER NOT NULL CHECK (interval_ms >= 60000),
+    instructions TEXT NOT NULL,
+    skills TEXT NOT NULL CHECK (json_valid(skills)),
+    tools TEXT NOT NULL CHECK (json_valid(tools)),
+    use_memory INTEGER NOT NULL DEFAULT 0 CHECK (use_memory IN (0, 1)),
+    bootstrapped INTEGER NOT NULL DEFAULT 0 CHECK (bootstrapped IN (0, 1)),
+    cursor TEXT,
+    state TEXT NOT NULL,
+    next_poll_at TEXT,
+    last_poll_at TEXT,
+    last_poll_error TEXT,
+    consecutive_poll_failures INTEGER NOT NULL DEFAULT 0,
+    consecutive_run_failures INTEGER NOT NULL DEFAULT 0,
+    paused TEXT CHECK (paused IS NULL OR json_valid(paused)),
+    run_count INTEGER NOT NULL DEFAULT 0,
+    last_run TEXT CHECK (last_run IS NULL OR json_valid(last_run)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS triggers_by_conversation ON triggers (conversation_id);
+  CREATE TABLE IF NOT EXISTS trigger_events (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    trigger_id TEXT NOT NULL REFERENCES triggers (id) ON DELETE CASCADE,
+    dedupe_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    occurred_at TEXT,
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'done', 'failed', 'dropped')),
+    created_at TEXT NOT NULL,
+    UNIQUE (trigger_id, dedupe_key)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS trigger_events_by_trigger_status ON trigger_events (trigger_id, status, seq);
+  CREATE TABLE IF NOT EXISTS trigger_runs (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    trigger_id TEXT NOT NULL REFERENCES triggers (id) ON DELETE CASCADE,
+    event_id TEXT REFERENCES trigger_events (id) ON DELETE SET NULL,
+    conversation_id TEXT NOT NULL,
+    event_title TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    status TEXT,
+    error_code TEXT,
+    delivery_error_code TEXT,
+    skip_reason TEXT,
+    usage TEXT CHECK (usage IS NULL OR json_valid(usage)),
+    message_id TEXT,
+    session_file TEXT
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS trigger_runs_by_trigger ON trigger_runs (trigger_id, seq);
+`;
+
 /** Raw persisted state, validated by the repository before use. */
 export interface StoredConversationState {
   initialized: boolean;
@@ -412,6 +478,69 @@ function jobRunOf(row: Row): unknown {
   };
 }
 
+function triggerOf(row: Row): unknown {
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    title: row.title,
+    pluginId: row.plugin_id,
+    triggerId: row.trigger_id,
+    config: json(row.config),
+    configSummary: row.config_summary,
+    intervalMs: Number(row.interval_ms),
+    instructions: row.instructions,
+    skills: json(row.skills),
+    tools: json(row.tools),
+    ...(row.use_memory === 1 ? { useMemory: true } : {}),
+    bootstrapped: row.bootstrapped === 1,
+    cursor: optional(row.cursor),
+    state: row.state,
+    nextPollAt: optional(row.next_poll_at),
+    lastPollAt: optional(row.last_poll_at),
+    lastPollError: optional(row.last_poll_error),
+    consecutivePollFailures: Number(row.consecutive_poll_failures),
+    consecutiveRunFailures: Number(row.consecutive_run_failures),
+    paused: json(row.paused),
+    runCount: Number(row.run_count),
+    lastRun: json(row.last_run),
+    ...(row.pending_event_count !== undefined ? { pendingEventCount: Number(row.pending_event_count) } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function triggerEventOf(row: Row): unknown {
+  return {
+    id: row.id,
+    triggerId: row.trigger_id,
+    dedupeKey: row.dedupe_key,
+    title: row.title,
+    occurredAt: optional(row.occurred_at),
+    payload: json(row.payload),
+    status: row.status,
+    createdAt: row.created_at,
+  };
+}
+
+function triggerRunOf(row: Row): unknown {
+  return {
+    id: row.id,
+    triggerId: row.trigger_id,
+    eventId: optional(row.event_id),
+    conversationId: row.conversation_id,
+    eventTitle: row.event_title,
+    startedAt: row.started_at,
+    endedAt: optional(row.ended_at),
+    status: optional(row.status),
+    errorCode: optional(row.error_code),
+    deliveryErrorCode: optional(row.delivery_error_code),
+    skipReason: optional(row.skip_reason),
+    usage: json(row.usage),
+    messageId: optional(row.message_id),
+    sessionFile: optional(row.session_file),
+  };
+}
+
 function queuedMessageOf(row: Row): unknown {
   return {
     id: row.id,
@@ -474,7 +603,9 @@ export class ConversationStore {
         );
       }
       if (version !== undefined && Number(version) < STORE_VERSION) backUpBeforeUpgrade(db, filePath, Number(version));
-      db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${MESSAGES_SCHEMA}${SEARCH_SCHEMA}`);
+      db.exec(
+        `${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${MESSAGES_SCHEMA}${SEARCH_SCHEMA}`,
+      );
       return new ConversationStore(db);
     } catch (error) {
       db.close();
@@ -861,6 +992,182 @@ export class ConversationStore {
       .all(run.jobId, run.jobId, keep)
       .map((row) => String(row.session_file));
     this.statement(`DELETE FROM job_runs WHERE ${stale}`).run(run.jobId, run.jobId, keep);
+    return files;
+  }
+
+  /** Raw trigger records with pending event counts, soonest poll first; validated by the repository. */
+  readTriggers(): unknown[] {
+    return this.db
+      .prepare(
+        `SELECT t.*,
+          (SELECT COUNT(*) FROM trigger_events e WHERE e.trigger_id = t.id AND e.status = 'pending') AS pending_event_count
+        FROM triggers t
+        ORDER BY t.next_poll_at IS NULL, t.next_poll_at, t.seq`,
+      )
+      .all()
+      .map(triggerOf);
+  }
+
+  putTrigger(trigger: Trigger): void {
+    const nullableJson = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
+    this.statement(
+      `INSERT INTO triggers (id, conversation_id, title, plugin_id, trigger_id, config, config_summary, interval_ms,
+        instructions, skills, tools, use_memory, bootstrapped, cursor, state, next_poll_at, last_poll_at,
+        last_poll_error, consecutive_poll_failures, consecutive_run_failures, paused, run_count, last_run,
+        created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET
+        title = excluded.title, plugin_id = excluded.plugin_id, trigger_id = excluded.trigger_id,
+        config = excluded.config, config_summary = excluded.config_summary, interval_ms = excluded.interval_ms,
+        instructions = excluded.instructions, skills = excluded.skills, tools = excluded.tools,
+        use_memory = excluded.use_memory, bootstrapped = excluded.bootstrapped, cursor = excluded.cursor,
+        state = excluded.state, next_poll_at = excluded.next_poll_at, last_poll_at = excluded.last_poll_at,
+        last_poll_error = excluded.last_poll_error,
+        consecutive_poll_failures = excluded.consecutive_poll_failures,
+        consecutive_run_failures = excluded.consecutive_run_failures,
+        paused = excluded.paused, run_count = excluded.run_count, last_run = excluded.last_run,
+        created_at = excluded.created_at, updated_at = excluded.updated_at`,
+    ).run(
+      trigger.id,
+      trigger.conversationId,
+      trigger.title,
+      trigger.pluginId,
+      trigger.triggerId,
+      JSON.stringify(trigger.config),
+      trigger.configSummary,
+      trigger.intervalMs,
+      trigger.instructions,
+      JSON.stringify(trigger.skills),
+      JSON.stringify(trigger.tools),
+      trigger.useMemory ? 1 : 0,
+      trigger.bootstrapped ? 1 : 0,
+      trigger.cursor ?? null,
+      trigger.state,
+      trigger.nextPollAt ?? null,
+      trigger.lastPollAt ?? null,
+      trigger.lastPollError ?? null,
+      trigger.consecutivePollFailures,
+      trigger.consecutiveRunFailures,
+      nullableJson(trigger.paused),
+      trigger.runCount,
+      nullableJson(trigger.lastRun),
+      trigger.createdAt,
+      trigger.updatedAt,
+    );
+  }
+
+  /** Deletes the trigger and, through foreign keys, its events and runs. */
+  deleteTrigger(id: string): void {
+    this.statement("DELETE FROM triggers WHERE id = ?").run(id);
+  }
+
+  /**
+   * Inserts deduplicated events for a trigger while keeping total stored
+   * non-pending history bounded to `keepHistory`. Returns how many new rows
+   * were inserted (duplicates by `dedupeKey` are ignored).
+   */
+  enqueueTriggerEvents(events: ReadonlyArray<TriggerEventRecord>, keepHistory: number): number {
+    if (!events.length) return 0;
+    const insert = this.statement(
+      `INSERT OR IGNORE INTO trigger_events (id, trigger_id, dedupe_key, title, occurred_at, payload, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    let inserted = 0;
+    for (const event of events) {
+      const result = insert.run(
+        event.id,
+        event.triggerId,
+        event.dedupeKey,
+        event.title,
+        event.occurredAt ?? null,
+        JSON.stringify(event.payload),
+        event.status,
+        event.createdAt,
+      );
+      if (Number(result.changes) > 0) inserted += 1;
+    }
+    const triggerId = events[0]!.triggerId;
+    this.pruneTriggerEvents(triggerId, keepHistory);
+    return inserted;
+  }
+
+  /** Counts pending events currently queued for a trigger. */
+  countPendingTriggerEvents(triggerId: string): number {
+    const row = this.statement(
+      "SELECT COUNT(*) AS count FROM trigger_events WHERE trigger_id = ? AND status = 'pending'",
+    ).get(triggerId);
+    return Number(row?.count ?? 0);
+  }
+
+  /** Resets any events left in `running` state after an unclean stop back to `pending`. */
+  resetRunningTriggerEvents(): void {
+    this.statement("UPDATE trigger_events SET status = 'pending' WHERE status = 'running'").run();
+  }
+
+  /** Claims the oldest pending event for a trigger by marking it `running`. */
+  claimNextTriggerEvent(triggerId: string): unknown | undefined {
+    const row = this.statement(
+      "SELECT * FROM trigger_events WHERE trigger_id = ? AND status = 'pending' ORDER BY seq ASC LIMIT 1",
+    ).get(triggerId);
+    if (!row) return undefined;
+    this.statement("UPDATE trigger_events SET status = 'running' WHERE id = ?").run(String(row.id));
+    return triggerEventOf({ ...row, status: "running" });
+  }
+
+  updateTriggerEventStatus(eventId: string, status: TriggerEventStatus): void {
+    this.statement("UPDATE trigger_events SET status = ? WHERE id = ?").run(status, eventId);
+  }
+
+  /** Removes oldest completed/failed/dropped events past `keep`, leaving pending/running untouched. */
+  pruneTriggerEvents(triggerId: string, keep: number): void {
+    this.statement(
+      `DELETE FROM trigger_events
+      WHERE trigger_id = ? AND status NOT IN ('pending', 'running')
+        AND seq NOT IN (
+          SELECT seq FROM trigger_events WHERE trigger_id = ? ORDER BY seq DESC LIMIT ?
+        )`,
+    ).run(triggerId, triggerId, keep);
+  }
+
+  /** Raw run records of a trigger, newest first; validated by the repository. */
+  readTriggerRuns(triggerId: string, limit: number): unknown[] {
+    return this.statement("SELECT * FROM trigger_runs WHERE trigger_id = ? ORDER BY seq DESC LIMIT ?")
+      .all(triggerId, limit)
+      .map(triggerRunOf);
+  }
+
+  /** Writes a trigger run record, keeping only the newest `keep`; returns removed session files. */
+  putTriggerRun(run: TriggerRun, keep: number): string[] {
+    this.statement(
+      `INSERT INTO trigger_runs (id, trigger_id, event_id, conversation_id, event_title, started_at, ended_at,
+        status, error_code, delivery_error_code, skip_reason, usage, message_id, session_file)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET
+        ended_at = excluded.ended_at, status = excluded.status, error_code = excluded.error_code,
+        delivery_error_code = excluded.delivery_error_code, skip_reason = excluded.skip_reason,
+        usage = excluded.usage, message_id = excluded.message_id, session_file = excluded.session_file`,
+    ).run(
+      run.id,
+      run.triggerId,
+      run.eventId ?? null,
+      run.conversationId,
+      run.eventTitle,
+      run.startedAt,
+      run.endedAt ?? null,
+      run.status ?? null,
+      run.errorCode ?? null,
+      run.deliveryErrorCode ?? null,
+      run.skipReason ?? null,
+      run.usage === undefined ? null : JSON.stringify(run.usage),
+      run.messageId ?? null,
+      run.sessionFile ?? null,
+    );
+    const stale =
+      "trigger_id = ? AND seq NOT IN (SELECT seq FROM trigger_runs WHERE trigger_id = ? ORDER BY seq DESC LIMIT ?)";
+    const files = this.statement(`SELECT session_file FROM trigger_runs WHERE session_file IS NOT NULL AND ${stale}`)
+      .all(run.triggerId, run.triggerId, keep)
+      .map((row) => String(row.session_file));
+    this.statement(`DELETE FROM trigger_runs WHERE ${stale}`).run(run.triggerId, run.triggerId, keep);
     return files;
   }
 

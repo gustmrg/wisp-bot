@@ -35,7 +35,22 @@ import {
   revokeToken,
   type PluginOAuthConfig,
 } from "./plugin-oauth.js";
-import type { PluginAdapter, PluginToolSource, PluginToolSpec } from "./plugin-types.js";
+import type {
+  AvailablePluginTrigger,
+  PluginAdapter,
+  PluginPollResult,
+  PluginToolSource,
+  PluginToolSpec,
+  PluginTriggerEvent,
+  PluginTriggerSpec,
+} from "./plugin-types.js";
+import {
+  MAX_TRIGGER_CURSOR_BYTES,
+  MAX_TRIGGER_DEDUPE_KEY_LENGTH,
+  MAX_TRIGGER_EVENT_TITLE_LENGTH,
+  MAX_TRIGGER_PAYLOAD_BYTES,
+  type TriggerPauseReason,
+} from "../shared/triggers.js";
 import { getToolMetadata } from "../shared/tool-catalog.js";
 import {
   invalidPluginRequest,
@@ -132,6 +147,16 @@ interface ActivePluginSignIn {
   receiver: OAuthRedirectReceiver;
   /** Set only by an explicit cancel, so its outcome reads as a cancellation. */
   cancelledByUser: boolean;
+}
+
+/** Raised when a trigger poll cannot run because its plugin or Wisp grant is no longer usable. */
+export class TriggerPollAccessError extends WispBackendError {
+  readonly pauseReason: Extract<TriggerPauseReason, "access_revoked" | "plugin_unavailable">;
+
+  constructor(pauseReason: Extract<TriggerPauseReason, "access_revoked" | "plugin_unavailable">, message: string) {
+    super("tool_blocked", message);
+    this.pauseReason = pauseReason;
+  }
 }
 
 /** Renew an access token this long before it expires. */
@@ -754,6 +779,154 @@ export class PluginService implements PluginToolSource, IntegrationToolSource {
     return this.credentials.secretValues();
   }
 
+  /**
+   * Polling triggers offered by plugins that are enabled, configured, and
+   * granted (`read` or `write`) to this Wisp.
+   */
+  async listAvailableTriggers(wispId: string): Promise<AvailablePluginTrigger[]> {
+    const sessionId = this.options.resolveWisp(wispId);
+    const configured = await this.readyPlugins();
+    return this.adapters.flatMap((adapter) => {
+      if (!adapter.triggers?.length) return [];
+      if (!this.state.enabled[adapter.id] || !configured.has(adapter.id)) return [];
+      if (this.access(sessionId, adapter.id) === "none") return [];
+      const pluginName = pluginCatalogName(adapter.id);
+      return adapter.triggers.map((trigger) => ({
+        id: trigger.id,
+        pluginId: adapter.id,
+        pluginName,
+        label: trigger.label,
+        description: trigger.description,
+        defaultIntervalMs: trigger.defaultIntervalMs,
+        minIntervalMs: trigger.minIntervalMs,
+        parameters: trigger.parameters,
+      }));
+    });
+  }
+
+  /**
+   * Validates a trigger specification and its config for a Wisp, returning the
+   * normalized config, secret-free summary, and plugin/trigger display metadata.
+   */
+  async validateTriggerForWisp(
+    wispId: string,
+    pluginId: PluginId,
+    triggerId: string,
+    rawConfig: unknown,
+  ): Promise<{
+    spec: PluginTriggerSpec;
+    pluginName: string;
+    config: Record<string, unknown>;
+    configSummary: string;
+  }> {
+    const sessionId = this.options.resolveWisp(wispId);
+    const spec = this.findTriggerSpec(pluginId, triggerId);
+    if (!spec) {
+      throw new WispBackendError("invalid_request", `Unknown trigger ${JSON.stringify(triggerId)} for ${pluginId}.`);
+    }
+    const configured = await this.readyPlugins();
+    if (!this.state.enabled[pluginId] || !configured.has(pluginId)) {
+      throw new WispBackendError(
+        "configuration_required",
+        `${pluginCatalogName(pluginId)} must be configured and enabled before creating a trigger.`,
+      );
+    }
+    if (this.access(sessionId, pluginId) === "none") {
+      throw new WispBackendError("tool_blocked", `This Wisp does not have access to ${pluginCatalogName(pluginId)}.`);
+    }
+    const config = spec.parseConfig(rawConfig ?? {});
+    const configSummary = spec.summarizeConfig(config);
+    return { spec, pluginName: pluginCatalogName(pluginId), config, configSummary };
+  }
+
+  /**
+   * Executes one deterministic poll for a trigger inside the plugin credential
+   * boundary. Credentials never leave `PluginService`, and OAuth tokens refresh
+   * automatically through `connectionFor`.
+   */
+  async pollTrigger(request: {
+    wispId: string;
+    pluginId: PluginId;
+    triggerId: string;
+    config: Record<string, unknown>;
+    cursor?: string;
+    isBootstrap: boolean;
+    signal?: AbortSignal;
+  }): Promise<PluginPollResult> {
+    this.assertLive();
+    const spec = this.findTriggerSpec(request.pluginId, request.triggerId);
+    if (!spec) {
+      throw new TriggerPollAccessError(
+        "plugin_unavailable",
+        `The trigger "${request.triggerId}" is no longer available.`,
+      );
+    }
+    const sessionId = this.options.resolveWisp(request.wispId);
+    this.assertTriggerAccess(request.wispId, sessionId, request.pluginId);
+    const controller = new AbortController();
+    const combinedSignal = request.signal ? AbortSignal.any([request.signal, controller.signal]) : controller.signal;
+    this.running.set(controller, { pluginId: request.pluginId, sessionId });
+    try {
+      combinedSignal.throwIfAborted();
+      let connection: PluginConnection | undefined;
+      try {
+        connection = await this.connectionFor(request.pluginId);
+      } catch (error) {
+        if (error instanceof PluginSignInRequiredError) {
+          throw new TriggerPollAccessError(
+            "plugin_unavailable",
+            `${pluginCatalogName(request.pluginId)} sign-in expired. Reconnect it in Settings → Plugins.`,
+          );
+        }
+        throw error;
+      }
+      combinedSignal.throwIfAborted();
+      this.assertTriggerAccess(request.wispId, sessionId, request.pluginId);
+      if (!connection) {
+        throw new TriggerPollAccessError(
+          "plugin_unavailable",
+          `${pluginCatalogName(request.pluginId)} is not connected.`,
+        );
+      }
+      const result = await spec.poll({
+        credential: connection.credential,
+        ...(connection.endpoint ? { endpoint: connection.endpoint } : {}),
+        config: structuredClone(request.config),
+        ...(request.cursor !== undefined ? { cursor: request.cursor } : {}),
+        isBootstrap: request.isBootstrap,
+        signal: combinedSignal,
+      });
+      combinedSignal.throwIfAborted();
+      return sanitizePollResult(result);
+    } catch (error) {
+      if (error instanceof TriggerPollAccessError) throw error;
+      throw safePluginError(error, combinedSignal);
+    } finally {
+      this.running.delete(controller);
+    }
+  }
+
+  private findTriggerSpec(pluginId: PluginId, triggerId: string): PluginTriggerSpec | undefined {
+    return this.adapters
+      .find((adapter) => adapter.id === pluginId)
+      ?.triggers?.find((trigger) => trigger.id === triggerId);
+  }
+
+  private assertTriggerAccess(wispId: string, sessionId: string, pluginId: PluginId): void {
+    if (this.options.resolveWisp(wispId) !== sessionId) {
+      throw new TriggerPollAccessError("access_revoked", "This Wisp no longer exists.");
+    }
+    if (!this.state.enabled[pluginId]) {
+      throw new TriggerPollAccessError("plugin_unavailable", `${pluginCatalogName(pluginId)} is disabled.`);
+    }
+    if (this.access(sessionId, pluginId) === "none") {
+      throw new TriggerPollAccessError(
+        "access_revoked",
+        `This Wisp no longer has access to ${pluginCatalogName(pluginId)}.`,
+      );
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const controller of this.running.keys()) controller.abort();
@@ -1084,4 +1257,52 @@ function safePluginError(error: unknown, signal: AbortSignal): WispBackendError 
   if (error instanceof WispBackendError) return error;
   if (signal.aborted) return new WispBackendError("aborted", "The plugin action was cancelled.");
   return new WispBackendError("internal_error", "The plugin could not complete the request.", true);
+}
+
+/** Strips non-whitespace ASCII control characters from external event strings. */
+function stripControlChars(value: string): string {
+  let result = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f)) {
+      result += value[index]!;
+    }
+  }
+  return result;
+}
+
+function sanitizeEventPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const serialized = JSON.stringify(payload);
+  if (Buffer.byteLength(serialized, "utf8") <= MAX_TRIGGER_PAYLOAD_BYTES) {
+    return JSON.parse(stripControlChars(serialized)) as Record<string, unknown>;
+  }
+  const truncated = stripControlChars(serialized).slice(0, MAX_TRIGGER_PAYLOAD_BYTES - 128);
+  return { truncated: true, preview: truncated };
+}
+
+function sanitizePollResult(result: PluginPollResult): PluginPollResult {
+  const cursor =
+    result.cursor !== undefined && Buffer.byteLength(result.cursor, "utf8") <= MAX_TRIGGER_CURSOR_BYTES
+      ? result.cursor
+      : undefined;
+  const events: PluginTriggerEvent[] = [];
+  for (const event of result.events) {
+    const dedupeKey = stripControlChars(event.dedupeKey).trim().slice(0, MAX_TRIGGER_DEDUPE_KEY_LENGTH);
+    const title = stripControlChars(event.title)
+      .replaceAll(/\s+/g, " ")
+      .trim()
+      .slice(0, MAX_TRIGGER_EVENT_TITLE_LENGTH);
+    if (!dedupeKey || !title) continue;
+    events.push({
+      dedupeKey,
+      title,
+      ...(event.occurredAt ? { occurredAt: event.occurredAt } : {}),
+      payload: sanitizeEventPayload(event.payload),
+    });
+  }
+  return {
+    events,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(result.notModified ? { notModified: true } : {}),
+  };
 }

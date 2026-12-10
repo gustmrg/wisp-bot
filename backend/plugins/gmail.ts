@@ -1,8 +1,10 @@
 import { z } from "zod";
 
 import { GMAIL_TOOL_METADATA } from "../../shared/plugin-tools/gmail.js";
+import { GMAIL_TRIGGER_METADATA } from "../../shared/plugin-triggers/gmail.js";
+import { MAX_TRIGGER_EVENTS_PER_POLL } from "../../shared/triggers.js";
 import { WispBackendError } from "../backend-error.js";
-import type { PluginAdapter } from "../plugin-types.js";
+import type { PluginAdapter, PluginTriggerEvent } from "../plugin-types.js";
 import { googleOAuth, googleRequest } from "./google.js";
 import {
   emptyableTextArgument,
@@ -11,6 +13,7 @@ import {
   object,
   output,
   pluginTool,
+  pluginTrigger,
   textArgument,
   textField,
 } from "./shared.js";
@@ -287,6 +290,33 @@ function draftResult(draft: Fields): Fields {
   };
 }
 
+const MAX_GMAIL_TRIGGER_SEEN = 200;
+
+const GMAIL_NEW_MESSAGE_TRIGGER_CONFIG = z.strictObject({
+  query: emptyableTextArgument(
+    500,
+    'Gmail search filter, for example "from:ana@example.com" or "subject:invoice".',
+  ).optional(),
+  unreadOnly: z.boolean().describe("Only match unread messages.").optional(),
+});
+
+function parseGmailSeenIds(raw: string | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = object(JSON.parse(raw));
+    return Array.isArray(parsed.seenIds)
+      ? parsed.seenIds.filter((id): id is string => typeof id === "string" && ID.test(id))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function serializeGmailSeenIds(ids: ReadonlyArray<string>): string {
+  const unique = [...new Set(ids)].slice(-MAX_GMAIL_TRIGGER_SEEN);
+  return JSON.stringify({ seenIds: unique });
+}
+
 export const gmail: PluginAdapter = {
   id: "gmail",
   oauth: googleOAuth(GMAIL_SCOPES, async (accessToken, fetchFn, signal) => {
@@ -299,6 +329,68 @@ export const gmail: PluginAdapter = {
     const profile = await googleRequest(PROVIDER, API_NAME, accessToken, `${API}/profile`, {}, signal);
     return `Connected to ${typeof profile.emailAddress === "string" ? profile.emailAddress : "Gmail"}.`;
   },
+  triggers: [
+    pluginTrigger({
+      ...GMAIL_TRIGGER_METADATA.newMessage,
+      parameters: GMAIL_NEW_MESSAGE_TRIGGER_CONFIG,
+      summarizeConfig: ({ query, unreadOnly }) => {
+        const trimmed = query?.trim();
+        if (trimmed && unreadOnly) return `${textField(trimmed, 120)} (unread only)`;
+        if (trimmed) return textField(trimmed, 120) ?? "Matching mail";
+        return unreadOnly ? "Unread mail" : "All incoming mail";
+      },
+      poll: async ({ credential, config, cursor: rawCursor, isBootstrap, signal }) => {
+        const seenList = parseGmailSeenIds(rawCursor);
+        const seen = new Set(seenList);
+        const queryParts = [config.query?.trim(), config.unreadOnly ? "is:unread" : ""].filter(Boolean);
+        const url = new URL(`${API}/messages`);
+        if (queryParts.length) url.searchParams.set("q", queryParts.join(" "));
+        url.searchParams.set("maxResults", isBootstrap ? "25" : "20");
+        const list = await googleRequest(PROVIDER, API_NAME, credential, url.toString(), {}, signal);
+        const ids = (Array.isArray(list.messages) ? list.messages.map(object) : [])
+          .map(({ id }) => id)
+          .filter((id): id is string => typeof id === "string" && ID.test(id));
+        if (isBootstrap) {
+          return { events: [], cursor: serializeGmailSeenIds([...seenList, ...ids]) };
+        }
+        // Gmail returns newest first; take oldest unseen first up to the per-poll cap.
+        const freshIds = ids
+          .filter((id) => !seen.has(id))
+          .reverse()
+          .slice(0, MAX_TRIGGER_EVENTS_PER_POLL);
+        if (!freshIds.length) {
+          return { events: [], cursor: serializeGmailSeenIds(seenList) };
+        }
+        const messages = await Promise.all(
+          freshIds.map((id) => {
+            const metadata = new URL(`${API}/messages/${id}`);
+            metadata.searchParams.set("format", "metadata");
+            for (const name of ["From", "To", "Subject", "Date"]) metadata.searchParams.append("metadataHeaders", name);
+            return googleRequest(PROVIDER, API_NAME, credential, metadata.toString(), {}, signal);
+          }),
+        );
+        const events: PluginTriggerEvent[] = messages.map((msg) => {
+          const item = summary(msg);
+          const subject =
+            typeof item.subject === "string" && item.subject.trim() ? item.subject.trim() : "(No subject)";
+          const from = typeof item.from === "string" && item.from.trim() ? item.from.trim() : undefined;
+          const id = String(item.id);
+          return {
+            dedupeKey: `gmail:${id}`,
+            title: from ? `${subject} — ${from}` : subject,
+            payload: {
+              ...item,
+              link: `https://mail.google.com/mail/u/0/#all/${String(item.threadId ?? id)}`,
+            },
+          };
+        });
+        return {
+          events,
+          cursor: serializeGmailSeenIds([...seenList, ...freshIds]),
+        };
+      },
+    }),
+  ],
   tools: [
     pluginTool({
       ...GMAIL_TOOL_METADATA.searchMessages,

@@ -28,6 +28,7 @@ import {
   SettingsIcon,
   SmartphoneIcon,
   UserIcon,
+  ZapIcon,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,6 +38,7 @@ import { StorageSettingsSection } from "@/components/storage-settings-section";
 import { TemplateSettingsSection } from "@/components/template-settings-section";
 import { UsageSettingsSection } from "@/components/usage-settings-section";
 import { JobsSettingsSection } from "@/components/jobs-settings-section";
+import { AutomationsSettingsSection } from "@/components/automations-settings-section";
 import { ModelSettingsSection } from "@/components/model-settings-section";
 import { ProviderSettingsSection } from "@/components/provider-settings-section";
 import { PluginSettingsSection } from "@/components/plugin-settings-section";
@@ -101,6 +103,7 @@ type SettingsSection =
   | "mcp"
   | "templates"
   | "jobs"
+  | "automations"
   | "storage"
   | "usage";
 
@@ -116,6 +119,7 @@ export type SettingsEntrySection =
   | "mcp"
   | "storage"
   | "jobs"
+  | "automations"
   | "usage"
   | "templates";
 
@@ -211,6 +215,13 @@ const NAV_ITEMS: ReadonlyArray<
     icon: CalendarClockIcon,
   },
   {
+    section: "automations",
+    panelId: "automations-settings-panel",
+    label: "Automations",
+    description: "Event triggers that watch granted plugins",
+    icon: ZapIcon,
+  },
+  {
     section: "templates",
     panelId: "template-settings-panel",
     label: "Templates",
@@ -248,7 +259,19 @@ const NAV_GROUPS: ReadonlyArray<{ label?: string; sections: ReadonlyArray<Settin
   { label: "App", sections: ["general", "notifications", "shortcuts", "connections", "remote-access"] },
   {
     label: "Environment",
-    sections: ["model", "providers", "voice", "profile", "plugins", "mcp", "jobs", "templates", "usage", "storage"],
+    sections: [
+      "model",
+      "providers",
+      "voice",
+      "profile",
+      "plugins",
+      "mcp",
+      "jobs",
+      "automations",
+      "templates",
+      "usage",
+      "storage",
+    ],
   },
   { sections: ["about"] },
 ];
@@ -463,6 +486,7 @@ function AppSettingsDialog({
     mcp: "MCP servers",
     templates: "Templates",
     jobs: "Jobs",
+    automations: "Automations",
     storage: "Storage",
     usage: "Token usage",
   };
@@ -699,6 +723,14 @@ function AppSettingsDialog({
                 "jobs-settings-title",
                 "Jobs",
                 <JobsSettingsSection wisps={envData.wisps} />,
+              )
+            : null}
+          {section === "automations" && open && !showOverview
+            ? renderEnvironmentPanel(
+                "automations-settings-panel",
+                "automations-settings-title",
+                "Automations",
+                <AutomationsSettingsSection wisps={envData.wisps} />,
               )
             : null}
           {section === "templates" && open && !showOverview

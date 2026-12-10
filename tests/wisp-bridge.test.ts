@@ -177,6 +177,14 @@ function completeBridge(): WispApi {
     deleteJob: async () => ({ ok: true, value: { jobs: [] } }),
     setJobMemory: async () => ({ ok: true, value: { jobs: [] } }),
     subscribeToJobs: () => () => undefined,
+    getTriggers: async () => ({ ok: true, value: { triggers: [] } }),
+    getTriggerRuns: async () => ({ ok: true, value: { triggerId: "trigger", runs: [] } }),
+    pauseTrigger: async () => ({ ok: true, value: { triggers: [] } }),
+    resumeTrigger: async () => ({ ok: true, value: { triggers: [] } }),
+    checkTriggerNow: async () => ({ ok: true, value: { triggers: [] } }),
+    deleteTrigger: async () => ({ ok: true, value: { triggers: [] } }),
+    setTriggerMemory: async () => ({ ok: true, value: { triggers: [] } }),
+    subscribeToTriggers: () => () => undefined,
     getUsageReport: async () => {
       throw new Error("Not implemented in test");
     },
