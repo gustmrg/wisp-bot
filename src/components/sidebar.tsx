@@ -119,8 +119,8 @@ interface SidebarProps {
   otherEnvironments?: ReadonlyArray<SidebarEnvironment>;
   /** Names the environment in use on its rows when it is a server and others are listed. */
   activeEnvironment?: Pick<SidebarEnvironment, "name" | "kind" | "icon">;
-  /** Writes the environment's name beside its icon on each row; otherwise the name shows on hover. */
-  environmentNames?: boolean;
+  /** Shows the environment's icon and name on a line of each row; otherwise the name shows on hover. */
+  showEnvironments?: boolean;
   /** Opens a conversation of another environment, which switches to it. */
   onSelectEnvironmentChat?: (environmentId: string, chatId: ChatId) => void;
   onEnvironmentChatAction?: (environmentId: string, chatId: ChatId, action: ChatListAction) => void;
@@ -167,7 +167,7 @@ function Sidebar({
   onChatAction,
   otherEnvironments = [],
   activeEnvironment,
-  environmentNames = false,
+  showEnvironments = true,
   onSelectEnvironmentChat,
   onEnvironmentChatAction,
 }: SidebarProps) {
@@ -450,7 +450,9 @@ function Sidebar({
                       : chatName(chat)
                     : environment?.stale
                       ? `Reconnecting to ${environment.name}`
-                      : undefined
+                      : label && !showEnvironments
+                        ? label.name
+                        : undefined
                 }
                 key={key}
                 onClick={() => {
@@ -515,15 +517,6 @@ function Sidebar({
                               ? (source.activity[chatId] ?? "Working…")
                               : messagePreview(chat.preview)}
                       </span>
-                      {label ? (
-                        <span
-                          className="conversation-environment inline-flex max-w-[96px] flex-none items-center gap-1 text-faint text-2xs [&_svg]:size-3 [&_svg]:flex-none"
-                          title={label.name}
-                        >
-                          <EnvironmentIcon profile={label} />
-                          <span className={environmentNames ? "truncate" : "sr-only"}>{label.name}</span>
-                        </span>
-                      ) : null}
                       {chat.unread && mobile ? (
                         // A server that predates counts sends only `unread`: a dot then.
                         <span className="conversation-unread-badge" data-counted={chat.unreadCount ? true : undefined}>
@@ -538,6 +531,16 @@ function Sidebar({
                         </span>
                       ) : null}
                     </span>
+                    {label && !showEnvironments ? <span className="sr-only">{label.name}</span> : null}
+                    {label && showEnvironments ? (
+                      <span
+                        className="conversation-environment mt-0.5 flex min-w-0 items-center gap-1.5 text-faint text-2xs leading-[14px] [&_svg]:size-3 [&_svg]:flex-none"
+                        title={label.name}
+                      >
+                        <EnvironmentIcon profile={label} />
+                        <span className="truncate">{label.name}</span>
+                      </span>
+                    ) : null}
                   </span>
                 )}
               </button>

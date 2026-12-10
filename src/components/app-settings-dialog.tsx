@@ -875,17 +875,17 @@ function AppSettingsDialog({
                 {browserApp ? null : (
                   <SettingsRow>
                     <SettingsRowCopy>
-                      <SettingsRowTitle>Environment names</SettingsRowTitle>
+                      <SettingsRowTitle>Show environments</SettingsRowTitle>
                       <SettingsRowDescription>
-                        Name the environment beside its icon on conversations from other environments. Otherwise the
-                        name shows on hover.
+                        Show the environment's icon and name under conversations from other environments. Otherwise it
+                        shows on hover.
                       </SettingsRowDescription>
                     </SettingsRowCopy>
                     <PreferenceSwitch
-                      label="Environment names"
-                      checked={preferences.environmentNames}
+                      label="Show environments"
+                      checked={preferences.showEnvironments}
                       onChange={() =>
-                        onPreferencesChange({ ...preferences, environmentNames: !preferences.environmentNames })
+                        onPreferencesChange({ ...preferences, showEnvironments: !preferences.showEnvironments })
                       }
                     />
                   </SettingsRow>

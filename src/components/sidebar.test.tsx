@@ -128,10 +128,10 @@ describe("Sidebar environments", () => {
     activity: { atlas: "Searching the web" },
   };
 
-  it("lists other environments' conversations with this one's, marked by their environment's icon", async () => {
+  it("lists other environments' conversations with this one's, marked by their environment's icon and name", async () => {
     const user = userEvent.setup();
     const onSelectEnvironmentChat = vi.fn();
-    const sidebar = (environmentNames: boolean) => (
+    const sidebar = (showEnvironments: boolean) => (
       <ActiveConnectionContext.Provider value={connections}>
         <Sidebar
           activeChatId="atlas"
@@ -140,22 +140,23 @@ describe("Sidebar environments", () => {
           width={280}
           {...callbacks}
           otherEnvironments={[{ ...homeServer, icon: "desktop" }]}
-          environmentNames={environmentNames}
+          showEnvironments={showEnvironments}
           onSelectEnvironmentChat={onSelectEnvironmentChat}
         />
       </ActiveConnectionContext.Provider>
     );
-    const { rerender } = render(sidebar(false));
+    const { rerender } = render(sidebar(true));
 
     const list = screen.getByRole("navigation", { name: "Wisps and circles" });
     const remote = within(list).getByText("Remote Atlas").closest("button")!;
     expect(remote).toHaveTextContent("Searching the web");
-    // Only the icon until names are turned on; the name shows on hover and is read out.
-    expect(within(remote).getByText("Home server")).toHaveClass("sr-only");
-    expect(remote).toHaveAccessibleName(/Home server/);
-    expect(within(remote).getByTitle("Home server").querySelector("svg.lucide-monitor")).not.toBeNull();
-    rerender(sidebar(true));
     expect(within(remote).getByText("Home server")).not.toHaveClass("sr-only");
+    expect(within(remote).getByTitle("Home server").querySelector("svg.lucide-monitor")).not.toBeNull();
+    // Hidden, the environment is named on hover and still read out.
+    rerender(sidebar(false));
+    expect(remote.querySelector("svg.lucide-monitor")).toBeNull();
+    expect(remote).toHaveAttribute("title", "Home server");
+    expect(remote).toHaveAccessibleName(/Home server/);
     expect(remote).not.toHaveAttribute("aria-current");
     expect(within(list).getByText("Atlas").closest("button")).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("button", { name: /Switch connection/ })).toBeNull();
