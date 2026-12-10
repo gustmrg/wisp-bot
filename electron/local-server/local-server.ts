@@ -1,5 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomInt } from "node:crypto";
+import { rename } from "node:fs/promises";
+import path from "node:path";
 import { createInterface } from "node:readline";
 
 import type { StructuredLogger } from "../../backend/structured-logger.js";
@@ -11,6 +13,15 @@ const STOP_TIMEOUT_MS = 12_000;
 const KILL_TIMEOUT_MS = 2_000;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
 const ADMIN_TIMEOUT_MS = 30_000;
+/** The databases a server may report it cannot open, relative to the data directory. */
+const SET_ASIDE_FILES = [path.join("backend", "conversations.sqlite"), "server.sqlite"];
+
+/**
+ * The server stopped because its data was saved by a newer version of Wisp Bot,
+ * which this build cannot read. Starting it again fails the same way until the
+ * person installs that version or starts fresh.
+ */
+export class LocalServerDataError extends Error {}
 
 /**
  * How other devices reach the server while remote access to this computer is
@@ -38,6 +49,12 @@ export interface LocalServer {
   setExposure(exposure: LocalServerExposure | undefined): Promise<void>;
   /** Runs an administrative command, such as `pair`, `devices`, or `revoke`, on the running server. */
   admin(command: AdminCommand): Promise<unknown>;
+  /**
+   * After the server stopped with a `LocalServerDataError`, renames the
+   * database it could not open, so the next start creates a new one. Rejects
+   * when the last start did not fail that way.
+   */
+  startFresh(): Promise<void>;
 }
 
 export interface RunningLocalServer {
@@ -75,6 +92,8 @@ export class ChildProcessLocalServer implements LocalServer {
   /** A stop in progress; a start waits for it, since both servers would want the same data directory. */
   private stopping: Promise<void> | undefined;
   private exposure: LocalServerExposure | undefined;
+  /** The database the last start could not open, until a start succeeds or it is set aside. */
+  private unreadableData: string | undefined;
   private adminRequests = 0;
   private readonly pendingAdmin = new Map<
     number,
@@ -142,6 +161,7 @@ export class ChildProcessLocalServer implements LocalServer {
     child.stderr.on("data", (chunk: string) => {
       stderr = (stderr + chunk).slice(-4096);
     });
+    let newerData = false;
     const localPairingCode = Array.from({ length: 26 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
     child.stdin.on("error", () => undefined);
     child.stdin.write(
@@ -165,8 +185,18 @@ export class ChildProcessLocalServer implements LocalServer {
           this.settleAdmin(event);
           return;
         }
+        if (event?.event === "server_failed") {
+          const failed = event as { failure?: unknown; file?: unknown };
+          const file = typeof failed.file === "string" ? this.dataFile(failed.file) : undefined;
+          if (failed.failure === "data_too_new" && file) {
+            newerData = true;
+            this.unreadableData = file;
+          }
+          return;
+        }
         if (event?.event === "server_started" && typeof event.port === "number") {
           clearTimeout(timer);
+          this.unreadableData = undefined;
           const running = { baseUrl: `http://127.0.0.1:${event.port}`, localPairingCode, exited };
           if (!this.exposure) {
             resolve(running);
@@ -190,9 +220,10 @@ export class ChildProcessLocalServer implements LocalServer {
           .split("\n")
           .pop()
           ?.replace(/^Wisp server could not start: /, "");
-        reject(
-          new Error(reason ? `Wisps on this computer could not start: ${reason}` : "Wisps on this computer stopped."),
-        );
+        const message = reason
+          ? `Wisps on this computer could not start: ${reason}`
+          : "Wisps on this computer stopped.";
+        reject(newerData ? new LocalServerDataError(message) : new Error(message));
       });
     });
     void exited.then(() => {
@@ -205,6 +236,26 @@ export class ChildProcessLocalServer implements LocalServer {
     });
     this.running = { child, ready };
     return ready;
+  }
+
+  async startFresh(): Promise<void> {
+    const file = this.unreadableData;
+    if (!file) throw new Error("Wisps on this computer have no data to set aside.");
+    await this.stop();
+    const setAside = `${file}.set-aside-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    await rename(file, setAside);
+    // SQLite finds a database's write-ahead log by name, so the companions move with it.
+    for (const suffix of ["-wal", "-shm"]) {
+      await rename(`${file}${suffix}`, `${setAside}${suffix}`).catch(() => undefined);
+    }
+    this.unreadableData = undefined;
+    this.options.logger.info("local_data_set_aside", { file: path.basename(file) });
+  }
+
+  /** The reported database's full path, when it is one the server may report. */
+  private dataFile(reported: string): string | undefined {
+    const relative = path.relative(this.options.dataDirectory, reported);
+    return SET_ASIDE_FILES.includes(relative) ? path.join(this.options.dataDirectory, relative) : undefined;
   }
 
   async admin(command: AdminCommand): Promise<unknown> {

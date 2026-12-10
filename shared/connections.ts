@@ -76,7 +76,8 @@ export type ConnectionPhase =
  * host key is not trusted, the person cancelled, the Wisp server is missing
  * or stopped, Node.js is missing or too old, the server speaks another
  * protocol, it is another server than the one paired, another service
- * answers on the server's port, or the setup failed.
+ * answers on the server's port, the setup failed, or this computer's data was
+ * saved by a newer version of Wisp Bot, which this one cannot open.
  */
 export type ConnectionFailure =
   | "unreachable"
@@ -89,7 +90,8 @@ export type ConnectionFailure =
   | "version"
   | "wrong_server"
   | "wrong_port"
-  | "install";
+  | "install"
+  | "data_too_new";
 
 /**
  * A step of connecting or of setting a server up. Connecting: start the

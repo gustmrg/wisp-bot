@@ -59,6 +59,8 @@ export class ServerStore {
       const version = stored === undefined ? SCHEMA_VERSION : Number(stored);
       if (version > SCHEMA_VERSION) {
         throw new IntactDatabaseError(
+          "too_new",
+          filePath,
           `This data directory was written by a newer Wisp server. Install it again, or replace server.sqlite with a server.sqlite.v<N>.backup beside it, N at most ${SCHEMA_VERSION}.`,
         );
       }

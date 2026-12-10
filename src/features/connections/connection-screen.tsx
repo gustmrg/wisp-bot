@@ -5,6 +5,8 @@ import {
   ChevronRightIcon,
   CircleXIcon,
   CopyIcon,
+  DatabaseIcon,
+  ExternalLinkIcon,
   InfoIcon,
   KeyRoundIcon,
   LaptopIcon,
@@ -15,7 +17,7 @@ import {
 } from "lucide-react";
 
 import { EnvironmentIcon } from "@/components/environment-icon";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { APP_METADATA } from "@/config/app-metadata";
 import { cn } from "@/lib/utils";
@@ -26,10 +28,12 @@ import {
   type ConnectionProgress,
   type ConnectionsView,
 } from "../../../shared/connections";
+import { WISP_REPOSITORY_URL } from "../../../shared/contracts";
 import { AppBackdrop } from "./app-backdrop";
 import { ConnectionSteps, formatDuration, hostOf, useNow } from "./connection-steps";
 import { ConnectionsPanel } from "./connections-panel";
 import { SshPromptForm, type HeldSshPrompt } from "./ssh-prompt-dialog";
+import { StartFreshDialog } from "./start-fresh-dialog";
 import { UpdateServerDialog, compareVersions } from "./update-server-dialog";
 
 export function activeProfile(view: ConnectionsView): ConnectionProfileView | undefined {
@@ -197,6 +201,7 @@ export function ConnectionScreen({
     returned: false,
   });
   const [updating, setUpdating] = useState(false);
+  const [startingFresh, setStartingFresh] = useState(false);
   const progress = status.progress;
   const retry = status.retry;
   const running = status.phase === "connecting" && Boolean(progress?.steps.some(({ state }) => state === "active"));
@@ -423,6 +428,43 @@ export function ConnectionScreen({
       </Button>
     );
     aside = useLocal;
+  } else if (status.phase === "error" && status.failure === "data_too_new") {
+    // Only this computer's own server reports its data: it waits for the person instead of retrying.
+    tone = "error";
+    icon = <DatabaseIcon aria-hidden="true" className="size-5" />;
+    title = "This computer's data is from a newer version";
+    text = `It was saved by a newer Wisp Bot than ${APP_METADATA.version}, which cannot open it.`;
+    body = (
+      <>
+        <Guidance message={status.message} />
+        <Note icon={<InfoIcon aria-hidden="true" className="size-3.5" />} title="Your data is safe">
+          Nothing was changed or deleted. Install the latest version to keep using it, or start fresh: the data is set
+          aside, not deleted.
+        </Note>
+      </>
+    );
+    actions = (
+      <>
+        <a
+          href={`${WISP_REPOSITORY_URL}/releases/latest`}
+          target="_blank"
+          rel="noreferrer"
+          className={buttonVariants()}
+        >
+          <ExternalLinkIcon aria-hidden="true" />
+          Get the latest version
+        </a>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void retryNow()}>
+          <RefreshCwIcon aria-hidden="true" />
+          Try again
+        </Button>
+        {canManage ? (
+          <Button type="button" variant="destructive" disabled={busy} onClick={() => setStartingFresh(true)}>
+            Start fresh…
+          </Button>
+        ) : null}
+      </>
+    );
   } else if (status.phase === "error" || (status.phase === "connecting" && retry && retry.attempt > 0)) {
     // Failed: for good, or for now while Wisp keeps trying.
     const retrying = status.phase === "connecting";
@@ -582,6 +624,15 @@ export function ConnectionScreen({
             />
           </span>
         </button>
+      ) : null}
+      {startingFresh ? (
+        <StartFreshDialog
+          onConfirm={() => {
+            setStartingFresh(false);
+            void act(() => window.wisp.startFresh());
+          }}
+          onCancel={() => setStartingFresh(false)}
+        />
       ) : null}
       {updating && ssh && status.serverVersion ? (
         <UpdateServerDialog

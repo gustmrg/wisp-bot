@@ -22,6 +22,7 @@ import {
 import {
   DEFAULT_WISP_APPEARANCE,
   WISP_APPEARANCE_AXES,
+  appearanceFromLegacyShape,
   isWispAppearanceValue,
   nearestWispColor,
   wispPaletteColor,
@@ -46,10 +47,16 @@ export const MAX_WISP_SOUL_LENGTH = 12_000;
 const APPEARANCE_KEYS = Object.keys(WISP_APPEARANCE_AXES) as Array<keyof WispAppearance>;
 
 /**
- * A stored Wisp's appearance. A value this build does not know (written by a
- * newer one) falls back to the default, so the Wisp still loads.
+ * A stored Wisp's appearance. Wisps saved before appearances had a shape, and
+ * a value this build does not know (written by a newer one) falls back to the
+ * default, so the Wisp still loads.
  */
 function storedAppearance(raw: Record<string, unknown>): WispAppearance {
+  if (raw.appearance === undefined) {
+    const legacy = appearanceFromLegacyShape(raw.shape);
+    if (!legacy) throw invalidRequest();
+    return legacy;
+  }
   const stored = asRecord(raw.appearance);
   const appearance = { ...DEFAULT_WISP_APPEARANCE };
   for (const key of APPEARANCE_KEYS) {

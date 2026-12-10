@@ -10,7 +10,7 @@ import { seedConversations } from "./helpers/seed-conversations.js";
 import { IntactDatabaseError } from "../backend/sqlite-backup.js";
 import { DEFAULT_CONTEXT_POLICY } from "../shared/context-policy.js";
 import type { Chat, CircleChat, Message, Wisp } from "../shared/conversations.js";
-import { DEFAULT_WISP_APPEARANCE } from "../shared/wisp-appearance.js";
+import { DEFAULT_WISP_APPEARANCE, appearanceFromLegacyShape } from "../shared/wisp-appearance.js";
 
 async function reload(directory: string): Promise<ConversationRepository> {
   const repository = new ConversationRepository({ dataDirectory: directory });
@@ -881,5 +881,238 @@ describe("ConversationRepository", () => {
     await reloaded.deleteWisp("atlas");
     await expect(readFile(path.join(wispProject, "README.md"), "utf8")).resolves.toBe("keep wisp repo");
     await expect(readFile(path.join(circleProject, "README.md"), "utf8")).resolves.toBe("keep circle repo");
+  });
+});
+
+/** A store as layout 3 wrote it: whole records as JSON. */
+function createJsonStore(directory: string): DatabaseSync {
+  const db = new DatabaseSync(path.join(directory, "conversations.sqlite"));
+  db.exec(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+    CREATE TABLE conversations (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, record TEXT NOT NULL) STRICT;
+    CREATE TABLE messages (
+      seq INTEGER PRIMARY KEY,
+      conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+      id TEXT NOT NULL, body TEXT NOT NULL, UNIQUE (conversation_id, id)) STRICT;
+    CREATE TABLE scheduled_messages (
+      seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+      conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+      next_run_at TEXT NOT NULL, record TEXT NOT NULL) STRICT;
+    CREATE TABLE queued_messages (
+      seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+      conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+      record TEXT NOT NULL) STRICT;
+    INSERT INTO meta VALUES ('store_version', '3'), ('min_reader_version', '1'), ('initialized', '1');
+  `);
+  return db;
+}
+
+/** A conversation record as stores before Wisps were stored apart wrote it. */
+function legacyRecord(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    chat: {
+      id,
+      kind: "wisp",
+      name: id,
+      label: "Test",
+      description: "A test conversation",
+      notifyOnUpdatesEnabled: true,
+      preview: "Ready",
+      timestamp: "Now",
+      shape: "circle",
+      messages: [],
+      ...overrides,
+    },
+    sessionId: `${id}-session`,
+    modelOverride: null,
+    piSessionId: null,
+    piSessionFile: null,
+    createdAt: "2026-08-30T12:00:00.000Z",
+    updatedAt: "2026-08-30T12:00:00.000Z",
+  };
+}
+
+describe("ConversationRepository upgrades", () => {
+  it("splits records saved before Wisps were stored apart, keeping their folders and tone", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-split-"));
+    const db = createJsonStore(directory);
+    const sessionFile = path.join(directory, "wisp-sessions", "first-session", "history.jsonl");
+    db.prepare("INSERT INTO conversations (id, record) VALUES (?, ?)").run(
+      "first",
+      JSON.stringify({
+        ...legacyRecord("first", {
+          lastActivityAt: "2026-09-01T00:00:00.000Z",
+          tone: { style: "formal", length: "short", custom: "" },
+        }),
+        modelOverride: { providerId: "anthropic", modelId: "claude-sonnet-5" },
+        piSessionId: "pi-first",
+        piSessionFile: sessionFile,
+      }),
+    );
+    db.prepare("INSERT INTO conversations (id, record) VALUES (?, ?)").run(
+      "crew",
+      JSON.stringify({ ...legacyRecord("crew", { kind: "circle", memberIds: ["first"] }), sessionId: null }),
+    );
+    db.prepare("INSERT INTO messages (conversation_id, id, body) VALUES (?, ?, ?)").run(
+      "first",
+      "m1",
+      JSON.stringify({ id: "m1", type: "incoming", text: "Hello", createdAt: "2026-08-31T00:00:00.000Z" }),
+    );
+    const scheduled = {
+      id: "s1",
+      conversationId: "first",
+      text: "Later",
+      schedule: { kind: "once", at: "2026-12-01T09:00:00.000Z" },
+      timeZone: "America/Sao_Paulo",
+      nextRunAt: "2026-12-01T09:00:00.000Z",
+      sentCount: 0,
+      createdAt: "2026-08-31T00:00:00.000Z",
+      updatedAt: "2026-08-31T00:00:00.000Z",
+    };
+    db.prepare("INSERT INTO scheduled_messages (id, conversation_id, next_run_at, record) VALUES (?, ?, ?, ?)").run(
+      scheduled.id,
+      scheduled.conversationId,
+      scheduled.nextRunAt,
+      JSON.stringify(scheduled),
+    );
+    db.close();
+
+    const upgraded = await reload(directory);
+
+    expect(upgraded.readWisps().first).toEqual({
+      id: "first",
+      name: "first",
+      role: "Test",
+      soul: [
+        "A test conversation",
+        "## Tone\nProfessional and polished. Use complete sentences and avoid slang, jokes, and emoji.",
+        "## Response length\nKeep responses brief: a few sentences or a short list. Expand only when asked.",
+      ].join("\n\n"),
+      appearance: appearanceFromLegacyShape("circle"),
+    });
+    expect(upgraded.getChats().first).toMatchObject({
+      kind: "wisp",
+      wispId: "first",
+      lastActivityAt: "2026-09-01T00:00:00.000Z",
+    });
+    expect((await upgraded.getMessagePage({ conversationId: "first", page: "latest" })).messages).toEqual([
+      expect.objectContaining({ id: "m1" }),
+    ]);
+    expect(upgraded.getChats().crew).toMatchObject({ kind: "circle", memberIds: ["first"] });
+    // One ID named all of the Wisp's folders, so it still does.
+    expect(upgraded.getAgentContext("first")).toMatchObject({
+      sessionId: "first-session",
+      modelOverride: { providerId: "anthropic", modelId: "claude-sonnet-5" },
+      piSessionId: "pi-first",
+      piSessionFile: sessionFile,
+      configDirectory: path.join(directory, "wisp-config", "first-session"),
+      sessionDirectory: path.join(directory, "wisp-sessions", "first-session"),
+    });
+    // The records were rewritten as columns, and the pending messages kept.
+    expect(storedRows(directory, "SELECT * FROM conversations WHERE id = ?", "first")).toEqual([
+      expect.objectContaining({ kind: "wisp", wisp_id: "first", storage_id: "first-session" }),
+    ]);
+    expect(storedRows(directory, "SELECT conversation_id, wisp_id, position FROM circle_members")).toEqual([
+      { conversation_id: "crew", wisp_id: "first", position: 0 },
+    ]);
+    expect(await upgraded.listScheduledMessages()).toEqual([scheduled]);
+    expect(storedRows(directory, "SELECT key, value FROM meta WHERE key LIKE '%version'")).toEqual(
+      expect.arrayContaining([
+        { key: "store_version", value: "18" },
+        { key: "min_reader_version", value: "12" },
+      ]),
+    );
+    await upgraded.close();
+    expect((await reload(directory)).readWisps()).toEqual(upgraded.readWisps());
+  });
+
+  it("moves a data directory's Pi-named folders to the new names when it loads, keeping each Wisp's files", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-folders-"));
+    const created = await reload(directory);
+    await created.createWisp(newWisp("atlas"), { notifyOnUpdatesEnabled: false });
+    const { configDirectory, sessionDirectory } = created.getAgentContext("atlas");
+    await created.savePiSessionIdentity("atlas", {
+      sessionId: "pi-1",
+      sessionFile: path.join(sessionDirectory, "history.jsonl"),
+    });
+    await created.close();
+    await mkdir(configDirectory, { recursive: true });
+    await writeFile(path.join(configDirectory, "memory.md"), "likes tea");
+    await writeFile(path.join(sessionDirectory, "history.jsonl"), "{}\n");
+    // Put the folders back under the names this data directory had before.
+    await rename(path.join(directory, "wisp-config"), path.join(directory, "pi-config"));
+    await rename(path.join(directory, "wisp-sessions"), path.join(directory, "pi-sessions"));
+    const oldFile = path.join(directory, "pi-sessions", path.basename(sessionDirectory), "history.jsonl");
+    const db = new DatabaseSync(path.join(directory, "conversations.sqlite"));
+    db.prepare("UPDATE participant_sessions SET pi_session_file = ?").run(oldFile);
+    db.close();
+
+    const upgraded = await reload(directory);
+
+    expect((await readdir(directory)).filter((name) => /^(pi|wisp)-/.test(name)).sort()).toEqual([
+      "wisp-config",
+      "wisp-sessions",
+    ]);
+    const context = upgraded.getAgentContext("atlas");
+    expect(await readFile(path.join(context.configDirectory, "memory.md"), "utf8")).toBe("likes tea");
+    // The session file the old layout stored resolves to the same file under its new folder.
+    expect(context.piSessionFile).toBe(path.join(sessionDirectory, "history.jsonl"));
+    expect(await readFile(context.piSessionFile!, "utf8")).toBe("{}\n");
+    await upgraded.close();
+  });
+
+  it("turns saved memory and the profile into memory entries once, and keeps the old text", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-memory-import-"));
+    const repository = await reload(directory);
+    await seedConversations(repository, { first: chat("first"), second: chat("second") });
+    const settingsPath = path.join(repository.getAgentContext("first").configDirectory, "context-settings.json");
+    await repository.close();
+    const profile = {
+      preferredName: "Ada",
+      aboutYou: "- Backend developer\n- Lives in Recife",
+      responsePreferences: "Prefers short answers.",
+    };
+    await writeFile(path.join(directory, "user-profile.json"), JSON.stringify(profile));
+    const settings = { policy: DEFAULT_CONTEXT_POLICY, memory: "Works on Wisp Bot.\n\nShips on Fridays." };
+    await mkdir(path.dirname(settingsPath), { recursive: true });
+    await writeFile(settingsPath, JSON.stringify(settings));
+    // A database from before memory had tables of its own.
+    const db = new DatabaseSync(path.join(directory, "conversations.sqlite"));
+    db.exec("DROP TABLE memory_entries; DROP TABLE memory_meta;");
+    db.close();
+
+    const restored = await reload(directory);
+    const texts = async (conversationId?: string) =>
+      (await restored.getMemory(conversationId)).entries.map(({ scope, text }) => `${scope}: ${text}`);
+    expect(await texts()).toEqual(["user: Backend developer", "user: Lives in Recife", "user: Prefers short answers."]);
+    // A Wisp's conversation also sees the person's entries.
+    expect(await texts("first")).toEqual([...(await texts()), "wisp: Works on Wisp Bot.", "wisp: Ships on Fridays."]);
+    expect(await texts("second")).toEqual(await texts());
+    // The old text stays where an older build reads it.
+    expect(JSON.parse(await readFile(settingsPath, "utf8"))).toEqual(settings);
+    await restored.close();
+
+    // Imported once: later edits to the old fields are not read again.
+    await writeFile(settingsPath, JSON.stringify({ ...settings, memory: "Changed." }));
+    const again = await reload(directory);
+    expect((await again.getMemory("first")).entries.map(({ text }) => text)).not.toContain("Changed.");
+    await again.close();
+  });
+
+  it("gives members of a circle made before circles had agents a session when it loads", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-circle-missing-sessions-"));
+    const first = await reload(directory);
+    await seedConversations(first, { atlas: chat("atlas"), crew: circle("crew", ["atlas"]) });
+    await first.close();
+    const database = new DatabaseSync(path.join(directory, "conversations.sqlite"));
+    database.prepare("DELETE FROM participant_sessions WHERE conversation_id = 'crew'").run();
+    database.close();
+
+    const reopened = await reload(directory);
+
+    const [atlas] = reopened.getCircleAgentContext("crew").members;
+    expect(atlas).toMatchObject({ wispId: "atlas" });
+    await expect(readdir(atlas!.sessionDirectory)).resolves.toEqual([]);
+    await reopened.close();
   });
 });

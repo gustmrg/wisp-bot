@@ -6,6 +6,7 @@ import path from "node:path";
 import { WispBackendError } from "../../backend/backend-error.js";
 import type { StructuredLogger } from "../../backend/structured-logger.js";
 import {
+  FatalTransportError,
   RemoteSession,
   TransportError,
   type RemoteSessionPhase,
@@ -45,7 +46,12 @@ import {
 } from "../../shared/remote-protocol.js";
 import { isRuntimeOperation, type RuntimeOperation } from "../../shared/runtime-operations.js";
 import { type ServerUpdateRecord, UNFINISHED_UPDATE_STATES } from "../../shared/server-update.js";
-import type { LocalServer, LocalServerExposure, RunningLocalServer } from "../local-server/local-server.js";
+import {
+  type LocalServer,
+  LocalServerDataError,
+  type LocalServerExposure,
+  type RunningLocalServer,
+} from "../local-server/local-server.js";
 import { LOCAL_PROFILE, type ConnectionStore } from "./connection-store.js";
 import { type InstallOutcome, type InstallStep, SetupOutcomeUnknownError } from "./ssh-install.js";
 
@@ -718,6 +724,29 @@ export class ConnectionManager {
     });
   }
 
+  /**
+   * Sets aside the database Wisps on this computer could not open, because a
+   * newer version of Wisp Bot saved it, and starts them with new data. The old
+   * file stays beside the new one.
+   */
+  startFresh(): Promise<ConnectionsView> {
+    return this.serialized(async () => {
+      await this.closeSession(LOCAL_CONNECTION_ID, this.activeId === LOCAL_CONNECTION_ID);
+      try {
+        await this.options.localServer.startFresh();
+      } catch (error) {
+        throw new WispBackendError("invalid_request", error instanceof Error ? error.message : "unknown");
+      }
+      if (this.activeId === LOCAL_CONNECTION_ID) await this.open(LOCAL_CONNECTION_ID, undefined, true);
+      else {
+        this.connectBackgroundProfiles();
+        this.keepLocalServerRunning();
+        this.publish();
+      }
+      return this.view();
+    });
+  }
+
   /** Disconnects every pooled session and stops the local server; Wisps on other servers keep running. */
   dispose(): Promise<void> {
     this.disposed = true;
@@ -864,7 +893,11 @@ export class ConnectionManager {
           });
         }
         if (profile.kind === "url") return directTransport(profile.url);
-        const running = await localServer.ensureRunning();
+        const running = await localServer.ensureRunning().catch((error: unknown) => {
+          // Starting again would fail the same way: wait for the person to decide.
+          if (error instanceof LocalServerDataError) throw new FatalTransportError(error.message, "data_too_new");
+          throw error;
+        });
         return {
           baseUrl: running.baseUrl,
           closed: running.exited,
@@ -1039,7 +1072,8 @@ export class ConnectionManager {
         this.options.logger.warn("local_server_unavailable", {
           message: error instanceof Error ? error.message : "unknown",
         });
-        this.restartLocalServer(LOCAL_RETRY_DELAY_MS);
+        // Data this build cannot open waits for the person: retrying or starting fresh starts it again.
+        if (!(error instanceof LocalServerDataError)) this.restartLocalServer(LOCAL_RETRY_DELAY_MS);
       },
     );
   }
