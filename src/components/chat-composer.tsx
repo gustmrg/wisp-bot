@@ -4,7 +4,6 @@ import {
   CircleAlertIcon,
   EyeOffIcon,
   FileIcon,
-  ImageIcon,
   LoaderCircleIcon,
   MessageSquarePlusIcon,
   MicIcon,
@@ -40,7 +39,6 @@ import { chatName } from "@/lib/chat-schema";
 import type { VoiceLanguage, VoiceModelChoice, VoiceProviderId } from "../../shared/voice";
 import {
   attachmentsNeedingVision,
-  isImageAttachment,
   messageWithAttachments,
   splitMessageAttachments,
   type AttachWorkspaceFilesProgress,
@@ -419,19 +417,8 @@ export function ChatComposer({
   }
 
   async function dropFiles(files: ReadonlyArray<File>): Promise<void> {
-    const images = files.filter((file) => isImageAttachment(file.name));
-    const others = files.filter((file) => !isImageAttachment(file.name));
     textareaRef.current?.focus();
-    if (images.length) await attachFiles(images);
-    if (!others.length) return;
-    const skipped =
-      others.length === 1
-        ? `${others[0]!.name} isn't an image, so it wasn't attached.`
-        : `${others.length} files aren't images, so they weren't attached.`;
-    // A failure attaching the images says more than the files that were left out.
-    setAttachError(
-      (current) => current ?? { message: `${skipped} Drop JPG, PNG, GIF, WebP or BMP files, or use Attach files.` },
-    );
+    if (files.length) await attachFiles(files);
   }
 
   function cancelAttach(): void {
@@ -869,8 +856,8 @@ export function ChatComposer({
       >
         {dragging ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-muted/90 text-sm font-medium text-foreground [&_svg]:size-4">
-            <ImageIcon aria-hidden="true" />
-            Drop images to attach
+            <PaperclipIcon aria-hidden="true" />
+            Drop files to attach
           </div>
         ) : null}
         <div className="composer-input flex items-end gap-1">

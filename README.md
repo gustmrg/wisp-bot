@@ -134,7 +134,7 @@ backups, and the browser app.
   [security](docs/security.md).
 - **Workspaces and attachments** — each Wisp gets a private folder (512 MiB by
   default, resizable per Wisp up to 100 GiB or unlimited) for the files it
-  writes and the files you attach with + or by dropping images on the message
+  writes and the files you attach with + or by dropping them on the message
   field. See [security](docs/security.md).
 - **Commands in containers** — allow a Wisp to run commands (git, builds,
   tests) in its own Docker or Podman container that sees only its workspace,

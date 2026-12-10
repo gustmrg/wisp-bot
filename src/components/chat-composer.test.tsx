@@ -307,11 +307,17 @@ describe("ChatComposer", () => {
     expect(attachWorkspaceFiles).toHaveBeenCalledTimes(2);
   });
 
-  it("attaches images dropped on the composer, keeps the draft, and says which files were left out", async () => {
+  it("attaches any files dropped on the composer and keeps the draft", async () => {
     const user = userEvent.setup();
     const attachWorkspaceFiles = vi.fn(async () => ({
       ok: true as const,
-      value: { files: [{ name: "photo.png", path: "inbox/photo.png", size: 3 }], workspace: {} },
+      value: {
+        files: [
+          { name: "photo.png", path: "inbox/photo.png", size: 3 },
+          { name: "bill.pdf", path: "inbox/bill.pdf", size: 1 },
+        ],
+        workspace: {},
+      },
     }));
     Object.defineProperty(window, "wisp", { configurable: true, value: { attachWorkspaceFiles } });
     render(<ChatComposer {...defaultProps} chat={wisp("one", "One")} />);
@@ -319,26 +325,31 @@ describe("ChatComposer", () => {
     await user.type(input, "Look at this");
 
     fireEvent.dragEnter(input, { dataTransfer: { types: ["Files"] } });
-    expect(screen.getByText("Drop images to attach")).toBeVisible();
+    expect(screen.getByText("Drop files to attach")).toBeVisible();
     fireEvent.drop(input, {
       dataTransfer: {
         types: ["Files"],
-        files: [new File([new Uint8Array([1, 2, 3])], "photo.png"), new File(["x"], "notes.txt")],
+        files: [new File([new Uint8Array([1, 2, 3])], "photo.png"), new File([new Uint8Array([4])], "bill.pdf")],
       },
     });
 
-    expect(screen.queryByText("Drop images to attach")).not.toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Remove photo.png from this message" })).toBeVisible();
+    expect(screen.queryByText("Drop files to attach")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Remove bill.pdf from this message" })).toBeVisible();
     expect(attachWorkspaceFiles).toHaveBeenCalledWith(
-      { conversationId: "one", files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }] },
+      {
+        conversationId: "one",
+        files: [
+          { name: "photo.png", content: new Uint8Array([1, 2, 3]) },
+          { name: "bill.pdf", content: new Uint8Array([4]) },
+        ],
+      },
       expect.anything(),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("notes.txt isn't an image, so it wasn't attached.");
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(input).toHaveValue("Look at this");
   });
 
-  it("tries the same dropped images again, and takes none in a circle", async () => {
+  it("tries the same dropped files again, and takes none in a circle", async () => {
     const user = userEvent.setup();
     const attachWorkspaceFiles = vi.fn(async () => ({
       ok: false as const,
@@ -363,7 +374,7 @@ describe("ChatComposer", () => {
     rerender(<ChatComposer {...defaultProps} chat={circleChatView("team", [wispChatView("atlas").wisp])} />);
     fireEvent.dragEnter(screen.getByRole("combobox"), drop);
     fireEvent.drop(screen.getByRole("combobox"), drop);
-    expect(screen.queryByText("Drop images to attach")).not.toBeInTheDocument();
+    expect(screen.queryByText("Drop files to attach")).not.toBeInTheDocument();
     expect(attachWorkspaceFiles).toHaveBeenCalledTimes(2);
   });
 
