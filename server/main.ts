@@ -5,6 +5,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 
 import { FileLogSink } from "../backend/file-log-sink.js";
+import { IntactDatabaseError } from "../backend/sqlite-backup.js";
 import { CompositeLogSink, StructuredLogger } from "../backend/structured-logger.js";
 import type { AdminCommand, AdminHandler } from "./admin.js";
 import { readAppVersion } from "./app-version.js";
@@ -153,9 +154,22 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => stop("SIGINT"));
 }
 
+/**
+ * Data this build cannot open, announced on stdout so the desktop app can
+ * stop restarting the server and let the person decide what to do with it.
+ */
+function dataFailureEvent(error: unknown): string | undefined {
+  if (!(error instanceof IntactDatabaseError) || error.reason === "backup_failed") return undefined;
+  const failure = error.reason === "too_old" ? "data_too_old" : "data_too_new";
+  return `${JSON.stringify({ event: "server_failed", failure, file: error.filePath })}\n`;
+}
+
 if (require.main === module) {
   main().catch((error: unknown) => {
     process.stderr.write(`Wisp server could not start: ${error instanceof Error ? error.message : "unknown error"}\n`);
-    process.exit(1);
+    const event = dataFailureEvent(error);
+    // A pipe may still hold the line when the process exits, so exit once it is written.
+    if (event) process.stdout.write(event, () => process.exit(1));
+    else process.exit(1);
   });
 }

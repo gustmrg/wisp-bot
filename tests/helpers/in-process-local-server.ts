@@ -73,6 +73,10 @@ export class InProcessLocalServer implements LocalServer {
     return this.starting;
   }
 
+  async startFresh(): Promise<void> {
+    throw new Error("Wisps on this computer have no data to set aside.");
+  }
+
   /** Stops the server, as when the app quits or switches away. */
   async stop(): Promise<void> {
     await this.starting?.catch(() => undefined);

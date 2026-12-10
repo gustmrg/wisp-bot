@@ -1457,6 +1457,8 @@ export class ConversationRepository {
       } catch (error) {
         if (!(error instanceof MemoryNewerSchemaError)) throw error;
         throw new IntactDatabaseError(
+          "too_new",
+          this.databasePath,
           `Memory was saved by a newer version of Wisp Bot. Install it again, or replace ${path.basename(this.databasePath)} with a ${path.basename(backupPath)}.v<N>.backup beside it.`,
           { cause: error },
         );

@@ -3,11 +3,27 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 /**
- * Thrown when a database could not be opened but its file is intact: it was
- * written by a newer app version, or it could not be backed up before an
- * upgrade. The file must stay where it is, never be set aside as corrupt.
+ * Why an intact database was not opened: a newer app version wrote it, a
+ * version older than the oldest this build opens wrote it, or it could not be
+ * backed up before an upgrade.
  */
-export class IntactDatabaseError extends Error {}
+export type IntactDatabaseReason = "too_new" | "too_old" | "backup_failed";
+
+/**
+ * Thrown when a database could not be opened but its file is intact. The file
+ * must stay where it is, never be set aside as corrupt: only the person may
+ * choose to start fresh without it.
+ */
+export class IntactDatabaseError extends Error {
+  constructor(
+    readonly reason: IntactDatabaseReason,
+    readonly filePath: string,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
 
 /** Backups kept beside a database: enough to step back over a few upgrades. */
 const KEPT_BACKUPS = 3;
@@ -28,6 +44,8 @@ export function backUpBeforeUpgrade(db: DatabaseSync, filePath: string, version:
     db.prepare("VACUUM INTO ?").run(backup);
   } catch (error) {
     throw new IntactDatabaseError(
+      "backup_failed",
+      filePath,
       `Could not back up ${path.basename(filePath)} before upgrading it: ${(error as Error).message}`,
       { cause: error },
     );

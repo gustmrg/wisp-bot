@@ -227,6 +227,7 @@ export function createWebWispApi(options: WebApiOptions): WispApi {
     revokeRemoteDevice: desktopOnly,
     cancelServerInstall: desktopOnly,
     cancelConnection: desktopOnly,
+    startFresh: desktopOnly,
     answerSshPrompt: desktopOnly,
     connectEnvironment: desktopOnly,
     invokeConnectionOperation: async (request: ConnectionOperationRequest) => {

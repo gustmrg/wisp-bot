@@ -271,6 +271,7 @@ export const WISP_IPC_CHANNELS = {
   removeConnection: "wisp:connections:remove",
   activateConnection: "wisp:connections:activate",
   retryConnection: "wisp:connections:retry",
+  startFresh: "wisp:connections:start-fresh",
   installServer: "wisp:connections:install-server",
   cancelServerInstall: "wisp:connections:cancel-server-install",
   cancelConnection: "wisp:connections:cancel",
@@ -1182,6 +1183,11 @@ export interface WispApi {
   /** Switches the backend; the renderer reloads its state when the status epoch changes. */
   activateConnection(request: ActivateConnectionRequest): Promise<BackendResult<ConnectionsView>>;
   retryConnection(): Promise<BackendResult<ConnectionsView>>;
+  /**
+   * When Wisps on this computer cannot open their data because another version
+   * of Wisp Bot saved it, sets that data aside and starts them with new data.
+   */
+  startFresh(): Promise<BackendResult<ConnectionsView>>;
   /**
    * Installs and starts the Wisp server on a machine reached over SSH, then connects to it.
    * Needs Node.js 22.19 or later there; resolves once the server is running.

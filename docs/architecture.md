@@ -163,8 +163,12 @@ database and are read a page at a time, so startup time and memory do not
 grow with history. A conversation keeps every message: stored history has no
 limit. A database that cannot be read is set aside as
 `conversations.sqlite.corrupt-<time>` and a fresh store starts. One written by
-a newer app version, or by one older than v0.25.3, is left in place and the
-app refuses to start.
+a newer app version, or by one older than v0.25.3, is left in place. The
+server then exits with a `server_failed` event on stdout, and the desktop app
+stops restarting it and shows what to do: open the data with another version,
+or **Start fresh**, which renames the file to
+`conversations.sqlite.set-aside-<time>` and starts with a new store. See
+[raising the oldest data a build opens](release-runbook.md#raising-the-oldest-data-a-build-opens).
 A trigram full-text index over message text (kept in sync by triggers) serves
 message search from a worker thread with its own read-only connection, and
 transcripts can be read a page at a time; each conversation also records its

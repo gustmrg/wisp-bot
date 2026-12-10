@@ -594,11 +594,15 @@ export class ConversationStore {
       const minReader = db.prepare("SELECT value FROM meta WHERE key = 'min_reader_version'").get()?.value ?? version;
       if (Number(minReader) > STORE_VERSION) {
         throw new IntactDatabaseError(
+          "too_new",
+          filePath,
           `Conversations were saved by a newer version of Wisp Bot. Install it again, or replace ${path.basename(filePath)} with a ${path.basename(filePath)}.v<N>.backup beside it, N at most ${STORE_VERSION}.`,
         );
       }
       if (version !== undefined && Number(version) < OLDEST_STORE_VERSION) {
         throw new IntactDatabaseError(
+          "too_old",
+          filePath,
           `Conversations were saved by a version of Wisp Bot older than ${OLDEST_RELEASE}. Open them with ${OLDEST_RELEASE} first, then with this version.`,
         );
       }

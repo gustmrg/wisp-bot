@@ -151,6 +151,7 @@ const REQUIRED_WISP_METHODS = [
   "removeConnection",
   "activateConnection",
   "retryConnection",
+  "startFresh",
   "installServer",
   "cancelServerInstall",
   "cancelConnection",

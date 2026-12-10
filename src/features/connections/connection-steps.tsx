@@ -48,6 +48,8 @@ export const FAILURE_LABELS: Record<ConnectionFailure, string> = {
   wrong_server: "Another server than the one paired",
   wrong_port: "Another service on this port",
   install: "The setup failed",
+  data_too_old: "Data from an older version",
+  data_too_new: "Data from a newer version",
 };
 
 function stepLabel(step: ConnectionStep, progress: ConnectionProgress, profile?: ConnectionProfileView): string {

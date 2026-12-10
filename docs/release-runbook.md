@@ -90,6 +90,14 @@ The desktop packaging jobs wait for both archives' `.sha256` files and write the
 
 The archives go into the GitHub release with the desktop files and are listed in `SHA256SUMS.txt`, so they become public together with the app. A beta's archives are part of its prerelease. To check one by hand, build it with `npm run package:server-archive` and run the smoke script as its header says. Raise the version in `.node-version` with each Node.js 22 security release; CI, release workflows, and the archive script all read it.
 
+## Raising the oldest data a build opens
+
+A build opens conversations saved by `OLDEST_RELEASE` or later (`OLDEST_STORE_VERSION` in `backend/conversation-store.ts`), and drops the upgrades for older data. Data older than that, such as **This computer**'s data on an install that skipped releases, stops the app with **This computer's data is from an older version** until it is opened once with that release, or set aside with **Start fresh**.
+
+- Raise the floor only to a release that has been out for at least three months.
+- Name the new floor in the release notes of the first build that raises it, and say to open the data with that release before updating.
+- Never raise it in a beta that the next release does not keep.
+
 ## In-app updates
 
 Settings → About checks GitHub Releases only when asked and never downloads on its own.
