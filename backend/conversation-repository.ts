@@ -53,8 +53,10 @@ import {
   normalizeWisp,
   validateConversationGraph,
 } from "./conversation-normalizer.js";
+import { CONTEXT_SETTINGS_FILE } from "./context-session.js";
 import { ConversationStore, type StoredPageRequest } from "./conversation-store.js";
 import { normalizeJob, normalizeJobRun } from "./job-records.js";
+import { splitLegacyChat } from "./legacy-conversations.js";
 import { normalizeTrigger, normalizeTriggerEvent, normalizeTriggerRun } from "./trigger-records.js";
 import { normalizeQueuedMessage } from "./message-queue.js";
 import { normalizeScheduledMessage } from "./message-schedule.js";
@@ -66,11 +68,13 @@ import {
   MemoryNewerSchemaError,
   MemoryStore,
   renderMemoryForPrompt,
+  splitLegacyMemory,
 } from "./memory/index.js";
 import { backUpBeforeUpgrade, IntactDatabaseError } from "./sqlite-backup.js";
 import {
   CIRCLE_CONFIG_DIRECTORY,
   CIRCLE_DECISION_USAGE_DIRECTORY,
+  migrateStorageFolders,
   WISP_CONFIG_DIRECTORY,
   WISP_SESSIONS_DIRECTORY,
 } from "./storage-layout.js";
@@ -184,6 +188,8 @@ export class ConversationRepository {
 
   async load(): Promise<void> {
     await mkdir(this.dataDirectory, { recursive: true });
+    // Before anything creates the folders under their new names.
+    await migrateStorageFolders(this.dataDirectory);
     try {
       this.profile = normalizeUserProfile(
         JSON.parse(await readFile(path.join(this.dataDirectory, "user-profile.json"), "utf8")),
@@ -209,10 +215,16 @@ export class ConversationRepository {
     try {
       store = await this.openStore();
       if (store.isEstablished()) stored = this.parsePersistedState(store.read());
+      if (stored && store.hasJsonRecords()) {
+        // Records from before they were stored as columns: rewrite them all at once.
+        store.rebuild(stored, {
+          scheduled: await this.readScheduledMessages(),
+          queued: await this.readQueuedMessages(),
+        });
+      }
     } catch (error) {
-      // Written by a newer app version or one older than the oldest it opens, or
-      // not backed up before an upgrade: the file is fine, so leave it in place
-      // and refuse to start.
+      // Written by a newer app version, or not backed up before an upgrade:
+      // the file is fine, so leave it in place and refuse to start.
       if (error instanceof IntactDatabaseError) throw error;
       // Unreadable or invalid: keep the file for inspection and start with an
       // empty store.
@@ -222,10 +234,54 @@ export class ConversationRepository {
     }
     if (stored) {
       this.state = stored;
+      this.addMissingCircleSessions(store);
       await this.ensureAllDirectories();
     }
     // Memory from a newer version stops the start here, rather than at a Wisp's first turn.
-    await this.openMemory();
+    await this.importLegacyMemory();
+  }
+
+  /**
+   * Turns the saved memory of every Wisp and the profile's background and
+   * response preferences into memory entries, once. Those fields are no longer
+   * read otherwise, so they are taken from the files as they were saved.
+   */
+  private async importLegacyMemory(): Promise<void> {
+    const memory = await this.openMemory();
+    if (!memory.needsLegacyImport()) return;
+    const profile = await readLegacyFields(path.join(this.dataDirectory, "user-profile.json"));
+    const wisps = await Promise.all(
+      Object.values(this.state.wisps).map(async ({ wisp, storageId }) => {
+        const settings = await readLegacyFields(path.join(this.configRoot, storageId, CONTEXT_SETTINGS_FILE));
+        return { wispId: wisp.id, lines: splitLegacyMemory(legacyText(settings.memory)) };
+      }),
+    );
+    memory.importLegacy({
+      user: [legacyText(profile.aboutYou), legacyText(profile.responsePreferences)].flatMap(splitLegacyMemory),
+      wisps,
+    });
+  }
+
+  /** Gives each circle member a session there; circles made before circles had agents have none. */
+  private addMissingCircleSessions(store: ConversationStore): void {
+    const changed: ConversationRecord[] = [];
+    for (const record of Object.values(this.state.conversations)) {
+      if (record.chat.kind !== "circle") continue;
+      const missing = record.chat.memberIds.filter((wispId) => !record.sessions[wispId]);
+      if (!missing.length) continue;
+      changed.push({ ...record, sessions: { ...record.sessions, ...this.newSessions(missing) } });
+    }
+    if (!changed.length) return;
+    store.transaction(() => {
+      for (const record of changed) store.putConversation(record);
+    });
+    this.state = {
+      ...this.state,
+      conversations: {
+        ...this.state.conversations,
+        ...Object.fromEntries(changed.map((record) => [record.chat.id, record])),
+      },
+    };
   }
 
   /**
@@ -1547,7 +1603,10 @@ export class ConversationRepository {
     return this.now().toISOString().replaceAll(":", "-");
   }
 
-  /** Validates stored state. */
+  /**
+   * Validates stored state. Records saved before Wisps were stored apart from
+   * conversations are split into a Wisp and its conversation.
+   */
   private parsePersistedState(value: unknown): PersistedConversationState {
     const raw = this.stateRecord(value);
     if (typeof raw.initialized !== "boolean") throw new Error("Invalid state");
@@ -1567,6 +1626,10 @@ export class ConversationRepository {
     }
     for (const [id, value] of Object.entries(this.stateRecord(raw.conversations))) {
       const record = this.stateRecord(value);
+      if (record.storageId === undefined) {
+        this.upgradeLegacyRecord(state, id, record);
+        continue;
+      }
       const chat = normalizeChatSummary(record.chat);
       if (chat.id !== id) throw new Error("Invalid state");
       const createdAt = this.timestampOf(record.createdAt);
@@ -1583,6 +1646,54 @@ export class ConversationRepository {
     }
     validateRecords(state);
     return state;
+  }
+
+  /**
+   * Splits a record from before Wisps were stored apart. One ID named all of
+   * a Wisp's folders, so it keeps naming them: the Wisp's settings, its
+   * conversation's workspace, and its session there.
+   */
+  private upgradeLegacyRecord(state: PersistedConversationState, id: string, record: Record<string, unknown>): void {
+    const { chat: legacyChat, wisp } = splitLegacyChat(record.chat);
+    if (legacyChat.id !== id) throw new Error("Invalid state");
+    const createdAt = this.timestampOf(record.createdAt);
+    const chat = { ...legacyChat, createdAt };
+    const updatedAt = this.timestampOf(record.updatedAt);
+    if (!wisp) {
+      if (record.sessionId !== null) throw new Error("Invalid state");
+      state.conversations[id] = {
+        chat,
+        storageId: normalizeConversationId(this.createId()),
+        sessions: {},
+        createdAt,
+        updatedAt,
+      };
+      return;
+    }
+    const storageId = normalizeConversationId(record.sessionId);
+    state.wisps[id] = {
+      wisp,
+      storageId,
+      modelOverride: normalizeSelection(record.modelOverride),
+      createdAt,
+      updatedAt,
+    };
+    state.conversations[id] = {
+      chat,
+      storageId,
+      sessions: {
+        [id]: {
+          sessionId: storageId,
+          piSessionId: typeof record.piSessionId === "string" ? normalizeConversationId(record.piSessionId) : null,
+          piSessionFile:
+            typeof record.piSessionFile === "string"
+              ? this.relocatedPiSessionFile(storageId, record.piSessionFile)
+              : null,
+        },
+      },
+      createdAt,
+      updatedAt,
+    };
   }
 
   private parseSessions(value: unknown): Record<WispId, ParticipantSession> {
@@ -1774,4 +1885,18 @@ function storedPageRequest(request: MessagePageRequest): StoredPageRequest {
 
 function withFallback(fallback: WispFallback | undefined): { fallback?: WispFallback } {
   return fallback === undefined ? {} : { fallback };
+}
+
+/** A settings file's keys as they were saved; nothing when it is missing or unreadable. */
+async function readLegacyFields(file: string): Promise<Record<string, unknown>> {
+  try {
+    const value: unknown = JSON.parse(await readFile(file, "utf8"));
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function legacyText(value: unknown): string {
+  return typeof value === "string" ? value : "";
 }

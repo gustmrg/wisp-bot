@@ -77,7 +77,7 @@ export type ConnectionPhase =
  * or stopped, Node.js is missing or too old, the server speaks another
  * protocol, it is another server than the one paired, another service
  * answers on the server's port, the setup failed, or this computer's data was
- * saved by a version of Wisp Bot too old or too new for this one to open.
+ * saved by a newer version of Wisp Bot, which this one cannot open.
  */
 export type ConnectionFailure =
   | "unreachable"
@@ -91,7 +91,6 @@ export type ConnectionFailure =
   | "wrong_server"
   | "wrong_port"
   | "install"
-  | "data_too_old"
   | "data_too_new";
 
 /**

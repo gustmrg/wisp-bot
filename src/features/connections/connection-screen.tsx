@@ -428,42 +428,31 @@ export function ConnectionScreen({
       </Button>
     );
     aside = useLocal;
-  } else if (status.phase === "error" && (status.failure === "data_too_old" || status.failure === "data_too_new")) {
+  } else if (status.phase === "error" && status.failure === "data_too_new") {
     // Only this computer's own server reports its data: it waits for the person instead of retrying.
-    const older = status.failure === "data_too_old";
     tone = "error";
     icon = <DatabaseIcon aria-hidden="true" className="size-5" />;
-    title = older ? "This computer's data is from an older version" : "This computer's data is from a newer version";
-    text = older
-      ? `Wisp Bot ${APP_METADATA.version} cannot open the Wisps and conversations on this computer.`
-      : `They were saved by a newer Wisp Bot than ${APP_METADATA.version}, which cannot open them.`;
+    title = "This computer's data is from a newer version";
+    text = `It was saved by a newer Wisp Bot than ${APP_METADATA.version}, which cannot open it.`;
     body = (
       <>
         <Guidance message={status.message} />
         <Note icon={<InfoIcon aria-hidden="true" className="size-3.5" />} title="Your data is safe">
-          Nothing was changed or deleted.{" "}
-          {older ? (
-            <>
-              Install the version named above, open Wisp Bot once so it updates the data, then install this version
-              again and choose <strong className="font-medium">Try again</strong>.
-            </>
-          ) : (
-            "Install the latest version to keep using it."
-          )}{" "}
-          Or start fresh: the data is set aside, not deleted.
+          Nothing was changed or deleted. Install the latest version to keep using it, or start fresh: the data is set
+          aside, not deleted.
         </Note>
       </>
     );
     actions = (
       <>
         <a
-          href={older ? `${WISP_REPOSITORY_URL}/releases` : `${WISP_REPOSITORY_URL}/releases/latest`}
+          href={`${WISP_REPOSITORY_URL}/releases/latest`}
           target="_blank"
           rel="noreferrer"
           className={buttonVariants()}
         >
           <ExternalLinkIcon aria-hidden="true" />
-          {older ? "Open the releases page" : "Get the latest version"}
+          Get the latest version
         </a>
         <Button type="button" variant="outline" disabled={busy} onClick={() => void retryNow()}>
           <RefreshCwIcon aria-hidden="true" />

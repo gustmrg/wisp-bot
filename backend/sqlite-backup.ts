@@ -2,12 +2,8 @@ import { readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-/**
- * Why an intact database was not opened: a newer app version wrote it, a
- * version older than the oldest this build opens wrote it, or it could not be
- * backed up before an upgrade.
- */
-export type IntactDatabaseReason = "too_new" | "too_old" | "backup_failed";
+/** Why an intact database was not opened: a newer app version wrote it, or it could not be backed up before an upgrade. */
+export type IntactDatabaseReason = "too_new" | "backup_failed";
 
 /**
  * Thrown when a database could not be opened but its file is intact. The file

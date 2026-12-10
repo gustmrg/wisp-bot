@@ -159,9 +159,8 @@ async function main(): Promise<void> {
  * stop restarting the server and let the person decide what to do with it.
  */
 function dataFailureEvent(error: unknown): string | undefined {
-  if (!(error instanceof IntactDatabaseError) || error.reason === "backup_failed") return undefined;
-  const failure = error.reason === "too_old" ? "data_too_old" : "data_too_new";
-  return `${JSON.stringify({ event: "server_failed", failure, file: error.filePath })}\n`;
+  if (!(error instanceof IntactDatabaseError) || error.reason !== "too_new") return undefined;
+  return `${JSON.stringify({ event: "server_failed", failure: "data_too_new", file: error.filePath })}\n`;
 }
 
 if (require.main === module) {

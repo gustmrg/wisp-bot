@@ -726,8 +726,8 @@ export class ConnectionManager {
 
   /**
    * Sets aside the database Wisps on this computer could not open, because a
-   * version of Wisp Bot too old or too new saved it, and starts them with new
-   * data. The old file stays beside the new one.
+   * newer version of Wisp Bot saved it, and starts them with new data. The old
+   * file stays beside the new one.
    */
   startFresh(): Promise<ConnectionsView> {
     return this.serialized(async () => {
@@ -895,7 +895,7 @@ export class ConnectionManager {
         if (profile.kind === "url") return directTransport(profile.url);
         const running = await localServer.ensureRunning().catch((error: unknown) => {
           // Starting again would fail the same way: wait for the person to decide.
-          if (error instanceof LocalServerDataError) throw new FatalTransportError(error.message, error.failure);
+          if (error instanceof LocalServerDataError) throw new FatalTransportError(error.message, "data_too_new");
           throw error;
         });
         return {

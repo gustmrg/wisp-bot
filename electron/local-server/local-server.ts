@@ -16,21 +16,12 @@ const ADMIN_TIMEOUT_MS = 30_000;
 /** The databases a server may report it cannot open, relative to the data directory. */
 const SET_ASIDE_FILES = [path.join("backend", "conversations.sqlite"), "server.sqlite"];
 
-export type LocalDataFailure = "data_too_old" | "data_too_new";
-
 /**
- * The server stopped because its data was saved by a version of Wisp Bot this
- * build cannot read. Starting it again fails the same way until the person
- * opens the data with another version or starts fresh.
+ * The server stopped because its data was saved by a newer version of Wisp Bot,
+ * which this build cannot read. Starting it again fails the same way until the
+ * person installs that version or starts fresh.
  */
-export class LocalServerDataError extends Error {
-  constructor(
-    message: string,
-    readonly failure: LocalDataFailure,
-  ) {
-    super(message);
-  }
-}
+export class LocalServerDataError extends Error {}
 
 /**
  * How other devices reach the server while remote access to this computer is
@@ -170,7 +161,7 @@ export class ChildProcessLocalServer implements LocalServer {
     child.stderr.on("data", (chunk: string) => {
       stderr = (stderr + chunk).slice(-4096);
     });
-    let dataFailure: LocalDataFailure | undefined;
+    let newerData = false;
     const localPairingCode = Array.from({ length: 26 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
     child.stdin.on("error", () => undefined);
     child.stdin.write(
@@ -197,8 +188,8 @@ export class ChildProcessLocalServer implements LocalServer {
         if (event?.event === "server_failed") {
           const failed = event as { failure?: unknown; file?: unknown };
           const file = typeof failed.file === "string" ? this.dataFile(failed.file) : undefined;
-          if ((failed.failure === "data_too_old" || failed.failure === "data_too_new") && file) {
-            dataFailure = failed.failure;
+          if (failed.failure === "data_too_new" && file) {
+            newerData = true;
             this.unreadableData = file;
           }
           return;
@@ -232,7 +223,7 @@ export class ChildProcessLocalServer implements LocalServer {
         const message = reason
           ? `Wisps on this computer could not start: ${reason}`
           : "Wisps on this computer stopped.";
-        reject(dataFailure ? new LocalServerDataError(message, dataFailure) : new Error(message));
+        reject(newerData ? new LocalServerDataError(message) : new Error(message));
       });
     });
     void exited.then(() => {
