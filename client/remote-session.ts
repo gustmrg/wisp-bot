@@ -92,6 +92,12 @@ export interface RemoteSessionOptions {
   /** Authenticate with HttpOnly cookies, as the browser app does. */
   cookies?: boolean;
   onStatus(phase: RemoteSessionPhase, message?: string, failure?: RemoteSessionFailure): void;
+  /**
+   * The transport's pairing codes need no person, as with the desktop app's
+   * own server: when the server turns away the session this device kept, such
+   * as one that expired while the app was closed, it pairs again by itself.
+   */
+  pairsByItself?: boolean;
   /** Called as each attempt to connect moves on. */
   onStage?(stage: RemoteSessionStage): void;
   /** Called when attempt `attempt` (from 1) failed and the next one starts in `delayMs`. */
@@ -341,6 +347,7 @@ export class RemoteSession {
     this.attempt = 0;
     while (!signal.aborted) {
       let waitForUser = false;
+      let pairedNow = false;
       try {
         this.options.onStage?.("transport");
         if (!this.transport) {
@@ -367,12 +374,15 @@ export class RemoteSession {
         this.client = client;
         if (!this.options.credentials.load()) {
           this.options.onStage?.("pair");
-          const code = this.pairingCode || (this.autoPair ? await transport.requestPairingCode?.(signal) : undefined);
+          const code =
+            this.pairingCode ||
+            (this.autoPair || this.options.pairsByItself ? await transport.requestPairingCode?.(signal) : undefined);
           this.pairingCode = undefined;
           if (!code) {
             this.requirePairing("Enter a pairing code from `wispctl pair` on the server.");
             waitForUser = true;
           } else {
+            pairedNow = true;
             await client.pair(code, this.deviceName ?? this.options.deviceName);
             // Paired again: nothing from before can be replayed.
             this.cursor = undefined;
@@ -422,6 +432,11 @@ export class RemoteSession {
           this.options.onStatus("error", error.message, failureOf(error));
           waitForUser = true;
         } else if (error instanceof RemoteError && error.code === "unauthorized") {
+          if (this.options.pairsByItself && !pairedNow) {
+            // A fresh code is at hand; only one the server just refused stops here.
+            await this.options.credentials.save(undefined);
+            continue;
+          }
           this.requirePairing(
             this.everConnected
               ? undefined
