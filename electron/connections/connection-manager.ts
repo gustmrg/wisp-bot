@@ -881,6 +881,8 @@ export class ConnectionManager {
     const session = new RemoteSession({
       serverName: local ? "Wisp on this computer" : profile.name,
       deviceName: this.options.deviceName,
+      // This app's own server hands it a pairing code whenever it asks.
+      pairsByItself: local,
       openTransport: async (signal) => {
         if (profile.kind === "ssh") {
           // Connecting may have found the server on another port since this session started.

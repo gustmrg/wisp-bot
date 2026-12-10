@@ -69,9 +69,11 @@ function session(
     openTransport?: () => Promise<RemoteTransport>;
     backoffMs?: () => number;
     wakeCheck?: { answerMs: number; quietMs: number };
+    credentials?: DeviceCredentials;
+    pairsByItself?: boolean;
   } = {},
 ) {
-  let stored: DeviceCredentials | undefined;
+  let stored: DeviceCredentials | undefined = overrides.credentials;
   const phases: Array<[RemoteSessionPhase, string | undefined]> = [];
   const events: Array<[string, unknown]> = [];
   let resets = 0;
@@ -98,6 +100,7 @@ function session(
     onReset: () => resets++,
     backoffMs: overrides.backoffMs ?? (() => 50),
     ...(overrides.wakeCheck ? { wakeCheck: overrides.wakeCheck } : {}),
+    ...(overrides.pairsByItself ? { pairsByItself: true } : {}),
   });
   cleanups.push(() => instance.stop());
   return {
@@ -277,6 +280,45 @@ describe("RemoteSession", () => {
     client.instance.start();
     await waitUntil(() => client.phase() === "connected", "pairing again on request");
     expect(codes).toBe(2);
+  });
+
+  it("pairs again by itself when its own server turns away the session it kept, such as an expired one", async () => {
+    const { server, directory } = await setup();
+    let codes = 0;
+    const requestPairingCode = () => {
+      codes++;
+      return pairCode(directory);
+    };
+    const first = session(server.url, { requestPairingCode });
+    first.instance.start();
+    await waitUntil(() => first.phase() === "connected", "the first connection");
+    const kept = first.credentials()!;
+    await first.instance.stop();
+    // While the app was closed, the server stopped accepting the device's session.
+    await adminRequest(directory, { command: "revoke", deviceId: kept.deviceId });
+
+    const reopened = session(server.url, { requestPairingCode, credentials: kept, pairsByItself: true });
+    reopened.instance.start();
+
+    await waitUntil(() => reopened.phase() === "connected", "pairing again by itself");
+    expect(codes).toBe(2);
+    expect(reopened.credentials()?.deviceId).not.toBe(kept.deviceId);
+    expect(reopened.phases.map(([phase]) => phase)).not.toContain("pairing_required");
+  });
+
+  it("stops at pairing when a code it got by itself is turned away, instead of asking again", async () => {
+    const { server } = await setup();
+    let codes = 0;
+    const client = session(server.url, {
+      requestPairingCode: async () => {
+        codes++;
+        return "WRONG-CODE";
+      },
+      pairsByItself: true,
+    });
+    client.instance.start();
+    await waitUntil(() => client.phase() === "pairing_required", "pairing to be required");
+    expect(codes).toBe(1);
   });
 
   it("refuses a server whose identity differs from the one it paired with", async () => {
