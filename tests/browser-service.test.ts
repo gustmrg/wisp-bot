@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BROWSER_TOOL, BrowserService, sensitiveAction } from "../backend/browser-service.js";
+import { BROWSER_TOOL, BrowserService, purchaseAction, sensitiveAction } from "../backend/browser-service.js";
 import {
   BROWSER_PROFILE_DIRECTORY,
   type BrowserProcess,
@@ -79,6 +79,7 @@ async function setup(
     browserPersistentProfile?: boolean;
     runtime?: ContainerRuntimeStatus;
     answer?: (request: Request) => Answer | undefined;
+    values?: Record<string, string>;
   } = {},
 ) {
   const root = await mkdtemp(path.join(os.tmpdir(), "wisp-browser-"));
@@ -101,16 +102,20 @@ async function setup(
   );
   const driver = fakeDriver(options.answer ?? (() => ({ ok: true, result: PAGE })));
   const authorize = vi.fn(async (_request: { category: string; summary: string; scope: unknown }) => undefined);
+  const requestCredential = vi.fn(
+    async (_request: { category: string; summary: string; scope: unknown; credential?: unknown }) =>
+      options.values ?? { username: "ana@example.com", password: "s3cret" },
+  );
   const service = new BrowserService({
     resolveWisp: (id) => {
       if (id !== "atlas") throw new Error("not a Wisp");
       return wisp;
     },
-    authorizationBroker: { authorize },
+    authorizationBroker: { authorize, requestCredential },
     manager: driver.manager,
     runtime: { status: async () => options.runtime ?? { available: true, name: "host", version: "1.65.1" } },
   });
-  return { service, authorize, wisp, ...driver };
+  return { service, authorize, requestCredential, wisp, ...driver };
 }
 
 type BrowserTool = {
@@ -200,7 +205,7 @@ describe("BrowserService", () => {
   it("asks before submitting a data-sending form, and not before clicking ordinary buttons or following links", async () => {
     let info: { kind: string; label: string; form: { method: string; password: boolean } | null } = {
       kind: "submit",
-      label: "Place order",
+      label: "Add to cart",
       form: { method: "post", password: false },
     };
     const { service, authorize, requests } = await setup({
@@ -213,7 +218,7 @@ describe("BrowserService", () => {
     expect(authorize).toHaveBeenLastCalledWith(
       expect.objectContaining({
         category: "browser_submit",
-        summary: "Send a form with “Place order” on shop.example.com",
+        summary: "Send a form with “Add to cart” on shop.example.com",
         scope: { kind: "browser", value: "shop.example.com" },
       }),
       undefined,
@@ -229,13 +234,111 @@ describe("BrowserService", () => {
     expect(authorize).toHaveBeenLastCalledWith(expect.objectContaining({ category: "browser" }), undefined);
   });
 
+  it("refuses purchase steps without acting, even when the policy would allow them", async () => {
+    let info: Record<string, unknown> = {
+      kind: "button",
+      label: "Comprar agora",
+      form: null,
+      url: "https://www.amazon.com.br/dp/B0TEST",
+    };
+    const { service, authorize, requests, manager } = await setup({
+      answer: (request) => (request.action === "describe" ? { ok: true, result: info } : { ok: true, result: PAGE }),
+    });
+    const tool = await browserTool(service);
+
+    // An ordinary button, not a form: the page's script places the order.
+    await expect(tool.execute("call-1", { action: "click", ref: "e5" })).rejects.toThrow(
+      "Wisp never finishes a purchase",
+    );
+    expect(authorize).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        category: "browser_purchase",
+        summary: "Buy with “Comprar agora” on www.amazon.com.br",
+        scope: { kind: "browser", value: "www.amazon.com.br" },
+      }),
+      undefined,
+    );
+
+    info = { kind: "field", label: "Card number", form: null, url: "https://www.amazon.com.br/checkout/p/p-1/spc" };
+    await expect(tool.execute("call-2", { action: "type", ref: "e6", text: "4111" })).rejects.toThrow(
+      "Wisp never finishes a purchase",
+    );
+    await expect(tool.execute("call-3", { action: "select", ref: "e7", values: ["PIX"] })).rejects.toThrow(
+      "Wisp never finishes a purchase",
+    );
+    expect(requests.map(({ action }) => action)).toEqual(["describe", "describe", "describe"]);
+
+    await expect(
+      tool.execute("call-4", { action: "open", url: "https://shop.example.com/checkouts/c1" }),
+    ).rejects.toThrow("Wisp never finishes a purchase");
+    expect(authorize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: "browser_purchase", summary: "Open the checkout on shop.example.com" }),
+      undefined,
+    );
+    expect(manager.startBrowser).toHaveBeenCalledTimes(1);
+    expect(requests).toHaveLength(3);
+  });
+
+  it("tells purchase steps from building a cart", () => {
+    const product = "https://www.amazon.com.br/dp/B0TEST";
+    const click = { action: "click" } as const;
+    const button = (label: string, extra: Record<string, unknown> = {}) => ({
+      kind: "button" as const,
+      label,
+      form: null,
+      url: product,
+      ...extra,
+    });
+
+    for (const label of ["Comprar agora", "Finalizar pedido", "Fechar pedido", "Place your order", "Buy Now"]) {
+      expect(purchaseAction(click, button(label)), label).toBe(`Buy with “${label}” on www.amazon.com.br`);
+    }
+    // An image button named only by its id or name.
+    expect(purchaseAction(click, button("", { hint: "buy-now-button submit.buy-now" }))).toBeDefined();
+    expect(purchaseAction(click, button("", { hint: "placeYourOrder1" }))).toBeDefined();
+    expect(
+      purchaseAction(
+        click,
+        button("Continuar", { kind: "link", href: "https://www.amazon.com.br/checkout/entry/cart" }),
+      ),
+    ).toBe("Go to the checkout on www.amazon.com.br");
+    expect(
+      purchaseAction(click, {
+        ...button("Continuar", { kind: "submit" }),
+        form: { method: "post", password: false, action: "https://shop.example.com/checkout" },
+      }),
+    ).toBeDefined();
+    expect(
+      purchaseAction(click, button("Menu", { url: "https://www.amazon.com.br/gp/buy/spc/handlers/display.html" })),
+    ).toBe("Act on the checkout page on www.amazon.com.br");
+    expect(
+      purchaseAction(
+        { action: "type", submit: false },
+        button("CVV", { kind: "field", url: "https://shop.example.com/checkout" }),
+      ),
+    ).toBeDefined();
+
+    expect(purchaseAction(click, button("Adicionar ao carrinho", { hint: "add-to-cart-button" }))).toBeUndefined();
+    expect(
+      purchaseAction(click, button("Ver carrinho", { kind: "link", href: "https://www.amazon.com.br/cart" })),
+    ).toBeUndefined();
+    expect(
+      purchaseAction(
+        click,
+        button("Comprar novamente", { kind: "link", href: "https://www.amazon.com.br/gp/buyagain" }),
+      ),
+    ).toBeUndefined();
+    expect(purchaseAction(click, button("Excluir", { url: "https://www.amazon.com.br/cart" }))).toBeUndefined();
+    expect(purchaseAction({ action: "type", submit: true }, button("Pesquisar", { kind: "field" }))).toBeUndefined();
+  });
+
   it("does not click when the user denies it", async () => {
     const { service, authorize, requests } = await setup({
       answer: (request) =>
         request.action === "describe"
           ? {
               ok: true,
-              result: { kind: "submit", label: "Buy", form: { method: "post", password: false }, url: PAGE.url },
+              result: { kind: "submit", label: "Save", form: { method: "post", password: false }, url: PAGE.url },
             }
           : { ok: true, result: PAGE },
     });
@@ -246,7 +349,7 @@ describe("BrowserService", () => {
     expect(requests.map(({ action }) => action)).toEqual(["describe"]);
   });
 
-  it("tells what asks: forms sent with POST or a password, and typed passwords, not ordinary buttons", () => {
+  it("tells what asks: forms sent with POST or a password, not ordinary buttons", () => {
     const at = { url: "https://example.com/login" };
     const get = { method: "get", password: false };
     const post = { method: "post", password: false };
@@ -270,9 +373,101 @@ describe("BrowserService", () => {
     );
     // Enter outside a form runs whatever the page does with it.
     expect(sensitiveAction(type(true), { kind: "field", label: "Message", form: null, ...at })).toBeDefined();
-    expect(sensitiveAction(type(false), { kind: "password", label: "", form: post, ...at })).toBe(
-      "Type a password on example.com",
+  });
+
+  it("signs in with values from a card, which the model never sees", async () => {
+    const login = "https://shop.example.com/login";
+    const form = { method: "post", password: true };
+    const fields: Record<string, Record<string, unknown>> = {
+      e1: { kind: "field", label: "Email", form, url: login },
+      e2: { kind: "password", label: "Password", form, url: login },
+    };
+    const { service, authorize, requestCredential, requests } = await setup({
+      answer: (request) =>
+        request.action === "describe"
+          ? { ok: true, result: fields[request.ref as string] }
+          : {
+              ok: true,
+              result: {
+                ...PAGE,
+                url: "https://shop.example.com/account",
+                snapshot: '- textbox "Password": s3cret\n- heading "Olá, ana@example.com"',
+              },
+            },
+    });
+    const tool = await browserTool(service);
+
+    const result = await tool.execute("call-1", {
+      action: "sign_in",
+      fields: [
+        { ref: "e1", kind: "username" },
+        { ref: "e2", kind: "password" },
+      ],
+      submit: true,
+    });
+
+    expect(requestCredential).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: BROWSER_TOOL,
+        category: "browser_credential",
+        summary: "Sign in on shop.example.com",
+        scope: { kind: "browser", value: "shop.example.com" },
+        credential: { fields: ["username", "password"] },
+      }),
+      undefined,
     );
+    expect(authorize).not.toHaveBeenCalled();
+    expect(requests.slice(2)).toEqual([
+      {
+        id: 3,
+        action: "sign_in",
+        origin: "https://shop.example.com",
+        fields: [
+          { ref: "e1", kind: "username", value: "ana@example.com" },
+          { ref: "e2", kind: "password", value: "s3cret" },
+        ],
+        submit: true,
+      },
+    ]);
+    const text = result.content[0]!.text!;
+    expect(text).toContain("The user's sign-in values were typed into the page");
+    expect(text).not.toContain("s3cret");
+    // A username is not secret, and pages show it once signed in.
+    expect(text).toContain("ana@example.com");
+  });
+
+  it("refuses a password typed by the model, and sign-ins it cannot keep to one secure page", async () => {
+    let fields: Record<string, Record<string, unknown>> = {};
+    const { service, authorize, requestCredential, requests } = await setup({
+      answer: (request) =>
+        request.action === "describe"
+          ? { ok: true, result: fields[request.ref as string] }
+          : { ok: true, result: PAGE },
+    });
+    const tool = await browserTool(service);
+    const login = "https://shop.example.com/login";
+
+    fields = { e2: { kind: "password", label: "Password", form: null, url: login } };
+    await expect(tool.execute("call-1", { action: "type", ref: "e2", text: "s3cret" })).rejects.toThrow(
+      "action=sign_in",
+    );
+    expect(authorize).not.toHaveBeenCalled();
+
+    const signIn = (...kinds: Array<[string, string]>) =>
+      tool.execute("call-2", { action: "sign_in", fields: kinds.map(([ref, kind]) => ({ ref, kind })) });
+    fields = { e1: { kind: "field", label: "Email", form: null, url: login } };
+    await expect(signIn(["e1", "password"])).rejects.toThrow("is not a password field");
+    await expect(signIn(["e1", "username"], ["e1", "username"])).rejects.toThrow("once");
+    fields = { e1: { kind: "field", label: "Email", form: null, url: "http://shop.example.com/login" } };
+    await expect(signIn(["e1", "username"])).rejects.toThrow("https");
+    fields = { e1: { kind: "field", label: "Email", form: null, url: "https://shop.example.com/checkout" } };
+    await expect(signIn(["e1", "username"])).rejects.toThrow("Wisp never finishes a purchase");
+    expect(requestCredential).not.toHaveBeenCalled();
+
+    fields = { e1: { kind: "field", label: "Email", form: null, url: login } };
+    requestCredential.mockRejectedValueOnce(new Error("The tool action was denied."));
+    await expect(signIn(["e1", "username"])).rejects.toThrow("denied");
+    expect(requests.map(({ action }) => action).filter((action) => action !== "describe")).toEqual([]);
   });
 
   it("saves each screenshot under a dated name in the workspace, and returns it to a model that can see images", async () => {
@@ -407,9 +602,10 @@ describe("BrowserService", () => {
 });
 
 describe("browser policy", () => {
-  it("allows reading and navigation, asks before submitting forms or passwords, and requires browser scope", () => {
+  it("allows reading and navigation, asks before submitting forms or passwords, blocks purchases, and requires browser scope", () => {
     expect(evaluateToolPolicy("browser", "browser")).toBe("allow");
     expect(evaluateToolPolicy("browser_submit", "browser")).toBe("ask");
+    expect(evaluateToolPolicy("browser_purchase", "browser")).toBe("block");
     expect(evaluateToolPolicy("browser", "workspace_path")).toBe("block");
     expect(evaluateToolPolicy("browser_submit", "workspace_path")).toBe("block");
   });

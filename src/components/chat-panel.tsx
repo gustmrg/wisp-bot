@@ -13,7 +13,7 @@ import { ArrowDownIcon, ChevronLeftIcon, SettingsIcon } from "lucide-react";
 import type { ChatView, Message, Wisp, WispCollection } from "@/chat-data";
 import type { ManagedConversationStatus } from "../../shared/conversations";
 import type { QueuedMessage } from "../../shared/message-queue";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../shared/tool-policy";
+import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../shared/tool-policy";
 import type { ToolCallVisibility } from "@/lib/app-preferences";
 import { approvalWispName, chatName } from "@/lib/chat-schema";
 import { circleStarters, conversationStarters } from "@/lib/conversation-starters";
@@ -201,7 +201,7 @@ interface ChatPanelProps {
   voice?: VoiceInputSettings;
   onConfigureVoice?: () => void;
   onRetry: (messageId: string | undefined) => void;
-  onResolveApproval: (request: ToolApprovalRequest, decision: ToolApprovalDecision) => ApprovalAnswer;
+  onResolveApproval: (request: ToolApprovalRequest, answer: ToolApprovalAnswer) => ApprovalAnswer;
   onSend: (text: string) => void;
   /** Scheduled messages for every Wisp; absent when the backend cannot schedule them. */
   scheduledMessages?: ScheduledMessagesController;
@@ -727,7 +727,7 @@ function ChatPanel({
                   key={request.approvalId}
                   request={request}
                   wispName={approvalWispName(chat, request, wisps)}
-                  onResolve={(decision) => onResolveApproval(request, decision)}
+                  onResolve={(answer) => onResolveApproval(request, answer)}
                 />
               ))
             )}

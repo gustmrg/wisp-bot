@@ -240,8 +240,35 @@ from the browser subprocess environment.
 
 Opening and reading pages, following links, clicking ordinary buttons, and
 typing into ordinary fields run without asking (`browser`); sending a form
-other than a GET search, and typing a password ask first (`browser_submit`),
-unless **Allow everything** is on for that Wisp. Downloads are saved with
+other than a GET search asks first (`browser_submit`), unless **Allow
+everything** is on for that Wisp, or the person chose **Always allow on
+{site}** on a card for that exact host. Allowed hosts are kept per Wisp in
+its `tool-policy.json`, with at most 100. Only that card adds one, and saving
+**Access** only removes the ones the person names, so a site allowed while
+the settings are open is kept. Allowed sites never cover
+`browser_purchase` or `browser_credential`, and job runs follow the tools
+approved with the job instead.
+
+The model never types a password. To sign in, it names the fields, and a
+sign-in card asks the person for the values (`browser_credential`). The card
+always asks: **Allow everything**, **Allow all**, and a job's approved tools
+never answer it, and a job cannot sign in. Wisp checks that the fields are on
+one `https` page, and that each is a password field exactly when it is named as
+one. The values travel in the approval answer over IPC or HTTP, are held in
+memory only until the browser types them, and never enter events, the audit
+log, the transcript, or the model's input. Before typing, the driver checks that
+the page still has the origin the card named. Every page snapshot replaces the
+contents of password fields with `[hidden]`, since Chromium's accessibility
+snapshot shows them in plain text, and the sign-in result also hides a typed
+code. Wisp does not store sign-in values; with **Keep browser profile**, the
+site's cookies keep the session. Purchases are always yours
+to finish (`browser_purchase`): Wisp refuses buying, placing an order, going
+to a checkout, and any click, typing, or choice on a checkout page, even with
+**Allow everything** on. It recognizes these by button text and element
+names in Portuguese and English ("Comprar agora", "Finalizar pedido",
+"Place your order") and by checkout addresses (a `checkout` path segment, or
+`/gp/buy/`). This is a heuristic: a button it misses that leads to a
+checkout page still stops the next action there. Downloads are saved with
 sanitized unique filenames into `downloads/` inside the Wisp's workspace or
 bound project folder, and JavaScript dialogs are dismissed. Screenshots are
 saved as dated JPEG files into `screenshots/` in the same folder, never

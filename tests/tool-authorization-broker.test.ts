@@ -1,11 +1,11 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { evaluateToolPolicy, ToolAuthorizationBroker } from "../backend/tool-authorization-broker.js";
-import { WispToolPolicyStore } from "../backend/wisp-tool-policy-store.js";
+import { WISP_TOOL_POLICY_FILE, WispToolPolicyStore } from "../backend/wisp-tool-policy-store.js";
 import type { ConversationAgentEvent } from "../shared/contracts.js";
 import { mcpToolAlias } from "../shared/mcp.js";
 import { registerDynamicToolMetadata, resetDynamicToolMetadata } from "../shared/tool-catalog.js";
@@ -33,6 +33,7 @@ describe("tool policy", () => {
     expect(evaluateToolPolicy("browser", "browser")).toBe("allow");
     expect(evaluateToolPolicy("browser_submit", "browser")).toBe("ask");
     expect(evaluateToolPolicy("browser_submit", "workspace_path")).toBe("block");
+    expect(evaluateToolPolicy("browser_purchase", "browser")).toBe("block");
 
     expect(evaluateToolPolicy("save_skill", "skill")).toBe("ask");
     expect(evaluateToolPolicy("save_skill", "workspace_path")).toBe("block");
@@ -623,6 +624,170 @@ describe("tool policy", () => {
     broker.dispose();
   });
 
+  it("lets the person always allow forms on one site for one Wisp, while other sites and purchases still ask or stop", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-sites-"));
+    const wispPolicies = new WispToolPolicyStore((wispId) => path.join(directory, wispId));
+    const events: ConversationAgentEvent[] = [];
+    let nextId = 0;
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+      createId: () => `id-${++nextId}`,
+      selectWindowId: () => 1,
+      wispPolicies,
+    });
+    const submit = (host: string, wispId = "one") => ({
+      conversationId: wispId,
+      wispId,
+      toolCallId: "call",
+      toolName: "browser",
+      category: "browser_submit" as const,
+      summary: "Send a form with “Add to cart”",
+      scope: { kind: "browser" as const, value: host },
+    });
+    const asked = () => events.filter(({ type }) => type === "tool_approval_requested");
+
+    const first = broker.authorize(submit("www.amazon.com.br"));
+    expect(asked()[0]).toMatchObject({ request: { alwaysAllowSite: true } });
+    await broker.resolve(
+      { approvalId: "id-1", conversationId: "one", toolCallId: "call", decision: "allow_always" },
+      1,
+    );
+    await expect(first).resolves.toBeUndefined();
+    expect(wispPolicies.get("one").browserSubmitSites).toEqual(["www.amazon.com.br"]);
+
+    await expect(broker.authorize(submit("www.amazon.com.br"))).resolves.toBeUndefined();
+    expect(asked()).toHaveLength(1);
+
+    void broker.authorize(submit("shop.example.com")).catch(() => undefined);
+    void broker.authorize(submit("www.amazon.com.br", "two")).catch(() => undefined);
+    expect(asked()).toHaveLength(3);
+    await expect(
+      broker.authorize({ ...submit("www.amazon.com.br"), category: "browser_purchase" }),
+    ).rejects.toMatchObject({ code: "tool_blocked" });
+
+    // Without a site, the card offers nothing lasting.
+    void broker.authorize(submit("")).catch(() => undefined);
+    expect(asked().at(-1)).not.toMatchObject({ request: { alwaysAllowSite: true } });
+    await expect(
+      broker.resolve(
+        {
+          approvalId: asked().at(-1)!.request.approvalId,
+          conversationId: "one",
+          toolCallId: "call",
+          decision: "allow_always",
+        },
+        1,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    broker.dispose();
+  });
+
+  it("keeps a Wisp's allowed sites when its permissions are saved, until the person forgets them", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-sites-"));
+    const wispPolicies = new WispToolPolicyStore(() => directory);
+    const broker = new ToolAuthorizationBroker(() => undefined, { wispPolicies });
+    await wispPolicies.addBrowserSubmitSite("one", "www.amazon.com.br");
+    await wispPolicies.addBrowserSubmitSite("one", "shop.example.com");
+    const policy = { conversationId: "one", files: {}, allowEverything: false, memoryWithoutAsking: false };
+
+    await broker.saveWispPolicy(policy);
+    expect(broker.getWispPolicy("one").browserSubmitSites).toEqual(["shop.example.com", "www.amazon.com.br"]);
+
+    await broker.saveWispPolicy({ ...policy, forgetBrowserSubmitSites: ["shop.example.com", "never.example.com"] });
+    expect(broker.getWispPolicy("one").browserSubmitSites).toEqual(["www.amazon.com.br"]);
+
+    // Entries that are not hosts are dropped when read.
+    await writeFile(
+      path.join(directory, WISP_TOOL_POLICY_FILE),
+      JSON.stringify({ files: {}, allowEverything: false, browserSubmitSites: ["www.amazon.com.br", "not a host", 3] }),
+    );
+    expect(new WispToolPolicyStore(() => directory).get("one").browserSubmitSites).toEqual(["www.amazon.com.br"]);
+  });
+
+  it("asks for sign-in values on a card, even in autonomous mode, and gives them only to the caller", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-credential-"));
+    const wispPolicies = new WispToolPolicyStore(() => directory);
+    await wispPolicies.save("one", { files: {}, allowEverything: true });
+    const events: ConversationAgentEvent[] = [];
+    const audit = { append: vi.fn() };
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+      createId: () => "approval-sign-in",
+      selectWindowId: () => 1,
+      audit,
+      wispPolicies,
+    });
+    const asked = broker.requestCredential({
+      conversationId: "one",
+      wispId: "one",
+      toolCallId: "call-sign-in",
+      toolName: "browser",
+      category: "browser_credential",
+      summary: "Sign in on shop.example.com",
+      scope: { kind: "browser", value: "shop.example.com" },
+      credential: { fields: ["username", "password"] },
+    });
+    expect(events[0]).toMatchObject({
+      type: "tool_approval_requested",
+      request: { category: "browser_credential", credential: { fields: ["username", "password"] } },
+    });
+
+    const answer = { approvalId: "approval-sign-in", conversationId: "one", toolCallId: "call-sign-in" };
+    // A wrong answer leaves the card waiting, so the person can fill it in again.
+    for (const wrong of [
+      { decision: "allow_once" as const },
+      { decision: "allow_once" as const, values: { username: "ana" } },
+      { decision: "allow_once" as const, values: { username: "ana", password: "s3cret", code: "123456" } },
+      { decision: "allow_always" as const, values: { username: "ana", password: "s3cret" } },
+    ]) {
+      await expect(broker.resolve({ ...answer, ...wrong }, 1)).rejects.toMatchObject({ code: "invalid_request" });
+    }
+    expect(broker.listPending()).toHaveLength(1);
+
+    await broker.resolve({ ...answer, decision: "allow_once", values: { username: "ana", password: "s3cret" } }, 1);
+    await expect(asked).resolves.toEqual({ username: "ana", password: "s3cret" });
+    expect(events[1]).toMatchObject({ type: "tool_approval_resolved", decision: "allow_once" });
+    expect(JSON.stringify([events, audit.append.mock.calls, broker.listPending()])).not.toContain("s3cret");
+  });
+
+  it("refuses sign-in values for other cards, and denies a sign-in on a card or with no one present", async () => {
+    const events: ConversationAgentEvent[] = [];
+    let nextId = 0;
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+      createId: () => `id-${++nextId}`,
+      selectWindowId: () => 1,
+    });
+    const signIn = {
+      conversationId: "one",
+      wispId: "one",
+      toolCallId: "call",
+      toolName: "browser",
+      category: "browser_credential" as const,
+      summary: "Sign in on shop.example.com",
+      scope: { kind: "browser" as const, value: "shop.example.com" },
+      credential: { fields: ["password" as const] },
+    };
+
+    const submit = broker.authorize({ ...signIn, category: "browser_submit", credential: undefined });
+    const values = { password: "s3cret" };
+    await expect(
+      broker.resolve(
+        { approvalId: "id-1", conversationId: "one", toolCallId: "call", decision: "allow_once", values },
+        1,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await broker.resolve({ approvalId: "id-1", conversationId: "one", toolCallId: "call", decision: "allow_once" }, 1);
+    await expect(submit).resolves.toBeUndefined();
+
+    const denied = broker.requestCredential(signIn);
+    await broker.resolve({ approvalId: "id-2", conversationId: "one", toolCallId: "call", decision: "deny" }, 1);
+    await expect(denied).rejects.toMatchObject({ code: "tool_blocked" });
+
+    // Approving the browser with a job does not cover a sign-in.
+    await broker.runUnattended({ conversationId: "one", approvedTools: new Set(["browser"]) }, async () => {
+      await expect(broker.requestCredential(signIn)).rejects.toMatchObject({ code: "tool_blocked" });
+    });
+    expect(broker.listPending()).toEqual([]);
+  });
+
   it("always asks for jobs, even in autonomous mode, shows what they may do, and refuses lasting decisions", async () => {
     const events: ConversationAgentEvent[] = [];
     const broker = new ToolAuthorizationBroker((event) => events.push(event), {
@@ -793,7 +958,7 @@ describe("tool policy", () => {
     expect(broker.listPending()).toEqual([]);
   });
 
-  it("lets a Wisp in autonomous mode act without asking (including memory and skills), except jobs, Wisp changes, and file blocks", async () => {
+  it("lets a Wisp in autonomous mode act without asking (including memory and skills), except jobs, Wisp changes, purchases, and file blocks", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-policy-everything-"));
     const wispPolicies = new WispToolPolicyStore(() => directory);
     await wispPolicies.save("one", { files: {}, allowEverything: true });
@@ -871,6 +1036,16 @@ describe("tool policy", () => {
       .catch(() => undefined);
     expect(events[0]).toMatchObject({ type: "tool_approval_requested", request: { category: "schedule_job" } });
     broker.dispose();
+
+    // A purchase is always the person's to finish.
+    await expect(
+      broker.authorize({
+        ...base,
+        toolName: "browser",
+        category: "browser_purchase",
+        scope: { kind: "browser", value: "shop.example.com" },
+      }),
+    ).rejects.toMatchObject({ code: "tool_blocked" });
 
     // The Wisp's own file block still wins over autonomous mode.
     await wispPolicies.setFileBehavior("one", "modify_file", "block");
@@ -966,6 +1141,7 @@ describe("tool policy", () => {
       files: {},
       allowEverything: false,
       memoryWithoutAsking: false,
+      browserSubmitSites: [],
       defaults: { create_file: "allow", modify_file: "allow" },
     });
     await expect(
@@ -981,6 +1157,7 @@ describe("tool policy", () => {
       files: { modify_file: "block" },
       allowEverything: true,
       memoryWithoutAsking: false,
+      browserSubmitSites: [],
     });
   });
 });

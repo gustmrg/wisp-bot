@@ -2,7 +2,12 @@
  * "browser" is the Wisp's browser reading and moving around the web (including
  * clicking ordinary buttons); it is allowed by default. "browser_submit" is a
  * browser action that sends data on the user's behalf: submitting a non-GET
- * form or typing a password. It asks, unless autonomous mode covers it.
+ * form. It asks, unless autonomous mode covers it.
+ * "browser_purchase" is buying, or acting on a checkout page; it is always
+ * blocked, autonomous mode included, so the person finishes every purchase.
+ * "browser_credential" asks the person to type sign-in values on a card, which
+ * the browser types into the page, so the model never sees them. It always
+ * asks: autonomous mode and a job's approved tools never answer it.
  *
  * "integration_call" is the generic category for dynamically discovered MCP
  * tools. Server-supplied annotations are untrusted, so these calls never map to
@@ -44,6 +49,8 @@ export type ToolActionCategory =
   | "container_command"
   | "browser"
   | "browser_submit"
+  | "browser_purchase"
+  | "browser_credential"
   | "shell";
 export type ToolPolicyBehavior = "allow" | "ask" | "block";
 
@@ -140,6 +147,21 @@ export interface WispToolPolicy {
   allowEverything: boolean;
   /** Adds and changes to memory skip the approval card; removals still ask. */
   memoryWithoutAsking: boolean;
+  /**
+   * Hosts where browser forms are sent without asking, each added from an
+   * approval card's "Always allow on" choice; sorted, exact hosts only.
+   */
+  browserSubmitSites: ReadonlyArray<string>;
+}
+
+/** Most hosts a Wisp keeps for browser forms; past it, the card stops offering "Always allow on". */
+export const MAX_BROWSER_SUBMIT_SITES = 100;
+
+/** A host as a URL gives it: lowercase name and an optional port, nothing else. */
+export function isBrowserSiteHost(value: string): boolean {
+  return (
+    value.length <= 253 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/.test(value)
+  );
 }
 
 /** What autonomous mode ("Allow everything") allows without asking. */
@@ -159,9 +181,20 @@ export interface WispToolPolicyView extends WispToolPolicy {
   defaults: Record<WorkspaceFileCategory, ToolPolicyBehavior>;
 }
 
-export interface SaveWispToolPolicyRequest extends WispToolPolicy {
+/**
+ * Sites are added only from an approval card, so saving names the ones to
+ * forget: a site allowed while the settings were open stays.
+ */
+export interface SaveWispToolPolicyRequest extends Omit<WispToolPolicy, "browserSubmitSites"> {
   conversationId: string;
+  forgetBrowserSubmitSites?: ReadonlyArray<string>;
 }
+
+export const CREDENTIAL_FIELD_KINDS = ["username", "password", "code"] as const;
+export type CredentialFieldKind = (typeof CREDENTIAL_FIELD_KINDS)[number];
+/** Values typed on a sign-in card, by field; they go to the browser and nowhere else. */
+export type CredentialValues = Partial<Record<CredentialFieldKind, string>>;
+export const MAX_CREDENTIAL_LENGTH = 1_000;
 
 export interface ToolApprovalRequest {
   approvalId: string;
@@ -196,10 +229,14 @@ export interface ToolApprovalRequest {
   wisp?: WispApprovalDetails;
   /** Exact content to review, shown for skill and memory changes; bounded and stripped of control characters. */
   preview?: string;
+  /** The fields a sign-in card asks for, in order; only for browser_credential. */
+  credential?: { fields: ReadonlyArray<CredentialFieldKind> };
   /** The integration can remember this tool for this Wisp, so the card offers "Always allow". */
   alwaysAllowTool?: boolean;
   /** The integration can let this Wisp use all of it without asking, so the card offers that too. */
   alwaysAllowIntegration?: boolean;
+  /** A browser form on a known site, so the card offers "Always allow on" it for this Wisp. */
+  alwaysAllowSite?: boolean;
   expiresAt: string;
 }
 
@@ -266,8 +303,9 @@ export interface WispApprovalDetails {
 
 /**
  * "allow_always" lets this Wisp make that kind of workspace file change
- * without asking, or always allows one integration tool for this Wisp when the
- * request offers it (alwaysAllowTool). "allow_integration" lets this Wisp use
+ * without asking, always allows one integration tool for this Wisp when the
+ * request offers it (alwaysAllowTool), or sends browser forms on one site
+ * without asking (alwaysAllowSite). "allow_integration" lets this Wisp use
  * the whole integration without asking (alwaysAllowIntegration). "block"
  * blocks file changes of that kind for this Wisp, and integration calls for
  * every Wisp.
@@ -279,4 +317,19 @@ export interface ResolveToolApprovalRequest {
   conversationId: string;
   toolCallId: string;
   decision: ToolApprovalDecision;
+  /** A sign-in card's values, with allow_once; every field it asked for and no other. */
+  values?: CredentialValues;
+}
+
+/** How a client answers a card: a decision, or a sign-in card's values. */
+export type ToolApprovalAnswer = ToolApprovalDecision | { decision: "allow_once"; values: CredentialValues };
+
+export function toResolveToolApprovalRequest(
+  request: Pick<ToolApprovalRequest, "approvalId" | "conversationId" | "toolCallId">,
+  answer: ToolApprovalAnswer,
+): ResolveToolApprovalRequest {
+  const { approvalId, conversationId, toolCallId } = request;
+  return typeof answer === "string"
+    ? { approvalId, conversationId, toolCallId, decision: answer }
+    : { approvalId, conversationId, toolCallId, decision: answer.decision, values: answer.values };
 }

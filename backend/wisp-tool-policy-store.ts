@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { ToolPolicyBehavior, WispToolPolicy, WorkspaceFileCategory } from "../shared/tool-policy.js";
+import {
+  isBrowserSiteHost,
+  MAX_BROWSER_SUBMIT_SITES,
+  type SaveWispToolPolicyRequest,
+  type ToolPolicyBehavior,
+  type WispToolPolicy,
+  type WorkspaceFileCategory,
+} from "../shared/tool-policy.js";
 import { writeFileAtomically } from "./atomic-file.js";
 
 /** A Wisp's own permissions, in its config folder next to its other settings. */
@@ -11,7 +18,7 @@ const BEHAVIORS: ReadonlyArray<ToolPolicyBehavior> = ["allow", "ask", "block"];
 const FILE_CATEGORIES: ReadonlyArray<WorkspaceFileCategory> = ["create_file", "modify_file"];
 
 export function defaultWispToolPolicy(): WispToolPolicy {
-  return { files: {}, allowEverything: false, memoryWithoutAsking: false };
+  return { files: {}, allowEverything: false, memoryWithoutAsking: false, browserSubmitSites: [] };
 }
 
 /**
@@ -41,11 +48,27 @@ export class WispToolPolicyStore {
     return structuredClone(policy);
   }
 
-  save(wispId: string, policy: WispToolPolicy): Promise<WispToolPolicy> {
+  /** Saves the settings' choices; allowed sites are kept, except the ones to forget. */
+  save(wispId: string, policy: Omit<SaveWispToolPolicyRequest, "conversationId">): Promise<WispToolPolicy> {
     return this.enqueue(async () => {
-      const normalized = normalizeWispToolPolicy(policy);
+      const { forgetBrowserSubmitSites = [], ...rest } = policy;
+      const browserSubmitSites = this.get(wispId).browserSubmitSites.filter(
+        (site) => !forgetBrowserSubmitSites.includes(site),
+      );
+      const normalized = normalizeWispToolPolicy({ ...rest, browserSubmitSites });
       await this.write(wispId, normalized);
       return normalized;
+    });
+  }
+
+  /** Lets this Wisp send forms on `host` without asking, keeping everything else. */
+  addBrowserSubmitSite(wispId: string, host: string): Promise<WispToolPolicy> {
+    return this.enqueue(async () => {
+      const current = this.get(wispId);
+      if (current.browserSubmitSites.includes(host)) return current;
+      const next = normalizeWispToolPolicy({ ...current, browserSubmitSites: [...current.browserSubmitSites, host] });
+      await this.write(wispId, next);
+      return next;
     });
   }
 
@@ -96,5 +119,11 @@ export function normalizeWispToolPolicy(value: unknown): WispToolPolicy {
   }
   policy.allowEverything = raw.allowEverything === true;
   policy.memoryWithoutAsking = raw.memoryWithoutAsking === true;
+  const sites = Array.isArray(raw.browserSubmitSites) ? raw.browserSubmitSites : [];
+  policy.browserSubmitSites = [
+    ...new Set(sites.filter((site): site is string => typeof site === "string" && isBrowserSiteHost(site))),
+  ]
+    .slice(0, MAX_BROWSER_SUBMIT_SITES)
+    .sort();
   return policy;
 }

@@ -104,7 +104,12 @@ function makePage(context) {
       record({ event: "screenshot", options });
       return Buffer.from("JPEG");
     },
-    ariaSnapshot: async () => '- button "Download report" [ref=e1]',
+    // A sign-in page's snapshot shows what its password field holds, as Chromium's does.
+    ariaSnapshot: async () =>
+      currentUrl.includes("login")
+        ? '- textbox "Password" [ref=e2]: hunter2\\n- text: hunter2 is not your username'
+        : '- button "Download report" [ref=e1]',
+    frames: () => [{ evaluate: async () => (currentUrl.includes("login") ? ["hunter2"] : []) }],
     locator: (selector) => ({
       first: () => ({
         waitFor: async (options) => record({ event: "waitFor", selector, options }),
@@ -311,6 +316,11 @@ describe("HostBrowserManager", () => {
     const downloadsDir = path.join(workspace, BROWSER_DOWNLOADS_DIRECTORY);
     expect(await readFile(path.join(downloadsDir, "_report_2026_.pdf"), "utf8")).toBe("PDF-DATA");
     expect(await readFile(path.join(downloadsDir, "_report_2026_ (2).pdf"), "utf8")).toBe("PDF-DATA");
+
+    const login = await call({ action: "open", url: "https://example.com/login" });
+    const snapshot = (login.result as { snapshot: string }).snapshot;
+    expect(snapshot).toContain('textbox "Password" [ref=e2]: [hidden]');
+    expect(snapshot).not.toContain("hunter2");
 
     await manager.closeBrowser("s1", proc);
     expect(await proc.done).toEqual({ exitCode: 0, signal: null });

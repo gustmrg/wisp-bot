@@ -26,7 +26,11 @@ import {
 } from "../../shared/conversations";
 import type { ChatViewCollection } from "@/chat-data";
 import { chatViews } from "@/lib/chat-schema";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../shared/tool-policy";
+import {
+  toResolveToolApprovalRequest,
+  type ToolApprovalAnswer,
+  type ToolApprovalRequest,
+} from "../../shared/tool-policy";
 import type { QueuedMessage } from "../../shared/message-queue";
 import {
   createConversationRuntime,
@@ -127,7 +131,7 @@ export interface ConversationsController {
   retryMessage: (conversationId: string, requestId: string) => Promise<boolean>;
   /** Stops the Wisp's turn; resolves with the follow-ups it never read, or null when it could not stop. */
   abort: (conversationId: string) => Promise<ReadonlyArray<QueuedMessage> | null>;
-  resolveApproval: (request: ToolApprovalRequest, decision: ToolApprovalDecision) => Promise<boolean>;
+  resolveApproval: (request: ToolApprovalRequest, answer: ToolApprovalAnswer) => Promise<boolean>;
 }
 
 export function useConversations(): ConversationsController {
@@ -486,13 +490,8 @@ export function useConversations(): ConversationsController {
   }, []);
 
   const resolveApproval = useCallback(
-    async (request: ToolApprovalRequest, decision: ToolApprovalDecision): Promise<boolean> => {
-      const result = await window.wisp.resolveToolApproval({
-        approvalId: request.approvalId,
-        conversationId: request.conversationId,
-        toolCallId: request.toolCallId,
-        decision,
-      });
+    async (request: ToolApprovalRequest, answer: ToolApprovalAnswer): Promise<boolean> => {
+      const result = await window.wisp.resolveToolApproval(toResolveToolApprovalRequest(request, answer));
       if (result.ok) return true;
       setError(result.error.message);
       return false;

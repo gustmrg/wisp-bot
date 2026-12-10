@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useClock } from "@/hooks/use-clock";
 import { approvalWispName } from "@/lib/chat-schema";
 import { wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../shared/tool-policy";
+import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../shared/tool-policy";
 
 function accentStyle(chat: ChatView): CSSProperties | undefined {
   if (chat.kind !== "wisp") return undefined;
@@ -20,7 +20,7 @@ interface ApprovalSummaryProps {
   chat: ChatView;
   wisps?: Readonly<WispCollection>;
   request: ToolApprovalRequest;
-  onResolve: (decision: ToolApprovalDecision) => void;
+  onResolve: (answer: ToolApprovalAnswer) => void;
   onReview: () => void;
 }
 
@@ -75,7 +75,7 @@ interface ApprovalSheetProps {
   chat: ChatView;
   wisps?: Readonly<WispCollection>;
   request: ToolApprovalRequest;
-  onResolve: (decision: ToolApprovalDecision) => void;
+  onResolve: (answer: ToolApprovalAnswer) => void;
   onClose: () => void;
   /** Offers a way into the conversation; left out inside the conversation itself. */
   onOpenChat?: (chatId: ChatId) => void;
@@ -96,9 +96,9 @@ export function ApprovalSheet({ chat, wisps, request, onResolve, onClose, onOpen
         <ToolApprovalCard
           request={request}
           wispName={name}
-          onResolve={(decision) => {
+          onResolve={(answer) => {
             onClose();
-            onResolve(decision);
+            onResolve(answer);
           }}
         />
         {onOpenChat ? (
@@ -123,7 +123,7 @@ interface ApprovalSummariesProps {
   requests: ReadonlyArray<ToolApprovalRequest>;
   chatOf: (request: ToolApprovalRequest) => ChatView;
   wisps?: Readonly<WispCollection>;
-  onResolve: (request: ToolApprovalRequest, decision: ToolApprovalDecision) => void;
+  onResolve: (request: ToolApprovalRequest, answer: ToolApprovalAnswer) => void;
   onOpenChat?: (chatId: ChatId) => void;
 }
 
@@ -139,7 +139,7 @@ export function ApprovalSummaries({ requests, chatOf, wisps, onResolve, onOpenCh
           chat={chatOf(request)}
           wisps={wisps}
           request={request}
-          onResolve={(decision) => onResolve(request, decision)}
+          onResolve={(answer) => onResolve(request, answer)}
           onReview={() => setReviewingId(request.approvalId)}
         />
       ))}
@@ -148,7 +148,7 @@ export function ApprovalSummaries({ requests, chatOf, wisps, onResolve, onOpenCh
           chat={chatOf(reviewing)}
           wisps={wisps}
           request={reviewing}
-          onResolve={(decision) => onResolve(reviewing, decision)}
+          onResolve={(answer) => onResolve(reviewing, answer)}
           onClose={() => setReviewingId(null)}
           onOpenChat={onOpenChat}
         />

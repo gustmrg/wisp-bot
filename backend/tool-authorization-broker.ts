@@ -5,7 +5,11 @@ import type { ConversationAgentEvent } from "../shared/contracts.js";
 import { getToolMetadata } from "../shared/tool-catalog.js";
 import {
   ALLOW_EVERYTHING_CATEGORIES,
+  isBrowserSiteHost,
   isWorkspaceFileCategory,
+  MAX_BROWSER_SUBMIT_SITES,
+  type CredentialFieldKind,
+  type CredentialValues,
   type ResolveToolApprovalRequest,
   type ToolActionCategory,
   type JobApprovalDetails,
@@ -62,6 +66,8 @@ export interface ToolAuthorizationRequest {
   };
   /** Content the user must see to decide; only sent for skill and memory changes. */
   preview?: string;
+  /** The fields a sign-in card asks for; only sent for browser_credential, through requestCredential. */
+  credential?: { fields: ReadonlyArray<CredentialFieldKind> };
   /** A memory change that removes an entry, which always asks unless autonomous mode covers it. */
   removesMemory?: boolean;
   /** The job the user must see to decide; only sent for job approvals. */
@@ -86,8 +92,9 @@ export interface ToolAuthorizationRequest {
 export interface WispToolPolicySource {
   /** Synchronous, so an approval card is published in the same tick as its action. */
   get(wispId: string): WispToolPolicy;
-  save(wispId: string, policy: WispToolPolicy): Promise<WispToolPolicy>;
+  save(wispId: string, policy: Omit<SaveWispToolPolicyRequest, "conversationId">): Promise<WispToolPolicy>;
   setFileBehavior(wispId: string, category: WorkspaceFileCategory, behavior: ToolPolicyBehavior): Promise<unknown>;
+  addBrowserSubmitSite(wispId: string, host: string): Promise<unknown>;
 }
 
 const NO_WISP_POLICIES: WispToolPolicySource = {
@@ -96,6 +103,9 @@ const NO_WISP_POLICIES: WispToolPolicySource = {
     throw new WispBackendError("unavailable", "This Wisp's permissions cannot be saved.");
   },
   setFileBehavior: async () => {
+    throw new WispBackendError("unavailable", "This Wisp's permissions cannot be saved.");
+  },
+  addBrowserSubmitSite: async () => {
     throw new WispBackendError("unavailable", "This Wisp's permissions cannot be saved.");
   },
 };
@@ -113,10 +123,12 @@ interface PendingApproval {
   request: ToolApprovalRequest;
   windowId: number;
   timer: ReturnType<typeof setTimeout>;
-  resolve: () => void;
+  resolve: (values?: CredentialValues) => void;
   reject: (error: unknown) => void;
   rememberApproval?: () => Promise<void>;
   rememberIntegration?: () => Promise<void>;
+  /** The host the card offers to always allow browser forms on. */
+  site?: string;
   signal?: AbortSignal;
   abortListener?: () => void;
 }
@@ -222,6 +234,25 @@ export class ToolAuthorizationBroker {
   }
 
   authorize(action: ToolAuthorizationRequest, signal?: AbortSignal): Promise<void> {
+    return this.decide(action, signal).then(() => undefined);
+  }
+
+  /**
+   * Asks the person to type sign-in values on a card and resolves with them.
+   * They go to the caller only: never to events, the audit log, or listPending.
+   */
+  requestCredential(action: ToolAuthorizationRequest, signal?: AbortSignal): Promise<CredentialValues> {
+    if (action.category !== "browser_credential" || !action.credential?.fields.length) {
+      return Promise.reject(new WispBackendError("invalid_request", "A sign-in card needs the fields it asks for."));
+    }
+    return this.decide(action, signal).then((values) => {
+      if (!values) throw new WispBackendError("tool_blocked", "The sign-in was not filled in.");
+      return values;
+    });
+  }
+
+  /** Publishes the card, when one is needed, in the same tick as the call. */
+  private decide(action: ToolAuthorizationRequest, signal?: AbortSignal): Promise<CredentialValues | undefined> {
     const actionId = this.createId();
     const routedConversationId = this.approvalRoute.getStore();
     const effectiveAction =
@@ -251,11 +282,11 @@ export class ToolAuthorizationBroker {
     }
     if (everything) {
       this.auditDecision(actionId, effectiveAction, behavior, "allow_everything", "user", "allowed");
-      return Promise.resolve();
+      return Promise.resolve(undefined);
     }
     if (behavior === "allow") {
       this.auditDecision(actionId, effectiveAction, behavior, "allow", "policy", "allowed");
-      return Promise.resolve();
+      return Promise.resolve(undefined);
     }
     if (behavior === "block") {
       this.auditDecision(actionId, effectiveAction, behavior, "block", "policy", "blocked");
@@ -270,10 +301,11 @@ export class ToolAuthorizationBroker {
         effectiveAction.category !== "schedule_job" &&
         effectiveAction.category !== "manage_trigger" &&
         effectiveAction.category !== "manage_wisp" &&
+        effectiveAction.category !== "browser_credential" &&
         unattended.approvedTools.has(effectiveAction.toolName);
       if (approved) {
         this.auditDecision(actionId, effectiveAction, behavior, "allow", "user", "allowed");
-        return Promise.resolve();
+        return Promise.resolve(undefined);
       }
       this.auditDecision(actionId, effectiveAction, behavior, "block", "system", "blocked");
       return Promise.reject(
@@ -286,10 +318,18 @@ export class ToolAuthorizationBroker {
     const integrationTool =
       (effectiveAction.category === "integration_call" || effectiveAction.category === "external_write") &&
       effectiveAction.scope.kind === "integration";
+    const site = browserSubmitSite(effectiveAction);
+    const allowedSites = site ? this.readWispPolicy(effectiveAction.wispId).browserSubmitSites : [];
+    if (site && allowedSites.includes(site)) {
+      // The person's earlier "Always allow on" this site for this Wisp answers the prompt.
+      this.auditDecision(actionId, effectiveAction, behavior, "allow_always", "user", "allowed");
+      return Promise.resolve(undefined);
+    }
+    const offerSite = site && allowedSites.length < MAX_BROWSER_SUBMIT_SITES ? site : undefined;
     if (integrationTool && effectiveAction.alwaysAllowed) {
       // The user's earlier "Always allow" for this tool or integration and Wisp answers the prompt.
       this.auditDecision(actionId, effectiveAction, behavior, "allow_always", "user", "allowed");
-      return Promise.resolve();
+      return Promise.resolve(undefined);
     }
     const rememberApproval = integrationTool ? effectiveAction.rememberApproval : undefined;
     const rememberIntegration = integrationTool ? effectiveAction.rememberIntegration : undefined;
@@ -323,12 +363,16 @@ export class ToolAuthorizationBroker {
       ...(effectiveAction.wisp && effectiveAction.category === "manage_wisp"
         ? { wisp: sanitizeWisp(effectiveAction.wisp) }
         : {}),
+      ...(effectiveAction.credential && effectiveAction.category === "browser_credential"
+        ? { credential: { fields: [...effectiveAction.credential.fields] } }
+        : {}),
       ...(rememberApproval ? { alwaysAllowTool: true } : {}),
       ...(rememberIntegration ? { alwaysAllowIntegration: true } : {}),
+      ...(offerSite ? { alwaysAllowSite: true } : {}),
       expiresAt,
     };
     this.auditDecision(actionId, effectiveAction, behavior, "ask", "policy", "pending");
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<CredentialValues | undefined>((resolve, reject) => {
       const timer = setTimeout(() => this.expire(approvalId), this.approvalTtlMs);
       const abortListener = signal ? () => this.cancel(approvalId) : undefined;
       signal?.addEventListener("abort", abortListener!, { once: true });
@@ -342,6 +386,7 @@ export class ToolAuthorizationBroker {
         abortListener,
         ...(rememberApproval ? { rememberApproval } : {}),
         ...(rememberIntegration ? { rememberIntegration } : {}),
+        ...(offerSite ? { site: offerSite } : {}),
       });
       this.publish({ type: "tool_approval_requested", conversationId: effectiveAction.conversationId, request });
     });
@@ -360,10 +405,10 @@ export class ToolAuthorizationBroker {
     const { category } = pending.request;
     const fileCategory =
       isWorkspaceFileCategory(category) && pending.request.scope.kind === "workspace_path" ? category : null;
-    if (request.decision === "allow_always" && !fileCategory && !pending.rememberApproval) {
+    if (request.decision === "allow_always" && !fileCategory && !pending.rememberApproval && !pending.site) {
       throw new WispBackendError(
         "invalid_request",
-        "Always allow is available only for workspace file changes, or for an integration tool that offers it.",
+        "Always allow is available only for workspace file changes, an integration tool, or a site that offers it.",
       );
     }
     if (request.decision === "allow_integration" && !pending.rememberIntegration) {
@@ -371,6 +416,17 @@ export class ToolAuthorizationBroker {
     }
     if (request.decision === "block" && !fileCategory) {
       throw new WispBackendError("invalid_request", "Always block is available only for workspace file changes.");
+    }
+    const credential = pending.request.credential;
+    if (credential) {
+      if (request.decision !== "allow_once" && request.decision !== "deny") {
+        throw new WispBackendError("invalid_request", "A sign-in can only be filled in once or denied.");
+      }
+      if (request.decision === "allow_once" && !fillsEveryField(credential.fields, request.values)) {
+        throw new WispBackendError("invalid_request", "Fill in every field the sign-in asks for.");
+      }
+    } else if (request.values) {
+      throw new WispBackendError("invalid_request", "Only a sign-in card takes values.");
     }
     // Claim the approval before awaiting anything, so a repeated decision, an
     // expiry, or a cancellation during the policy write cannot settle it twice.
@@ -389,6 +445,9 @@ export class ToolAuthorizationBroker {
       await remember(() => this.wispPolicies.setFileBehavior(wispOf(pending.request), fileCategory, "allow"));
     } else if (request.decision === "allow_always" && pending.rememberApproval) {
       await remember(pending.rememberApproval);
+    } else if (request.decision === "allow_always" && pending.site) {
+      const site = pending.site;
+      await remember(() => this.wispPolicies.addBrowserSubmitSite(wispOf(pending.request), site));
     }
     if (request.decision === "allow_integration" && pending.rememberIntegration) {
       await remember(pending.rememberIntegration);
@@ -417,7 +476,7 @@ export class ToolAuthorizationBroker {
       toolCallId: request.toolCallId,
       decision: request.decision,
     });
-    if (allowed) pending.resolve();
+    if (allowed) pending.resolve(credential ? request.values : undefined);
     else pending.reject(new WispBackendError("tool_blocked", "The tool action was denied."));
     // The decision applies to this action either way; still report that the lasting rule was not saved.
     if (policyError !== undefined) throw policyError;
@@ -522,6 +581,19 @@ export class ToolAuthorizationBroker {
   }
 }
 
+/** The host a browser form is sent on, when the action has a real one. */
+function browserSubmitSite(action: ToolAuthorizationRequest): string | undefined {
+  if (action.category !== "browser_submit" || action.scope.kind !== "browser") return undefined;
+  return isBrowserSiteHost(action.scope.value) ? action.scope.value : undefined;
+}
+
+/** Values for exactly the fields a sign-in card asked for, each filled in. */
+function fillsEveryField(fields: ReadonlyArray<CredentialFieldKind>, values: CredentialValues | undefined): boolean {
+  if (!values) return false;
+  const given = Object.keys(values);
+  return given.length === fields.length && fields.every((field) => Boolean(values[field]));
+}
+
 export function evaluateToolPolicy(
   category: ToolActionCategory | string,
   scopeKind: string = "workspace_path",
@@ -541,6 +613,8 @@ export function evaluateToolPolicy(
   if (category === "container_command") {
     return scopeKind === "container" ? "allow" : "block";
   }
+  if (category === "browser_purchase") return "block";
+  if (category === "browser_credential") return scopeKind === "browser" ? "ask" : "block";
   if (category === "browser" || category === "browser_submit") {
     if (scopeKind !== "browser") return "block";
     return category === "browser" ? "allow" : "ask";

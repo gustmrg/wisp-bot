@@ -81,12 +81,45 @@ console errors, uncaught exceptions, requests that failed, and responses with
 an HTTP error status. When there are any, the Wisp is told how many, and it
 can list them. Opening another page starts over. The browser keeps 50 of each.
 
+## Sign in to a site
+
+When a page asks for a sign-in, the Wisp never asks you for a password in the
+conversation. A card asks you for the values instead, and names the site they
+are for. Check the address, fill in the card, and select **Sign in**. A
+password manager in your browser or phone can fill it in.
+
+The browser types what you enter into the page. The Wisp and its model never
+see it, and Wisp does not save it. The card also asks for a verification code
+when the site sends one. Sign-ins work only on `https` pages.
+
+To stay signed in between sessions, turn on **Keep browser profile**. A job
+cannot sign in, because no one is there to fill in the card. Sign the Wisp in
+from its conversation first. On WhatsApp, the Wisp asks you to open Wisp Bot
+to sign in.
+
 ## Permissions
 
 Opening and reading pages, screenshots, and checking for errors run without
-asking. Sending a form that may change something, and typing a password, ask
-you first unless **Allow everything** is on. A job runs only the tools
+asking. Sending a form that may change something asks you first unless
+**Allow everything** is on. A job runs only the tools
 approved with it. See [security](security.md#browser).
+
+To stop the questions on one site, such as each **Add to cart**, select
+**Always allow on {site}** on the card. The Wisp then sends forms on that
+exact address without asking, for that Wisp only. Other sites, including
+other subdomains, still ask. Purchases and sign-ins still stop for you. To
+ask again on a site, remove it under **Browser forms** in **Wisp settings →
+Access** and select **Save access**.
+
+You always finish purchases yourself. The Wisp can search a store and add
+items to the cart, but it never buys, places an order, or goes to a checkout.
+On a checkout page, it can only read. **Allow everything** and jobs do not
+change this. When it stops, the Wisp tells you what is ready. On a store
+that keeps the cart in your account, such as Amazon, finish on any device.
+
+Wisp recognizes these steps by their button text and checkout addresses. A
+store's wording it does not know can slip past one click, but the next action
+on the checkout page stops.
 
 ## Why a built-in browser
 

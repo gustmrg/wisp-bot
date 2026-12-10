@@ -16,6 +16,7 @@ import {
   parseDeleteWispRequest,
   parseRemoveProviderCredentialRequest,
   parseResolveToolApprovalRequest,
+  parseSaveWispToolPolicyRequest,
   parseSaveAiSettingsRequest,
   parseSaveAuxiliaryModelRequest,
   parseSaveFallbackModelRequest,
@@ -439,6 +440,36 @@ describe("IPC request validators", () => {
         decision: "allow_always",
       }).decision,
     ).toBe("allow_always");
+  });
+
+  it("accepts sites to forget only as host names", () => {
+    const base = { conversationId: "wisp-1", files: {}, allowEverything: false };
+    expect(parseSaveWispToolPolicyRequest(base)).not.toHaveProperty("forgetBrowserSubmitSites");
+    expect(
+      parseSaveWispToolPolicyRequest({ ...base, forgetBrowserSubmitSites: ["www.amazon.com.br", "localhost:8443"] }),
+    ).toMatchObject({ forgetBrowserSubmitSites: ["www.amazon.com.br", "localhost:8443"] });
+    for (const forgetBrowserSubmitSites of [["https://shop.example.com"], ["shop example"], [3], "shop.example.com"]) {
+      expect(() => parseSaveWispToolPolicyRequest({ ...base, forgetBrowserSubmitSites })).toThrow(WispBackendError);
+    }
+  });
+
+  it("accepts sign-in values by field kind, and nothing else", () => {
+    const base = { approvalId: "approval-1", conversationId: "wisp-1", toolCallId: "tool-1", decision: "allow_once" };
+    expect(
+      parseResolveToolApprovalRequest({ ...base, values: { username: "ana@example.com", password: "p ä$s" } }),
+    ).toEqual({ ...base, values: { username: "ana@example.com", password: "p ä$s" } });
+    for (const values of [
+      { token: "x" },
+      { password: "" },
+      { password: 42 },
+      { password: "x".repeat(1_001) },
+      ["password"],
+      "password",
+    ]) {
+      expect(() => parseResolveToolApprovalRequest({ ...base, values }), JSON.stringify(values)).toThrow(
+        WispBackendError,
+      );
+    }
   });
 
   it("rejects fields from the other conversation variant", () => {
