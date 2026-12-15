@@ -106,6 +106,9 @@ const MAX_SSH_ANSWER = 1024;
 // While local persistence or remote access is on, a local server that stopped restarts after this delay.
 const LOCAL_RESTART_DELAY_MS = 2_000;
 const LOCAL_RETRY_DELAY_MS = 30_000;
+// Background sessions wait briefly while the active connection comes up, then stagger to avoid a boot spike.
+const BACKGROUND_CONNECT_DEFER_MS = 1_500;
+const BACKGROUND_CONNECT_STAGGER_MS = 150;
 
 const OPERATIONS_BY_CHANNEL = new Map<string, string>(
   Object.entries(WISP_IPC_CHANNELS).map(([operation, channel]) => [channel, operation]),
@@ -160,6 +163,8 @@ export class ConnectionManager {
   private exposure: LocalServerExposure | undefined;
   private watchedLocalExit: Promise<void> | undefined;
   private localRestart: ReturnType<typeof setTimeout> | undefined;
+  private backgroundConnectDefer: ReturnType<typeof setTimeout> | undefined;
+  private readonly backgroundConnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** The last server update this app started, shown while its connection is the active one. */
   private update: { profileId: string; view: ServerUpdateView } | undefined;
   /** Profiles whose pending update is being checked, so one check runs at a time. */
@@ -751,6 +756,7 @@ export class ConnectionManager {
   dispose(): Promise<void> {
     this.disposed = true;
     clearTimeout(this.localRestart);
+    this.clearBackgroundConnectTimers();
     this.installation?.controller.abort();
     this.declineAllSshPrompts();
     return this.serialized(async () => {
@@ -840,22 +846,76 @@ export class ConnectionManager {
 
   /**
    * Quietly starts background sessions for already-paired remote servers and
-   * for `local`, so every environment's conversations stay live.
+   * for `local`, so every environment's conversations stay live. While the
+   * active connection is still starting, background connections wait until it
+   * settles (or a short fallback passes) and stagger so they do not compete
+   * with startup.
    */
   private connectBackgroundProfiles(): void {
     const { store } = this.options;
     if (!store.hasChoice || this.disposed) return;
+    const active = this.sessions.get(this.activeId);
+    if (active && !active.connected && (active.phase === "connecting" || active.phase === "reconnecting")) {
+      if (!this.backgroundConnectDefer) {
+        this.backgroundConnectDefer = setTimeout(() => {
+          this.backgroundConnectDefer = undefined;
+          this.scheduleBackgroundProfiles();
+        }, BACKGROUND_CONNECT_DEFER_MS);
+        this.backgroundConnectDefer.unref?.();
+      }
+      return;
+    }
+    clearTimeout(this.backgroundConnectDefer);
+    this.backgroundConnectDefer = undefined;
+    this.scheduleBackgroundProfiles();
+  }
+
+  private scheduleBackgroundProfiles(): void {
+    const { store } = this.options;
+    if (!store.hasChoice || this.disposed) return;
+    const pending: string[] = [];
     for (const profile of store.list()) {
       if (profile.id === this.activeId) continue;
-      if (this.sessions.has(profile.id)) continue;
+      if (this.sessions.has(profile.id) || this.backgroundConnectTimers.has(profile.id)) continue;
       if (this.installation?.profileId === profile.id) continue;
       if (profile.kind === "local") {
         if (!this.shouldKeepLocalRunning()) continue;
       } else if (!store.loadCredentials(profile.id)) {
         continue;
       }
-      this.openPooledSession(profile, { active: false, userInitiated: false });
+      pending.push(profile.id);
     }
+    pending.forEach((profileId, index) => {
+      const timer = setTimeout(() => {
+        this.backgroundConnectTimers.delete(profileId);
+        this.openBackgroundProfile(profileId);
+      }, index * BACKGROUND_CONNECT_STAGGER_MS);
+      timer.unref?.();
+      this.backgroundConnectTimers.set(profileId, timer);
+    });
+  }
+
+  private openBackgroundProfile(profileId: string): void {
+    const { store } = this.options;
+    if (!store.hasChoice || this.disposed) return;
+    if (profileId === this.activeId || this.sessions.has(profileId)) return;
+    if (this.installation?.profileId === profileId) return;
+    const profile = store.get(profileId);
+    if (!profile) return;
+    if (profile.kind === "local") {
+      if (!this.shouldKeepLocalRunning()) return;
+    } else if (!store.loadCredentials(profile.id)) {
+      return;
+    }
+    this.openPooledSession(profile, { active: false, userInitiated: false });
+    this.publish();
+  }
+
+  private clearBackgroundConnectTimers(): void {
+    clearTimeout(this.backgroundConnectDefer);
+    this.backgroundConnectDefer = undefined;
+    for (const timer of this.backgroundConnectTimers.values()) clearTimeout(timer);
+    this.backgroundConnectTimers.clear();
   }
 
   private openPooledSession(
@@ -956,6 +1016,14 @@ export class ConnectionManager {
             ...(failure?.details ? { details: failure.details } : {}),
             ...(managed.serverVersion ? { serverVersion: managed.serverVersion } : {}),
           });
+          if (
+            this.backgroundConnectDefer &&
+            (phase === "connected" || phase === "error" || phase === "pairing_required")
+          ) {
+            clearTimeout(this.backgroundConnectDefer);
+            this.backgroundConnectDefer = undefined;
+            this.scheduleBackgroundProfiles();
+          }
         } else if (summaryChanged) {
           this.publish();
         }
@@ -1010,6 +1078,17 @@ export class ConnectionManager {
         if (this.activeId === profile.id) {
           this.options.broadcast(WISP_IPC_CHANNELS[eventType], payload);
         }
+        // High-frequency text deltas are only rendered by the active workspace, never by the environment directory.
+        if (
+          eventType === "agentEvent" &&
+          payload !== null &&
+          typeof payload === "object" &&
+          (payload as { type?: unknown }).type === "assistant_text_delta"
+        ) {
+          return;
+        }
+        // Single-environment setups never subscribe to scoped connection events.
+        if (this.activeId === profile.id && this.options.store.list().length < 2) return;
         const scoped: ConnectionEventMessage = { connectionId: profile.id, type: eventType, payload };
         this.options.broadcast(WISP_IPC_CHANNELS.connectionEvent, scoped);
       },

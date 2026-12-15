@@ -24,7 +24,7 @@ import type { WorkspaceAttachment } from "../shared/workspace.js";
 import type { StructuredLogger } from "../backend/structured-logger.js";
 import type { DeviceAuth } from "./device-auth.js";
 import { boundedString, HttpError, invalidRequest, unauthorized } from "./errors.js";
-import type { EventHub, HubEvent } from "./event-hub.js";
+import { formatSseFrame, type EventHub, type HubEvent } from "./event-hub.js";
 import { readJsonBody, sendError, sendJson } from "./http-util.js";
 import { serveWeb } from "./web-assets.js";
 
@@ -342,8 +342,7 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
       response.write(text);
       if (response.writableLength > MAX_STREAM_BACKLOG_BYTES) response.destroy();
     };
-    const writeEvent = (event: HubEvent): void =>
-      write(`id: ${event.id}\nevent: ${event.type}\ndata: ${encodeRemoteJson(event.payload)}\n\n`);
+    const writeEvent = (event: HubEvent): void => write(formatSseFrame(event));
     const writeResync = (): void => {
       const type: RemoteEventType = "resync";
       // Carries the current cursor so the client resumes from here after reloading.
@@ -402,8 +401,9 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
         hostRequests.delete(id);
       }, timeoutMs);
       const event = { ...request, id } as HostRequest;
+      const frame = `event: hostRequest\ndata: ${encodeRemoteJson(event)}\n\n`;
       for (const response of targets) {
-        if (!response.writableEnded) response.write(`event: hostRequest\ndata: ${encodeRemoteJson(event)}\n\n`);
+        if (!response.writableEnded) response.write(frame);
       }
       try {
         return await answer;

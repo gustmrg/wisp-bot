@@ -248,19 +248,22 @@ async function bootstrap(): Promise<void> {
   const userData = app.getPath("userData");
   // The local server writes its own logs under backend/logs.
   const logger = new StructuredLogger(new CompositeLogSink([console, new FileLogSink(path.join(userData, "logs"))]));
-  autoUpdater.channel = app.getVersion().includes("-beta.") ? "beta" : "latest";
-  const autoInstallSupported = app.isPackaged
-    ? await resolveAutoInstallSupport(process.platform, process.execPath)
-    : false;
-  // Only installed releases update, so dev builds never announce one.
-  const updatedFrom = app.isPackaged
-    ? await recordLaunchVersion(path.join(userData, "last-launch-version"), app.getVersion()).catch((error: Error) => {
-        logger.warn("launch_version_record_failed", { message: error.message });
-        return undefined;
-      })
-    : undefined;
+  const appVersion = app.getVersion();
+  autoUpdater.channel = appVersion.includes("-beta.") ? "beta" : "latest";
   const keychain = new SafeStorageEncryption();
-  const masterKey = await loadOrCreateLocalMasterKey(userData, keychain);
+  const [autoInstallSupported, updatedFrom, masterKey, serverArchives] = await Promise.all([
+    app.isPackaged ? resolveAutoInstallSupport(process.platform, process.execPath) : false,
+    // Only installed releases update, so dev builds never announce one.
+    app.isPackaged
+      ? recordLaunchVersion(path.join(userData, "last-launch-version"), appVersion).catch((error: Error) => {
+          logger.warn("launch_version_record_failed", { message: error.message });
+          return undefined;
+        })
+      : undefined,
+    loadOrCreateLocalMasterKey(userData, keychain),
+    // Written by the release next to the build; a development build installs servers from npm.
+    loadServerArchiveHashes(path.join(__dirname, "../server-archives.json"), appVersion),
+  ]);
   let loadConversationState = async (): Promise<ConversationStateView | undefined> => undefined;
   const systemNotifier = new SystemNotifier(
     createElectronNotificationHost({
@@ -271,11 +274,6 @@ async function bootstrap(): Promise<void> {
   );
   notifier = systemNotifier;
   const webAppAvailable = existsSync(path.join(webAppPath, "index.html"));
-  // Written by the release next to the build; a development build installs servers from npm.
-  const serverArchives = await loadServerArchiveHashes(
-    path.join(__dirname, "../server-archives.json"),
-    app.getVersion(),
-  );
   const backend = await createBackend({
     launchAtLoginService: new LaunchAtLoginService({
       platform: process.platform,
@@ -326,7 +324,7 @@ async function bootstrap(): Promise<void> {
     logger,
     updateService: new UpdateService(
       autoUpdater,
-      app.getVersion(),
+      appVersion,
       app.isPackaged,
       autoInstallSupported,
       logger,
@@ -337,7 +335,7 @@ async function bootstrap(): Promise<void> {
     ),
     connectionsDirectory: userData,
     deviceName: `Wisp on ${hostname()}`,
-    appVersion: app.getVersion(),
+    appVersion,
     ...(serverArchives ? { serverArchives } : {}),
     // The helper is a shell script; on Windows, SSH keeps running in BatchMode.
     startSshAskpass: async () => (process.platform === "win32" ? undefined : SshAskpass.start()),

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { encodeRemoteJson } from "../shared/remote-codec.js";
 import type { RemoteEventPayloads, RemoteEventType } from "../shared/remote-protocol.js";
 
 export interface HubEvent {
@@ -7,6 +8,17 @@ export interface HubEvent {
   id: string;
   type: RemoteEventType;
   payload: unknown;
+  /** Lazily cached SSE wire frame shared across subscribers and replays. */
+  sseFrame?: string;
+}
+
+/**
+ * Formats a `HubEvent` as an SSE frame and caches it on the event so multiple
+ * connected subscribers and reconnecting replays serialize the payload once.
+ */
+export function formatSseFrame(event: HubEvent): string {
+  event.sseFrame ??= `id: ${event.id}\nevent: ${event.type}\ndata: ${encodeRemoteJson(event.payload)}\n\n`;
+  return event.sseFrame;
 }
 
 export interface EventSubscription {
@@ -17,7 +29,7 @@ export interface EventSubscription {
   unsubscribe(): void;
 }
 
-const DEFAULT_CAPACITY = 5_000;
+const DEFAULT_CAPACITY = 15_000;
 
 /**
  * Orders every pushed event with one sequence and keeps the latest ones in
