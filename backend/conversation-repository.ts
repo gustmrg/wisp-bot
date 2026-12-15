@@ -116,6 +116,26 @@ function validateRecords(records: WorkspaceRecords): void {
   validateConversationGraph(chatsOf(records.conversations), wispsOf(records.wisps));
 }
 
+function sameIds(a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+function relationsUnchanged(previous: ConversationRecord, next: ConversationRecord): boolean {
+  if (
+    previous.chat.kind !== next.chat.kind ||
+    previous.storageId !== next.storageId ||
+    previous.createdAt !== next.createdAt ||
+    (previous.projectDirectory ?? null) !== (next.projectDirectory ?? null) ||
+    previous.sessions !== next.sessions
+  ) {
+    return false;
+  }
+  if (previous.chat.kind === "circle" && next.chat.kind === "circle") {
+    return sameIds(previous.chat.memberIds, next.chat.memberIds) && previous.chat.responder === next.chat.responder;
+  }
+  return true;
+}
+
 /** Writes every Wisp and conversation record an action replaced, and deletes the ones it removed. */
 function putChangedRecords(store: ConversationStore, previous: WorkspaceRecords, next: WorkspaceRecords): void {
   for (const id of Object.keys(previous.conversations)) {
@@ -128,7 +148,10 @@ function putChangedRecords(store: ConversationStore, previous: WorkspaceRecords,
     if (previous.wisps[id] !== record) store.putWisp(record);
   }
   for (const [id, record] of Object.entries(next.conversations)) {
-    if (previous.conversations[id] !== record) store.putConversation(record);
+    const existing = previous.conversations[id];
+    if (existing === record) continue;
+    if (existing && relationsUnchanged(existing, record)) store.updateConversationSummary(record);
+    else store.putConversation(record);
   }
 }
 
@@ -618,16 +641,19 @@ export class ConversationRepository {
       const existing = this.require(conversationId);
       const nextDirectory = projectDirectory ?? null;
       if ((existing.projectDirectory ?? null) === nextDirectory) return;
+      const updatedAt = this.now().toISOString();
       const updated: ConversationRecord = {
         ...existing,
         ...(nextDirectory ? { projectDirectory: nextDirectory } : { projectDirectory: null }),
-        updatedAt: this.now().toISOString(),
+        updatedAt,
       };
       const next: PersistedConversationState = {
         ...this.state,
         conversations: { ...this.state.conversations, [conversationId]: updated },
       };
-      await this.commit(next, (store) => store.putConversation(updated));
+      await this.commit(next, (store) =>
+        store.putConversationProjectDirectory(conversationId, nextDirectory, updatedAt),
+      );
     });
   }
 
@@ -905,7 +931,7 @@ export class ConversationRepository {
       const record = result.records.conversations[conversationId]!;
       const prompt = result.message!;
       await this.commit({ ...this.state, ...result.records }, (store) => {
-        store.putConversation(record);
+        store.updateConversationSummary(record);
         store.putMessages(conversationId, [prompt]);
       });
       return prompt;
@@ -922,7 +948,7 @@ export class ConversationRepository {
       this.throwForActionStatus(result.status);
       if (result.status === "unchanged") return;
       const record = result.records.conversations[conversationId]!;
-      await this.commit({ ...this.state, ...result.records }, (store) => store.putConversation(record));
+      await this.commit({ ...this.state, ...result.records }, (store) => store.updateConversationSummary(record));
     });
   }
 
@@ -936,7 +962,7 @@ export class ConversationRepository {
       this.throwForActionStatus(result.status);
       if (result.status === "unchanged") return;
       const record = result.records.conversations[conversationId]!;
-      await this.commit({ ...this.state, ...result.records }, (store) => store.putConversation(record));
+      await this.commit({ ...this.state, ...result.records }, (store) => store.updateConversationSummary(record));
     });
   }
 
@@ -982,14 +1008,16 @@ export class ConversationRepository {
       const piSessionFile =
         identity.sessionFile === null ? null : this.normalizePiSessionFile(session.sessionId, identity.sessionFile);
       if (session.piSessionId === piSessionId && session.piSessionFile === piSessionFile) return;
+      const updatedAt = this.now().toISOString();
+      const nextSession: ParticipantSession = { ...session, piSessionId, piSessionFile };
       const next: ConversationRecord = {
         ...record,
-        sessions: { ...record.sessions, [wispRecord.wisp.id]: { ...session, piSessionId, piSessionFile } },
-        updatedAt: this.now().toISOString(),
+        sessions: { ...record.sessions, [wispRecord.wisp.id]: nextSession },
+        updatedAt,
       };
       await this.commit(
         { ...this.state, conversations: { ...this.state.conversations, [conversationId]: next } },
-        (store) => store.putConversation(next),
+        (store) => store.putParticipantSession(conversationId, wispRecord.wisp.id, nextSession, updatedAt),
       );
     });
   }
@@ -1014,20 +1042,40 @@ export class ConversationRepository {
     return this.enqueue(() => this.readScheduledMessages());
   }
 
+  /** Earliest `nextRunAt` among stored scheduled messages, or null when none exist. */
+  async getNextScheduledMessageRunAt(): Promise<string | null> {
+    return this.enqueue(async () => (await this.openStore()).readNextScheduledMessageRunAt());
+  }
+
+  /** Scheduled messages due on or before `upTo` (UTC ISO timestamp), soonest first. */
+  async listDueScheduledMessages(upTo: string): Promise<ScheduledMessage[]> {
+    return this.enqueue(async () =>
+      (await this.openStore()).readDueScheduledMessages(upTo).flatMap((value) => {
+        const message = normalizeScheduledMessage(value);
+        return message ? [message] : [];
+      }),
+    );
+  }
+
   /** Saves a new scheduled message for an existing Wisp that holds fewer than `limit`. */
   async addScheduledMessage(message: ScheduledMessage, limit: number): Promise<void> {
     await this.enqueue(async () => {
       if (this.state.conversations[message.conversationId]?.chat.kind !== "wisp") {
         throw new WispBackendError("not_found", "The Wisp was not found.");
       }
-      const scheduled = await this.readScheduledMessages();
-      if (scheduled.some(({ id }) => id === message.id)) {
+      const store = await this.openStore();
+      const existing = store.getScheduledMessage(message.id);
+      if (existing !== undefined && normalizeScheduledMessage(existing)) {
         throw new WispBackendError("already_exists", "This scheduled message already exists.");
       }
-      if (scheduled.filter(({ conversationId }) => conversationId === message.conversationId).length >= limit) {
-        throw new WispBackendError("invalid_request", "This Wisp already has too many scheduled messages.");
+      if (store.countScheduledMessagesForConversation(message.conversationId) >= limit) {
+        const validCount = store
+          .readScheduledMessagesForConversation(message.conversationId)
+          .filter((value) => normalizeScheduledMessage(value) !== undefined).length;
+        if (validCount >= limit) {
+          throw new WispBackendError("invalid_request", "This Wisp already has too many scheduled messages.");
+        }
       }
-      const store = await this.openStore();
       store.transaction(() => store.putScheduledMessage(message));
     });
   }
@@ -1042,11 +1090,12 @@ export class ConversationRepository {
     change: (current: ScheduledMessage) => ScheduledMessage | null | undefined,
   ): Promise<ScheduledMessage | undefined> {
     return this.enqueue(async () => {
-      const current = (await this.readScheduledMessages()).find((message) => message.id === id);
+      const store = await this.openStore();
+      const raw = store.getScheduledMessage(id);
+      const current = raw === undefined ? undefined : normalizeScheduledMessage(raw);
       if (!current) return undefined;
       const next = change(current);
       if (next === undefined) return undefined;
-      const store = await this.openStore();
       store.transaction(() => {
         if (next) store.putScheduledMessage({ ...next, id, conversationId: current.conversationId });
         else store.deleteScheduledMessage(id);
@@ -1060,21 +1109,49 @@ export class ConversationRepository {
     return this.enqueue(() => this.readJobs());
   }
 
+  /** One stored job by ID, or undefined when missing or malformed. */
+  async getJob(id: string): Promise<Job | undefined> {
+    return this.enqueue(async () => {
+      const raw = (await this.openStore()).getJob(id);
+      return raw === undefined ? undefined : normalizeJob(raw);
+    });
+  }
+
+  /** Earliest `nextRunAt` among unpaused stored jobs, or null when none are scheduled. */
+  async getNextJobRunAt(): Promise<string | null> {
+    return this.enqueue(async () => (await this.openStore()).readNextJobRunAt());
+  }
+
+  /** Unpaused jobs due on or before `upTo` (UTC ISO timestamp), soonest first. */
+  async listDueJobs(upTo: string): Promise<Job[]> {
+    return this.enqueue(async () =>
+      (await this.openStore()).readDueJobs(upTo).flatMap((value) => {
+        const job = normalizeJob(value);
+        return job ? [job] : [];
+      }),
+    );
+  }
+
   /** Saves a new job for an existing Wisp that holds fewer than `limit`, not counting finished ones. */
   async addJob(job: Job, limit: number): Promise<void> {
     await this.enqueue(async () => {
       if (this.state.conversations[job.conversationId]?.chat.kind !== "wisp") {
         throw new WispBackendError("not_found", "The Wisp was not found.");
       }
-      const jobs = await this.readJobs();
-      if (jobs.some(({ id }) => id === job.id)) {
+      const store = await this.openStore();
+      const existing = store.getJob(job.id);
+      if (existing !== undefined && normalizeJob(existing)) {
         throw new WispBackendError("already_exists", "This job already exists.");
       }
-      const held = jobs.filter((other) => other.conversationId === job.conversationId && !isJobFinished(other));
-      if (held.length >= limit) {
-        throw new WispBackendError("invalid_request", "This Wisp already has too many jobs.");
+      if (store.countJobsForConversation(job.conversationId) >= limit) {
+        const held = store.readJobsForConversation(job.conversationId).flatMap((value) => {
+          const parsed = normalizeJob(value);
+          return parsed && !isJobFinished(parsed) ? [parsed] : [];
+        });
+        if (held.length >= limit) {
+          throw new WispBackendError("invalid_request", "This Wisp already has too many jobs.");
+        }
       }
-      const store = await this.openStore();
       store.transaction(() => store.putJob(job));
     });
   }
@@ -1086,11 +1163,12 @@ export class ConversationRepository {
    */
   async changeJob(id: string, change: (current: Job) => Job | null | undefined): Promise<Job | undefined> {
     return this.enqueue(async () => {
-      const current = (await this.readJobs()).find((job) => job.id === id);
+      const store = await this.openStore();
+      const raw = store.getJob(id);
+      const current = raw === undefined ? undefined : normalizeJob(raw);
       if (!current) return undefined;
       const next = change(current);
       if (next === undefined) return undefined;
-      const store = await this.openStore();
       const files = next ? [] : this.readJobRunsFrom(store, id, MAX_JOB_RUNS_KEPT).flatMap(runFiles);
       store.transaction(() => {
         if (next) store.putJob({ ...next, id, conversationId: current.conversationId });
@@ -1109,8 +1187,9 @@ export class ConversationRepository {
   /** Writes a run record while its job exists; only the job's newest runs are kept. */
   async putJobRun(run: JobRun): Promise<void> {
     await this.enqueue(async () => {
-      if (!(await this.readJobs()).some(({ id }) => id === run.jobId)) return;
       const store = await this.openStore();
+      const raw = store.getJob(run.jobId);
+      if (raw === undefined || !normalizeJob(raw)) return;
       let removed: string[] = [];
       store.transaction(() => {
         removed = store.putJobRun(run, MAX_JOB_RUNS_KEPT);
@@ -1257,13 +1336,15 @@ export class ConversationRepository {
       if (!this.state.conversations[message.conversationId]) {
         throw new WispBackendError("not_found", "The conversation was not found.");
       }
-      const waiting = (await this.readQueuedMessages()).filter(
-        ({ conversationId }) => conversationId === message.conversationId,
-      );
-      if (limit !== undefined && waiting.length >= limit) {
-        throw new WispBackendError("invalid_request", "This Wisp already has too many messages waiting.");
-      }
       const store = await this.openStore();
+      if (limit !== undefined && store.countQueuedMessagesForConversation(message.conversationId) >= limit) {
+        const waitingCount = store
+          .readQueuedMessagesForConversation(message.conversationId)
+          .filter((value) => normalizeQueuedMessage(value) !== undefined).length;
+        if (waitingCount >= limit) {
+          throw new WispBackendError("invalid_request", "This Wisp already has too many messages waiting.");
+        }
+      }
       store.transaction(() => store.putQueuedMessage(message));
     });
   }
@@ -1274,10 +1355,11 @@ export class ConversationRepository {
     change: (current: QueuedMessage) => QueuedMessage | null,
   ): Promise<QueuedMessage | undefined> {
     return this.enqueue(async () => {
-      const current = (await this.readQueuedMessages()).find((message) => message.id === id);
+      const store = await this.openStore();
+      const raw = store.getQueuedMessage(id);
+      const current = raw === undefined ? undefined : normalizeQueuedMessage(raw);
       if (!current) return undefined;
       const next = change(current);
-      const store = await this.openStore();
       store.transaction(() => {
         if (next) store.putQueuedMessage({ ...next, id, conversationId: current.conversationId });
         else store.deleteQueuedMessage(id);
@@ -1297,15 +1379,20 @@ export class ConversationRepository {
     queuedMessageId?: string,
   ): Promise<{ queued: QueuedMessage; change: MessageChange } | undefined> {
     return this.enqueue(async () => {
-      const queued = (await this.readQueuedMessages()).find(
-        (message) =>
-          message.conversationId === conversationId &&
-          (queuedMessageId === undefined || message.id === queuedMessageId),
-      );
+      const store = await this.openStore();
+      const firstRaw = store.getQueuedMessageForConversation(conversationId, queuedMessageId);
+      let queued = firstRaw === undefined ? undefined : normalizeQueuedMessage(firstRaw);
+      if (!queued && queuedMessageId === undefined && firstRaw !== undefined) {
+        for (const value of store.readQueuedMessagesForConversation(conversationId)) {
+          const parsed = normalizeQueuedMessage(value);
+          if (parsed) {
+            queued = parsed;
+            break;
+          }
+        }
+      }
       if (!queued) return undefined;
-      const change = await this.applyAppend(conversationId, toMessage(queued), (store) =>
-        store.deleteQueuedMessage(queued.id),
-      );
+      const change = await this.applyAppend(conversationId, toMessage(queued), (s) => s.deleteQueuedMessage(queued.id));
       return { queued, change };
     });
   }
@@ -1346,7 +1433,7 @@ export class ConversationRepository {
     const record = result.records.conversations[conversationId]!;
     const stored = result.message!;
     await this.commit({ ...this.state, ...result.records }, (store) => {
-      store.putConversation(record);
+      store.updateConversationSummary(record);
       store.putMessages(conversationId, [stored]);
       alsoWrite?.(store);
     });

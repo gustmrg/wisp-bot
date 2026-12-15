@@ -293,7 +293,7 @@ describe("ConversationStore versions", () => {
     upgraded.transaction(() =>
       upgraded.putConversation({ ...record, chat: { ...record.chat, responder: "auto" } } as ConversationRecord),
     );
-    expect(meta(file)).toMatchObject({ store_version: "18" });
+    expect(meta(file)).toMatchObject({ store_version: "19" });
     upgraded.close();
   });
 
@@ -318,10 +318,193 @@ describe("ConversationStore versions", () => {
     const reopened = ConversationStore.open(file);
     const stored = reopened.read().conversations as Record<string, { projectDirectory?: string }>;
     expect(stored.crew?.projectDirectory).toBe("/srv/repos/demo");
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
     reopened.transaction(() => reopened.putConversation({ ...record, projectDirectory: null } as ConversationRecord));
     const cleared = reopened.read().conversations as Record<string, { projectDirectory?: string }>;
     expect(cleared.crew?.projectDirectory).toBeUndefined();
+    reopened.close();
+  });
+
+  it("upgrades from v18 with partial queued index, guarded FTS5 update trigger, and single meta write", async () => {
+    const file = await databasePath();
+    const created = ConversationStore.open(file);
+    created.transaction(() => {
+      created.replaceAll({
+        initialized: true,
+        wisps: { one: wispRecord("one") },
+        conversations: { one: record("one") },
+      });
+      created.putMessages("one", [
+        { id: "m1", type: "outgoing", text: "Deploy release", status: "queued" },
+        { id: "p1", type: "prompt", question: "Ship now?", options: [{ key: "y", label: "Yes" }] },
+      ]);
+    });
+    created.close();
+
+    // Simulate a v18 store: no partial queued index and unguarded update trigger.
+    const raw = new DatabaseSync(file);
+    raw.exec(`
+      DROP INDEX IF EXISTS messages_queued_outgoing;
+      DROP TRIGGER IF EXISTS message_search_update;
+      CREATE TRIGGER message_search_update AFTER UPDATE OF body ON messages BEGIN
+        DELETE FROM message_search WHERE rowid = old.seq;
+        INSERT INTO message_search (rowid, text) VALUES (new.seq, COALESCE(json_extract(new.body, '$.text'), ''));
+      END;
+      UPDATE meta SET value = '18' WHERE key = 'store_version';
+    `);
+    raw.close();
+
+    const upgraded = ConversationStore.open(file);
+    expect((await readdir(path.dirname(file))).some((name) => name.endsWith(".v18.backup"))).toBe(true);
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
+
+    // Partial index is created and used by readQueuedOutgoingMessages.
+    const plan = upgraded.database
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT conversation_id, id FROM messages WHERE type = 'outgoing' AND json_extract(body, '$.status') = 'queued' ORDER BY seq",
+      )
+      .all() as Array<{ detail: string }>;
+    expect(plan.some(({ detail }) => detail.includes("messages_queued_outgoing"))).toBe(true);
+    expect(upgraded.readQueuedOutgoingMessages()).toEqual([{ conversationId: "one", messageId: "m1" }]);
+
+    // Track FTS5 shadow-table writes and meta updates.
+    upgraded.database.exec(`
+      CREATE TEMP TABLE fts_writes (n INTEGER PRIMARY KEY AUTOINCREMENT);
+      CREATE TEMP TRIGGER audit_fts_ins AFTER INSERT ON message_search_data BEGIN INSERT INTO fts_writes (n) VALUES (NULL); END;
+      CREATE TEMP TRIGGER audit_fts_upd AFTER UPDATE ON message_search_data BEGIN INSERT INTO fts_writes (n) VALUES (NULL); END;
+      CREATE TEMP TABLE meta_writes (key TEXT);
+      CREATE TEMP TRIGGER audit_meta_upd AFTER UPDATE ON meta BEGIN INSERT INTO meta_writes (key) VALUES (new.key); END;
+    `);
+    const ftsWrites = () => Number(upgraded.database.prepare("SELECT COUNT(*) AS c FROM fts_writes").get()?.c ?? 0);
+    const metaWrites = () =>
+      upgraded.database
+        .prepare("SELECT key FROM meta_writes")
+        .all()
+        .map((row) => String(row.key));
+
+    // Status-only update: FTS5 does not reindex and meta is not rewritten after upgrade.
+    upgraded.transaction(() =>
+      upgraded.putMessages("one", [{ id: "m1", type: "outgoing", text: "Deploy release", status: "complete" }]),
+    );
+    expect(ftsWrites()).toBe(0);
+    expect(metaWrites()).toEqual([]);
+    expect(upgraded.readQueuedOutgoingMessages()).toEqual([]);
+
+    // Subsequent write transactions do not rewrite meta; step-only/metadata updates still skip FTS5.
+    upgraded.transaction(() =>
+      upgraded.putMessages("one", [
+        {
+          id: "m1",
+          type: "outgoing",
+          text: "Deploy release",
+          status: "complete",
+          createdAt: "2026-09-02T00:00:00.000Z",
+        },
+      ]),
+    );
+    expect(ftsWrites()).toBe(0);
+    expect(metaWrites()).toEqual([]);
+
+    // Changing searchable text (message text and prompt answer) reindexes FTS5 as expected.
+    upgraded.transaction(() => {
+      upgraded.putMessages("one", [{ id: "m1", type: "outgoing", text: "Rollback release", status: "complete" }]);
+      upgraded.putMessages("one", [
+        { id: "p1", type: "prompt", question: "Ship now?", options: [{ key: "y", label: "Yes" }], answer: "Confirmed" },
+      ]);
+    });
+    expect(ftsWrites()).toBeGreaterThan(0);
+    expect(
+      upgraded.database.prepare("SELECT rowid FROM message_search WHERE message_search MATCH ?").all('"Deploy"'),
+    ).toEqual([]);
+    expect(
+      upgraded.database.prepare("SELECT rowid FROM message_search WHERE message_search MATCH ?").all('"Rollback"'),
+    ).toHaveLength(1);
+    expect(
+      upgraded.database.prepare("SELECT rowid FROM message_search WHERE message_search MATCH ?").all('"Confirmed"'),
+    ).toHaveLength(1);
+
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
+    upgraded.close();
+
+    // Reopening an already-v19 database skips meta writes completely on subsequent transactions.
+    const reopened = ConversationStore.open(file);
+    reopened.database.exec(`
+      CREATE TEMP TABLE meta_writes (key TEXT);
+      CREATE TEMP TRIGGER audit_meta_ins AFTER INSERT ON meta BEGIN INSERT INTO meta_writes (key) VALUES (new.key); END;
+      CREATE TEMP TRIGGER audit_meta_upd AFTER UPDATE ON meta BEGIN INSERT INTO meta_writes (key) VALUES (new.key); END;
+    `);
+    reopened.transaction(() => reopened.putMessages("one", [{ id: "m2", type: "incoming", text: "No meta churn" }]));
+    expect(reopened.database.prepare("SELECT key FROM meta_writes").all()).toEqual([]);
+    reopened.close();
+  });
+
+  it("updates conversation summary, sessions, and project directory without churning unrelated child tables", async () => {
+    const file = await databasePath();
+    const store = ConversationStore.open(file);
+    const crew: ConversationRecord = {
+      ...circleRecord("crew", ["one", "two"]),
+      chat: { ...circleRecord("crew", ["one", "two"]).chat, responder: "auto" } as ConversationRecord["chat"],
+      projectDirectory: "/srv/repos/crew",
+      sessions: {
+        one: { sessionId: "crew-one", piSessionId: null, piSessionFile: null },
+        two: { sessionId: "crew-two", piSessionId: null, piSessionFile: null },
+      },
+    };
+    store.transaction(() => {
+      store.replaceAll({
+        initialized: true,
+        wisps: { one: wispRecord("one"), two: wispRecord("two") },
+        conversations: { one: record("one"), two: record("two"), crew },
+      });
+    });
+
+    store.database.exec(`
+      CREATE TEMP TABLE child_events (tbl TEXT, op TEXT);
+      CREATE TEMP TRIGGER t_cm_del AFTER DELETE ON circle_members BEGIN INSERT INTO child_events VALUES ('circle_members', 'del'); END;
+      CREATE TEMP TRIGGER t_cr_del AFTER DELETE ON circle_responders BEGIN INSERT INTO child_events VALUES ('circle_responders', 'del'); END;
+      CREATE TEMP TRIGGER t_pd_del AFTER DELETE ON conversation_project_directories BEGIN INSERT INTO child_events VALUES ('project_directories', 'del'); END;
+      CREATE TEMP TRIGGER t_ps_del AFTER DELETE ON participant_sessions BEGIN INSERT INTO child_events VALUES ('participant_sessions', 'del'); END;
+    `);
+    const events = () =>
+      store.database
+        .prepare("SELECT tbl, op FROM child_events")
+        .all()
+        .map((row) => `${row.tbl}:${row.op}`);
+
+    const updatedCrew: ConversationRecord = {
+      ...crew,
+      chat: { ...crew.chat, preview: "Latest update", unread: false, unreadCount: 0, pinned: true },
+      updatedAt: "2026-09-02T00:00:00.000Z",
+    };
+    store.transaction(() => store.updateConversationSummary(updatedCrew));
+    expect(events()).toEqual([]);
+
+    store.transaction(() =>
+      store.putParticipantSession(
+        "crew",
+        "one",
+        { sessionId: "crew-one", piSessionId: "pi-1", piSessionFile: "/tmp/pi-1.jsonl" },
+        "2026-09-03T00:00:00.000Z",
+      ),
+    );
+    expect(events()).toEqual([]);
+
+    store.transaction(() =>
+      store.putConversationProjectDirectory("crew", "/srv/repos/next", "2026-09-04T00:00:00.000Z"),
+    );
+    expect(events()).toEqual([]);
+    store.close();
+
+    const reopened = ConversationStore.open(file);
+    expect(reopened.read().conversations.crew).toEqual({
+      ...updatedCrew,
+      projectDirectory: "/srv/repos/next",
+      sessions: {
+        one: { sessionId: "crew-one", piSessionId: "pi-1", piSessionFile: "/tmp/pi-1.jsonl" },
+        two: { sessionId: "crew-two", piSessionId: null, piSessionFile: null },
+      },
+      updatedAt: "2026-09-04T00:00:00.000Z",
+    });
     reopened.close();
   });
 
@@ -337,19 +520,19 @@ describe("ConversationStore versions", () => {
       db.close();
     };
 
-    raise(readable, "19", "12");
+    raise(readable, "20", "12");
     const newer = ConversationStore.open(readable);
     expect(newer.read().initialized).toBe(true);
     // Writing here must not lower the markers the newer build set.
     newer.transaction(() => newer.setInitialized(true));
     newer.close();
-    expect(meta(readable)).toMatchObject({ store_version: "19", min_reader_version: "12" });
+    expect(meta(readable)).toMatchObject({ store_version: "20", min_reader_version: "12" });
 
-    raise(readable, "20", "19");
+    raise(readable, "21", "20");
     expect(() => ConversationStore.open(readable)).toThrow(IntactDatabaseError);
     expect(() => ConversationStore.open(readable)).toThrow("saved by a newer version of Wisp Bot");
     // Refusing leaves the newer build's layout exactly as it was.
-    expect(meta(readable)).toMatchObject({ store_version: "20", min_reader_version: "19" });
+    expect(meta(readable)).toMatchObject({ store_version: "21", min_reader_version: "20" });
   });
 
   it("upgrades a version 1 store: builds the search index and backfills last activity", async () => {
@@ -461,7 +644,7 @@ describe("ConversationStore versions", () => {
         .map(({ name }) => name),
     ).not.toContain("avatar_image");
     columns.close();
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
   });
 
   it("adds unread counts to a version 6 store, keeping which conversations are unread", async () => {
@@ -491,7 +674,7 @@ describe("ConversationStore versions", () => {
     expect(conversations.one).toMatchObject({ chat: { unread: true, unreadCount: 1 } });
     expect(conversations.two).toMatchObject({ chat: { unread: false, unreadCount: 0 } });
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
   });
 
   it("trusts unread over a count that a version 6 build left behind", async () => {
@@ -533,7 +716,7 @@ describe("ConversationStore versions", () => {
     const pinned = { ...record("one"), chat: { ...record("one").chat, pinned: true } };
     upgraded.transaction(() => upgraded.putConversation(pinned));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
 
     const reopened = ConversationStore.open(file);
     expect(reopened.read().conversations.one).toEqual(pinned);
@@ -561,7 +744,7 @@ describe("ConversationStore versions", () => {
     const thinking: WispRecord = { ...own, modelOverride: { ...own.modelOverride!, thinkingLevel: "high" } };
     upgraded.transaction(() => upgraded.putWisp(thinking));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
 
     const reopened = ConversationStore.open(file);
     expect(reopened.read().wisps.one).toEqual(thinking);
@@ -616,7 +799,7 @@ describe("ConversationStore versions", () => {
     expect(store.read()).toEqual({ initialized: true, wisps: { one }, conversations: { one: conversation } });
     expect(store.readPage("one", { page: "latest" }).messages).toEqual([expect.objectContaining({ text: "Kept" })]);
     store.close();
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
     const db = new DatabaseSync(file, { readOnly: true });
     expect(db.prepare("SELECT conversation_id, type, author_id FROM messages").all()).toEqual([
       { conversation_id: "one", type: "incoming", author_id: "one" },
@@ -648,7 +831,7 @@ describe("ConversationStore versions", () => {
     const chosen: WispRecord = { ...own, fallback: { providerId: "openrouter", modelId: "backup" } };
     upgraded.transaction(() => upgraded.putWisp(chosen));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
 
     const reopened = ConversationStore.open(file);
     expect(reopened.read().wisps.one).toEqual(chosen);
@@ -694,7 +877,7 @@ describe("ConversationStore versions", () => {
     expect(upgraded.readJobs()).toEqual([job]);
     upgraded.transaction(() => upgraded.putJob({ ...job, useMemory: true }));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
 
     // A version 14 build changes the job without naming the column.
     const older = new DatabaseSync(file);
@@ -727,7 +910,7 @@ describe("ConversationStore versions", () => {
     const off: WispRecord = { ...one, wisp: { ...one.wisp, memoryOff: true } };
     upgraded.transaction(() => upgraded.putWisp(off));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
 
     // A version 13 build renames the Wisp without naming the column.
     const older = new DatabaseSync(file);
@@ -794,11 +977,11 @@ describe("ConversationStore versions", () => {
       windows: "C:\\data\\wisp-sessions\\session-1\\jobs\\job-1\\windows.jsonl",
       none: undefined,
     });
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
     expect(meta(`${file}.v11.backup`)).toMatchObject({ store_version: "11" });
     // A reader that predates the new names must not open it and find no sessions.
     const older = new DatabaseSync(file);
-    older.exec("UPDATE meta SET value = '19' WHERE key IN ('store_version', 'min_reader_version')");
+    older.exec("UPDATE meta SET value = '20' WHERE key IN ('store_version', 'min_reader_version')");
     older.close();
     expect(() => ConversationStore.open(file)).toThrow("saved by a newer version of Wisp Bot");
   });
@@ -829,7 +1012,7 @@ describe("ConversationStore versions", () => {
       { id: "3", type: "incoming", text: "Named.", authorId: "one", authorName: "Earlier" },
       { id: "4", type: "outgoing", text: "Hi." },
     ]);
-    expect(meta(file)).toMatchObject({ store_version: "18", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "19", min_reader_version: "12" });
   });
 
   it("finishes naming job run files that an interrupted upgrade left under the old folder", async () => {
@@ -883,6 +1066,6 @@ describe("ConversationStore versions", () => {
       "conversations.sqlite.v9.backup",
     ]);
     expect(meta(`${file}.v9.backup`)).toMatchObject({ store_version: "9", initialized: "1" });
-    expect(meta(file)).toMatchObject({ store_version: "18" });
+    expect(meta(file)).toMatchObject({ store_version: "19" });
   });
 });
