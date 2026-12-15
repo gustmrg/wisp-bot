@@ -14,6 +14,7 @@ import {
   normalizeOrigin,
   parseEnvFile,
   probeAddress,
+  pruneUnusedClaudeSdkBinaries,
   renderEnvFile,
   renderUnit,
   runSetup,
@@ -167,6 +168,33 @@ describe("runSetup", () => {
       ]),
     );
     expect(result.web).toBe(false);
+  });
+
+  it("prunes unused Claude Agent SDK platform binary packages after npm install", async () => {
+    const { host, paths } = await machine();
+    const baseRun = host.run;
+    await runSetup(
+      { ...options, pair: false },
+      {
+        ...host,
+        run: async (command, args, env, timeout, signal) => {
+          const result = await baseRun(command, args, env, timeout, signal);
+          if (command === "npm") {
+            const prefix = args[args.indexOf("--prefix") + 1]!;
+            const scopeDir = path.join(prefix, "node_modules/@anthropic-ai");
+            await mkdir(path.join(scopeDir, "claude-agent-sdk"), { recursive: true });
+            await writeFile(path.join(scopeDir, "claude-agent-sdk/package.json"), "{}");
+            await mkdir(path.join(scopeDir, "claude-agent-sdk-linux-x64"), { recursive: true });
+            await writeFile(path.join(scopeDir, "claude-agent-sdk-linux-x64/cli"), "");
+            await mkdir(path.join(scopeDir, "claude-agent-sdk-darwin-arm64"), { recursive: true });
+          }
+          return result;
+        },
+      },
+    );
+
+    const installedScope = path.join(paths.installDir, "node_modules/@anthropic-ai");
+    expect(await readdir(installedScope)).toEqual(["claude-agent-sdk"]);
   });
 
   it("serves the browser app when asked to, and keeps that setting on later runs", async () => {
@@ -462,6 +490,25 @@ describe("setup files", () => {
     });
     expect(text).toContain("wispctl setup --web");
     expect(text).not.toContain("tailscale serve");
+  });
+
+  it("prunes unused Claude Agent SDK platform binary packages while keeping the SDK", async () => {
+    const installRoot = await mkdtemp(path.join(os.tmpdir(), "wisp-prune-"));
+    homes.push(installRoot);
+    const hoisted = path.join(installRoot, "node_modules/@anthropic-ai");
+    const nested = path.join(installRoot, "node_modules/@gustmrg/wisp-server/node_modules/@anthropic-ai");
+    for (const scopeDir of [hoisted, nested]) {
+      await mkdir(path.join(scopeDir, "claude-agent-sdk"), { recursive: true });
+      await writeFile(path.join(scopeDir, "claude-agent-sdk/package.json"), "{}");
+      await mkdir(path.join(scopeDir, "claude-agent-sdk-linux-x64"), { recursive: true });
+      await writeFile(path.join(scopeDir, "claude-agent-sdk-linux-x64/cli"), "");
+      await mkdir(path.join(scopeDir, "claude-agent-sdk-darwin-arm64"), { recursive: true });
+    }
+
+    await pruneUnusedClaudeSdkBinaries(installRoot);
+
+    expect(await readdir(hoisted)).toEqual(["claude-agent-sdk"]);
+    expect(await readdir(nested)).toEqual(["claude-agent-sdk"]);
   });
 });
 

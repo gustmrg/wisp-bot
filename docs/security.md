@@ -94,21 +94,23 @@ block**. They apply to that Wisp and that category only, are kept in the Wisp's
 config directory, and can be changed in the Wisp's **Access** tab.
 
 **Allow everything** (autonomous mode) in a Wisp's **Access** tab lets that
-Wisp create and edit files, write to plugins, call MCP tools (including calls
-that send workspace files), send forms in its browser, save memory, and save
-skills without asking. It never covers scheduled jobs, event triggers, Wisp or
-circle changes, or commands outside a container, and the Wisp's own Block for a
-kind of file change still wins. Each action it allows is logged as
-`allow_everything` in the tool audit log. Event trigger runs treat external
-event payloads as untrusted data separate from the user-approved instructions,
-and polling runs strictly inside the backend plugin credential boundary.
+Wisp create and edit files, write to plugins, call MCP tools (except calls
+that send workspace files), send forms in its browser, save entries to its own
+memory (**This Wisp**), and save skills (except skills referenced by active
+scheduled jobs) without asking. It never covers **About you** memory, scheduled
+jobs, event triggers, Wisp or circle changes, `ask_wisp` consultations, or
+commands outside a container, and the Wisp's own Block for a kind of file
+change still wins. Each action it allows is logged as `allow_everything` in the
+tool audit log. Event trigger runs treat external event payloads as untrusted
+data separate from the user-approved instructions, and polling runs strictly
+inside the backend plugin credential boundary.
 
-**Save memory: Allow** in the same tab lets a Wisp add and change memory
-entries, including **About you**, which every Wisp reads, without asking. A
-change that removes an entry still asks. The prompt tells the Wisp to save only
-what the user said, but nothing checks it before the write. Text planted in a
-web page or file could reach every later request. Review saved entries in
-**Wisp settings → General → Memory** and restore or remove them there.
+**Save memory: Allow** in the same tab lets a Wisp add and change its own
+memory entries (**This Wisp**) without asking. Changes to **About you** (which
+every Wisp reads) and any change that removes an entry always ask for approval,
+so text planted in a web page or file cannot silently alter cross-Wisp user
+context. Review saved entries in **Wisp settings → General → Memory** and
+restore or remove them there.
 
 Integration access is granted per Wisp (see [plugins](plugins.md) and
 [remote MCP servers](mcp-servers.md)) and rechecked in the backend on every
@@ -164,15 +166,22 @@ manage circles, and consult another Wisp directly:
   itself, and job runs never get these tools.
 - `ask_wisp` lets a Wisp consult another existing Wisp in the same environment
   in an isolated turn without corrupting the target Wisp's own conversation
-  session. A Wisp cannot consult itself, job runs never get `ask_wisp`, and a
-  Wisp answering a consultation never receives `ask_wisp`, `manage_wisp` tools,
-  job tools, `save_skill`, or `save_memory` (preventing recursion and loops).
-  The consulted Wisp runs strictly with its own identity, soul, memory (when
+  session. Calling `ask_wisp` asks for user approval first (showing the target
+  Wisp and the prompt being sent, with no bypass via **Allow everything**). A
+  Wisp cannot consult itself, job runs never get `ask_wisp`, and a Wisp
+  answering a consultation never receives `ask_wisp`, `manage_wisp` tools, job
+  tools, `save_skill`, or `save_memory` (preventing recursion and loops). The
+  consulted Wisp runs strictly with its own identity, soul, memory (when
   enabled), skills, model, workspace, grants, and permissions: there is no
   privilege escalation, and any tool approval it triggers appears in the
   caller's conversation attributed to and governed by the consulted Wisp.
   Stopping the caller's turn cancels the consultation, and each consultation is
   bounded by a timeout.
+- Scheduled jobs (`schedule_job`, `update_job`, and `cancel_job`) require user
+  approval to create a job, widen its instructions, skills, or tools, or cancel
+  an existing job; **Allow everything** cannot bypass job approvals. Unattended
+  job runs receive only the tools explicitly approved with that job and never
+  receive `manage_wisp`, `ask_wisp`, `save_skill`, `save_memory`, or job tools.
 
 ## Wisp templates
 
@@ -198,14 +207,18 @@ Commands are off by default for every Wisp and every circle.
 
 When enabled, its `run_command` and `process` tools run commands directly on
 the server (or local computer) in the Wisp's working directory, using the
-server's OS user, installed toolchains, SSH keys, and network. Wisp strips
-internal `WISP_*`, `ELECTRON_*`, `CLAUDE_CODE_OAUTH_TOKEN`, and
-`VITE_DEV_SERVER_URL` environment variables before spawning commands, and Wisp's
-encrypted API keys and plugin secrets stay in encrypted stores rather than in
-the shell environment. Commands run without approval cards (`host_command`),
-are recorded in the tool audit log without their command text, and refuse a
-short list of accidental destructive patterns (such as wiping the workspace or
-fork bombs).
+server's OS user, installed toolchains, SSH keys, and network. There is no OS
+sandbox around host commands: a Wisp with **Run commands** enabled has
+OS-user-equivalent access to any files, Wisp data and config directories, local
+Unix sockets (including the server's admin socket), and local services readable
+by that OS user. Wisp strips internal `WISP_*`, `ELECTRON_*`,
+`CLAUDE_CODE_OAUTH_TOKEN`, and `VITE_DEV_SERVER_URL` environment variables
+before spawning commands, and Wisp's encrypted API keys and plugin secrets stay
+in encrypted stores rather than in the shell environment. Commands run without
+approval cards (`host_command`), are recorded in the tool audit log without
+their command text, and refuse a short list of accidental destructive patterns
+(such as wiping the workspace or fork bombs); these guardrails reduce
+accidents rather than containing a hostile command.
 
 A circle's members run commands only when the circle allows them and their own
 **Run commands** setting is on. Turning on the circle's setting asks for
@@ -215,10 +228,11 @@ Wisp cannot change it. Members in a
 circle share the circle's workspace and background processes (such as dev
 servers on `localhost`).
 
-Because commands run as the Wisp server's OS user, deployments that want
-OS-level isolation should run the Wisp server under a dedicated unprivileged
-Linux user without `sudo` (or inside a dedicated VM or container) and keep
-commands turned off for Wisps exposed to untrusted email or web input.
+Because host commands run with the full privileges of the Wisp server's OS
+user, deployments that want OS-level isolation should run the Wisp server under
+a dedicated unprivileged Linux user without `sudo` (or inside a dedicated VM or
+container) and keep commands turned off for Wisps exposed to untrusted email,
+web, or external input.
 
 One command runs on the server itself, outside any container: updating
 Claude Code from **Settings → Providers → Claude Code**. A person starts it from an
@@ -247,7 +261,13 @@ its `tool-policy.json`, with at most 100. Only that card adds one, and saving
 **Access** only removes the ones the person names, so a site allowed while
 the settings are open is kept. Allowed sites never cover
 `browser_purchase` or `browser_credential`, and job runs follow the tools
-approved with the job instead.
+approved with the job instead. When **Keep browser profile** is enabled,
+non-link button clicks also ask under `browser_submit`, and sensitive actions
+re-verify the target page and element after approval before clicking or typing.
+
+Browser navigation and requests are restricted to `http:` and `https:` URLs and
+block loopback, link-local, cloud metadata, and private-network addresses (SSRF
+protection), including across redirects.
 
 The model never types a password. To sign in, it names the fields, and a
 sign-in card asks the person for the values (`browser_credential`). The card
@@ -268,9 +288,11 @@ to a checkout, and any click, typing, or choice on a checkout page, even with
 names in Portuguese and English ("Comprar agora", "Finalizar pedido",
 "Place your order") and by checkout addresses (a `checkout` path segment, or
 `/gp/buy/`). This is a heuristic: a button it misses that leads to a
-checkout page still stops the next action there. Downloads are saved with
+checkout page still stops the next action there. Downloads are capped in size
+and saved with
 sanitized unique filenames into `downloads/` inside the Wisp's workspace or
-bound project folder, and JavaScript dialogs are dismissed. Screenshots are
+bound project folder (refusing symlinks or paths that resolve outside the
+workspace), and JavaScript dialogs are dismissed. Screenshots are
 saved as dated JPEG files into `screenshots/` in the same folder, never
 overwriting, and the server refuses a `screenshots/` folder that resolves
 outside the workspace. To show one, a client names the conversation, message,

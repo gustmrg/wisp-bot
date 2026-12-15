@@ -20,6 +20,10 @@ concurrency:
 jobs:
   inventory:
     runs-on: ubuntu-latest
+    # Recommended: store TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET, WARDEN_URL, and
+    # WARDEN_TOKEN in a dedicated GitHub Environment (for example,
+    # `environment: warden`) restricted to `main` once configured in repository
+    # settings.
     steps:
       - name: Check out repository
         uses: actions/checkout@v7

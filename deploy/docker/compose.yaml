@@ -12,8 +12,9 @@ services:
       - "127.0.0.1:8787:8787"
     environment:
       WISP_MASTER_KEY_FILE: /run/secrets/wisp_master_key
+      # Set when a private HTTPS proxy (such as Tailscale Serve) exposes the server:
       # WISP_PUBLIC_ORIGIN: https://machine.tailnet-name.ts.net
-      # Serve the browser app, to use Wisp in a browser or install it on a phone:
+      # Uncomment to serve the browser app (for browsers and phone installs; pair with WISP_PUBLIC_ORIGIN):
       # WISP_WEB: "1"
     secrets:
       - wisp_master_key
@@ -27,7 +28,9 @@ services:
 
 secrets:
   wisp_master_key:
-    # Owned by uid 1000 with mode 0600; create it with `wispctl keygen`.
+    # Exactly 32 random bytes, owned by uid 1000 (`node`) with mode 0600.
+    # Generate with `wispctl keygen ./master.key` or:
+    #   openssl rand 32 > ./master.key && chmod 600 ./master.key && chown 1000:1000 ./master.key
     file: ./master.key
 
 volumes:

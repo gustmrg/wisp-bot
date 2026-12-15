@@ -62,7 +62,7 @@ jobs:
       - run: npm ci
       - run: npm run package:server
       # Trusted publishing needs npm 11.5.1 or later; Node.js 22 ships npm 10.
-      - run: npm install --global npm@^11.5.1
+      - run: npm install --global npm@11.5.1
       - name: Publish to npm
         working-directory: release/server
         env:
