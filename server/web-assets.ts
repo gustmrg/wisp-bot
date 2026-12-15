@@ -1,7 +1,7 @@
-import { createReadStream } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
+import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 
 import { HttpError } from "./errors.js";
 
@@ -61,24 +61,49 @@ export async function serveWeb(response: ServerResponse, root: string, pathname:
     throw new HttpError(404, "not_found", "Not found.");
   });
   if (!(await isFileWithin(base, resolved))) throw new HttpError(404, "not_found", "Not found.");
-  const extension = path.extname(resolved);
-  const info = await stat(resolved);
+  const extension = path.extname(resolved).toLowerCase();
   const relative = path.relative(base, resolved).split(path.sep).join("/");
-  response.writeHead(200, {
-    "Content-Type": TYPES[extension] ?? "application/octet-stream",
-    "Content-Length": info.size,
-    // Built assets carry a content hash; everything else must be revalidated so updates show up.
-    "Cache-Control": relative.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    ...(extension === ".html" ? { "Content-Security-Policy": webContentSecurityPolicy() } : {}),
-    ...(relative === "sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
-  });
-  if (head) {
-    response.end();
-    return;
+  let handle: FileHandle;
+  try {
+    handle = await open(resolved, "r");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") throw new HttpError(404, "not_found", "Not found.");
+    throw new HttpError(500, "internal_error", "Could not read the requested file.");
   }
-  createReadStream(resolved).pipe(response);
+  let streaming = false;
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new HttpError(404, "not_found", "Not found.");
+    response.writeHead(200, {
+      "Content-Type": TYPES[extension] ?? "application/octet-stream",
+      "Content-Length": info.size,
+      // Built assets carry a content hash; everything else must be revalidated so updates show up.
+      "Cache-Control": relative.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      ...(extension === ".html"
+        ? { "Content-Security-Policy": webContentSecurityPolicy() }
+        : extension === ".svg"
+          ? { "Content-Security-Policy": "default-src 'none'; sandbox" }
+          : {}),
+      ...(relative === "sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
+    });
+    if (head) {
+      response.end();
+      return;
+    }
+    const stream = handle.createReadStream();
+    streaming = true;
+    try {
+      await pipeline(stream, response);
+    } catch {
+      response.destroy();
+    }
+  } finally {
+    if (!streaming) await handle.close().catch(() => undefined);
+  }
 }
 
 async function isFileWithin(base: string, file: string): Promise<boolean> {

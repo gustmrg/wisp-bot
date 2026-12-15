@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 
 import type { DeviceCredentials } from "../shared/remote-protocol.js";
 import { HttpError, unauthorized } from "./errors.js";
@@ -12,10 +12,15 @@ const PAIRING_TTL_MS = 10 * 60_000;
 const ROTATION_GRACE_MS = 60_000;
 const MAX_PAIRING_FAILURES = 10;
 const PAIRING_FAILURE_WINDOW_MS = 60_000;
+const MAX_REFRESH_FAILURES = 20;
+const REFRESH_FAILURE_WINDOW_MS = 60_000;
 const LAST_SEEN_INTERVAL_MS = 60_000;
 // No 0/O, 1/I/L, or U: codes are read off one screen and typed on another.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
 const CODE_LENGTH = 10;
+
+/** Credential transport a device was paired for; bearer and cookie tokens are never interchangeable. */
+export type DeviceTransport = "bearer" | "web";
 
 export interface PairingCode {
   /** Shown once; only its hash is stored. */
@@ -38,6 +43,14 @@ interface DeviceRow {
   refresh_expires_at: number;
   previous_refresh_hash: string | null;
   rotated_at: number | null;
+  transport: string;
+}
+
+interface AccessTokenEntry {
+  deviceId: string;
+  expiresAt: number;
+  transport: DeviceTransport;
+  digest: Buffer;
 }
 
 // Codes from the desktop app that starts a local server; never typed by a person.
@@ -49,8 +62,16 @@ const randomCode = (length: number): string => {
   for (let index = 0; index < length; index++) raw += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return raw;
 };
-const hash = (value: string): string => createHash("sha256").update(value).digest("hex");
+const hashDigest = (value: string): Buffer => createHash("sha256").update(value).digest();
+const hash = (value: string): string => hashDigest(value).toString("hex");
 const token = (): string => randomBytes(32).toString("base64url");
+
+/** Constant-time equality between a hex-encoded SHA-256 hash and a digest buffer. */
+function hashesEqual(storedHex: string | null | undefined, presentedDigest: Buffer): boolean {
+  if (!storedHex || storedHex.length !== presentedDigest.length * 2) return false;
+  const stored = Buffer.from(storedHex, "hex");
+  return stored.length === presentedDigest.length && timingSafeEqual(stored, presentedDigest);
+}
 
 /**
  * Pairs devices with one-time codes and issues their credentials. Access
@@ -58,10 +79,11 @@ const token = (): string => randomBytes(32).toString("base64url");
  * refresh tokens are stored as hashes and rotate on every use.
  */
 export class DeviceAuth {
-  private readonly accessTokens = new Map<string, { deviceId: string; expiresAt: number }>();
+  private readonly accessTokens = new Map<string, AccessTokenEntry>();
   private readonly lastSeen = new Map<string, number>();
   private readonly revokeListeners = new Set<(deviceId: string) => void>();
   private pairingFailures: number[] = [];
+  private refreshFailures: number[] = [];
 
   constructor(
     private readonly store: ServerStore,
@@ -101,7 +123,7 @@ export class DeviceAuth {
     return expiresAt;
   }
 
-  pair(code: string, deviceName: string): DeviceCredentials {
+  pair(code: string, deviceName: string, transport: DeviceTransport = "bearer"): DeviceCredentials {
     const now = this.now();
     this.pairingFailures = this.pairingFailures.filter((at) => at > now - PAIRING_FAILURE_WINDOW_MS);
     if (this.pairingFailures.length >= MAX_PAIRING_FAILURES) {
@@ -121,7 +143,7 @@ export class DeviceAuth {
     const refreshToken = token();
     this.store.database
       .prepare(
-        "INSERT INTO devices (id, name, created_at, last_seen_at, refresh_hash, refresh_expires_at, local) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO devices (id, name, created_at, last_seen_at, refresh_hash, refresh_expires_at, local, transport) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         deviceId,
@@ -131,22 +153,37 @@ export class DeviceAuth {
         hash(refreshToken),
         now + REFRESH_TTL_MS,
         consumed.local,
+        transport,
       );
-    return this.issueAccess(deviceId, refreshToken);
+    return this.issueAccess(deviceId, refreshToken, transport);
   }
 
-  refresh(refreshToken: string): DeviceCredentials {
+  refresh(refreshToken: string, expectedTransport?: DeviceTransport): DeviceCredentials {
     const now = this.now();
-    const presented = hash(refreshToken);
+    this.refreshFailures = this.refreshFailures.filter((at) => at > now - REFRESH_FAILURE_WINDOW_MS);
+    if (this.refreshFailures.length >= MAX_REFRESH_FAILURES) {
+      throw new HttpError(429, "rate_limited", "Too many refresh attempts. Wait a minute and try again.", true);
+    }
+    const presentedDigest = hashDigest(refreshToken);
+    const presented = presentedDigest.toString("hex");
     const row = this.store.database
       .prepare(
-        "SELECT id, refresh_hash, refresh_expires_at, previous_refresh_hash, rotated_at FROM devices WHERE refresh_hash = ? OR previous_refresh_hash = ?",
+        "SELECT id, refresh_hash, refresh_expires_at, previous_refresh_hash, rotated_at, transport FROM devices WHERE refresh_hash = ? OR previous_refresh_hash = ?",
       )
       .get(presented, presented) as DeviceRow | undefined;
-    const current = row?.refresh_hash === presented && row.refresh_expires_at > now;
+    const deviceTransport: DeviceTransport = row?.transport === "web" ? "web" : "bearer";
+    const transportMatches = expectedTransport === undefined || deviceTransport === expectedTransport;
+    const current =
+      hashesEqual(row?.refresh_hash, presentedDigest) && row !== undefined && row.refresh_expires_at > now;
     const retried =
-      row?.previous_refresh_hash === presented && row.rotated_at !== null && row.rotated_at + ROTATION_GRACE_MS > now;
-    if (!row || !(current || retried)) throw unauthorized("The device session expired or was revoked. Pair again.");
+      hashesEqual(row?.previous_refresh_hash, presentedDigest) &&
+      row !== undefined &&
+      row.rotated_at !== null &&
+      row.rotated_at + ROTATION_GRACE_MS > now;
+    if (!row || !transportMatches || !(current || retried)) {
+      this.refreshFailures.push(now);
+      throw unauthorized("The device session expired or was revoked. Pair again.");
+    }
     const next = token();
     // The previous token stays the one first replaced, so a retry window never extends itself.
     this.store.database
@@ -161,14 +198,23 @@ export class DeviceAuth {
         new Date(now).toISOString(),
         row.id,
       );
-    return this.issueAccess(row.id, next);
+    return this.issueAccess(row.id, next, deviceTransport);
   }
 
-  /** Resolves a bearer access token to its device, or throws `unauthorized`. */
-  authenticate(accessToken: string): string {
-    const entry = this.accessTokens.get(hash(accessToken));
+  /** Resolves an access token to its device for `expectedTransport`, or throws `unauthorized`. */
+  authenticate(accessToken: string, expectedTransport?: DeviceTransport): string {
+    const presentedDigest = hashDigest(accessToken);
+    const entry = this.accessTokens.get(presentedDigest.toString("hex"));
     const now = this.now();
-    if (!entry || entry.expiresAt <= now) throw unauthorized("The access token expired. Refresh the device session.");
+    if (
+      !entry ||
+      entry.digest.length !== presentedDigest.length ||
+      !timingSafeEqual(entry.digest, presentedDigest) ||
+      entry.expiresAt <= now ||
+      (expectedTransport !== undefined && entry.transport !== expectedTransport)
+    ) {
+      throw unauthorized("The access token expired. Refresh the device session.");
+    }
     if ((this.lastSeen.get(entry.deviceId) ?? 0) + LAST_SEEN_INTERVAL_MS <= now) {
       this.lastSeen.set(entry.deviceId, now);
       this.store.database
@@ -207,12 +253,13 @@ export class DeviceAuth {
     };
   }
 
-  private issueAccess(deviceId: string, refreshToken: string): DeviceCredentials {
+  private issueAccess(deviceId: string, refreshToken: string, transport: DeviceTransport): DeviceCredentials {
     const now = this.now();
     for (const [key, entry] of this.accessTokens) if (entry.expiresAt <= now) this.accessTokens.delete(key);
     const accessToken = token();
     const expiresAt = now + ACCESS_TTL_MS;
-    this.accessTokens.set(hash(accessToken), { deviceId, expiresAt });
+    const digest = hashDigest(accessToken);
+    this.accessTokens.set(digest.toString("hex"), { deviceId, expiresAt, transport, digest });
     return {
       deviceId,
       serverId: this.store.serverId,

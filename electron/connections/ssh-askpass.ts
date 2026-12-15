@@ -8,6 +8,19 @@ import type { SshPromptKind } from "../../shared/connections.js";
 
 const MAX_REQUEST = 4 * 1024;
 const MAX_PROMPT = 1024;
+const IDLE_TIMEOUT_MS = 30_000;
+
+/** Removes Wisp and Electron internal environment variables before spawning OpenSSH. */
+export function sanitizeSshEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (upper.startsWith("WISP_") || upper.startsWith("ELECTRON_")) continue;
+    clean[key] = value;
+  }
+  return clean;
+}
 
 /**
  * Runs as OpenSSH's SSH_ASKPASS program: sends the question to the app over
@@ -80,14 +93,20 @@ export class SshAskpass {
       );
       const socketPath = path.join(directory, "socket");
       const server = createServer();
-      await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(socketPath, () => {
-          server.off("error", reject);
-          resolve();
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(socketPath, () => {
+            server.off("error", reject);
+            resolve();
+          });
         });
-      });
-      return new SshAskpass(directory, socketPath, program, server);
+        await chmod(socketPath, 0o600);
+        return new SshAskpass(directory, socketPath, program, server);
+      } catch (error) {
+        server.close();
+        throw error;
+      }
     } catch (error) {
       await rm(directory, { recursive: true, force: true });
       throw error;
@@ -103,7 +122,7 @@ export class SshAskpass {
     this.handlers.set(token, handler);
     return {
       env: {
-        ...process.env,
+        ...sanitizeSshEnv(process.env),
         SSH_ASKPASS: this.program,
         SSH_ASKPASS_REQUIRE: "force",
         WISP_ASKPASS_SOCKET: this.socketPath,
@@ -122,6 +141,7 @@ export class SshAskpass {
   private answer(socket: Socket): void {
     let request = "";
     socket.setEncoding("utf8");
+    socket.setTimeout(IDLE_TIMEOUT_MS, () => socket.destroy());
     socket.on("error", () => undefined);
     socket.on("data", (chunk: string) => {
       request += chunk;
@@ -132,9 +152,10 @@ export class SshAskpass {
       const end = request.indexOf("\n");
       if (end < 0) return;
       socket.removeAllListeners("data");
-      void this.reply(request.slice(0, end)).then((answer) =>
-        socket.end(JSON.stringify(answer === undefined ? {} : { answer })),
-      );
+      socket.setTimeout(0);
+      void this.reply(request.slice(0, end)).then((answer) => {
+        if (!socket.destroyed) socket.end(JSON.stringify(answer === undefined ? {} : { answer }));
+      });
     });
   }
 

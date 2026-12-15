@@ -1,7 +1,12 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { loadServerArchiveHashes } from "../../electron/connections/server-archives.js";
+import { sanitizeSshEnv } from "../../electron/connections/ssh-askpass.js";
+import { archiveInstallCommand, installRemoteServer } from "../../electron/connections/ssh-install.js";
 import {
   contentSecurityPolicy,
   isAllowedExternalUrl,
@@ -10,6 +15,7 @@ import {
   resolveRendererTarget,
   TRUSTED_DEVELOPMENT_ORIGIN,
 } from "../../electron/security-policy.js";
+import type { SshConnectionProfile } from "../../shared/connections.js";
 
 const renderer = path.resolve("dist/index.html");
 
@@ -99,5 +105,82 @@ describe("Electron renderer security policy", () => {
     const development = contentSecurityPolicy(true);
     expect(development).toContain("script-src 'self' 'unsafe-inline'");
     expect(development).toContain("ws://127.0.0.1:5173");
+  });
+});
+
+const tempDirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+describe("SSH install and askpass security boundaries", () => {
+  const validHashes = {
+    version: "1.2.3",
+    sha256: { x64: "a".repeat(64), arm64: "b".repeat(64) },
+  };
+  const profile: SshConnectionProfile = {
+    id: "box",
+    kind: "ssh",
+    name: "Box",
+    host: "test-host.invalid",
+    serverPort: 8787,
+  };
+
+  it("enforces HTTPS-only curl and wget flags for HTTPS release URLs and skips them for HTTP fixtures", () => {
+    const httpsCmd = archiveInstallCommand("1.2.3", 8787, undefined, validHashes);
+    expect(httpsCmd).toContain("curl -fsSL --proto =https --tlsv1.2 --connect-timeout 30");
+    expect(httpsCmd).toContain("wget -q --https-only -T 30");
+
+    const httpCmd = archiveInstallCommand("1.2.3", 8787, undefined, validHashes, "http://127.0.0.1:9999/releases");
+    expect(httpCmd).not.toContain("--proto =https");
+    expect(httpCmd).not.toContain("--https-only");
+    expect(httpCmd).toContain("curl -fsSL --connect-timeout 30");
+    expect(httpCmd).toContain("wget -q -T 30");
+  });
+
+  it("fails closed in packaged mode when server archive hashes are missing or mismatched", async () => {
+    await expect(
+      installRemoteServer(profile, {
+        version: "1.2.3",
+        requireServerArchiveHashes: true,
+      }),
+    ).rejects.toThrow(/missing verified server archive hashes for 1\.2\.3/);
+
+    await expect(
+      installRemoteServer(profile, {
+        version: "1.2.4",
+        archives: validHashes,
+        requireServerArchiveHashes: true,
+      }),
+    ).rejects.toThrow(/carries no server archive for 1\.2\.4/);
+  });
+
+  it("returns undefined from loadServerArchiveHashes when the file is missing or mismatched", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "wisp-archives-"));
+    tempDirs.push(dir);
+    const file = path.join(dir, "server-archives.json");
+    expect(await loadServerArchiveHashes(file, "1.2.3")).toBeUndefined();
+    await writeFile(file, JSON.stringify(validHashes));
+    expect(await loadServerArchiveHashes(file, "1.2.3")).toEqual(validHashes);
+    expect(await loadServerArchiveHashes(file, "9.9.9")).toBeUndefined();
+  });
+
+  it("strips WISP_* and ELECTRON_* environment variables before passing env to OpenSSH", () => {
+    const cleaned = sanitizeSshEnv({
+      PATH: "/usr/bin",
+      HOME: "/home/alice",
+      SSH_AUTH_SOCK: "/tmp/agent.sock",
+      WISP_DATA_DIR: "/secret/data",
+      WISP_MASTER_KEY: "super-secret",
+      wisp_agent_mode: "fake",
+      ELECTRON_RUN_AS_NODE: "1",
+      ELECTRON_NO_ASAR: "1",
+      electron_enable_logging: "1",
+    });
+    expect(cleaned).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/alice",
+      SSH_AUTH_SOCK: "/tmp/agent.sock",
+    });
   });
 });
