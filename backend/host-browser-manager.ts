@@ -8,7 +8,55 @@ import type { ContainerRuntimeStatus } from "../shared/execution.js";
 import { writeFileAtomically } from "./atomic-file.js";
 import { WispBackendError } from "./backend-error.js";
 import { BROWSER_DRIVER_SCRIPT, PLAYWRIGHT_VERSION } from "./browser-driver.js";
-import { hostCommandEnv } from "./host-command-runner.js";
+
+/** Strict allowlist of host environment variables forwarded to the browser driver subprocess. */
+const ALLOWED_BROWSER_ENV_KEYS = new Set([
+  "HOME",
+  "PATH",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TZ",
+  "TMPDIR",
+  "TEMP",
+  "TMP",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "SYSTEMROOT",
+  "SYSTEMDRIVE",
+  "WINDIR",
+  "COMSPEC",
+  "PATHEXT",
+  "DISPLAY",
+  "WAYLAND_DISPLAY",
+  "XDG_RUNTIME_DIR",
+  "XDG_CONFIG_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_DATA_HOME",
+  "PLAYWRIGHT_BROWSERS_PATH",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "NODE_EXTRA_CA_CERTS",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+]);
+
+/**
+ * Returns the minimal host environment needed by Node and Playwright/Chromium,
+ * stripping credentials, tokens, SSH agent sockets, and other ambient host variables.
+ */
+export function browserDriverEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue;
+    if (ALLOWED_BROWSER_ENV_KEYS.has(key.toUpperCase())) env[key] = value;
+  }
+  return env;
+}
 
 /** Folder inside `dataDirectory` holding the browser driver script and optional local Playwright install. */
 export const BROWSER_RUNTIME_DIRECTORY = "browser";
@@ -36,6 +84,8 @@ export interface HostBrowserSpec {
   workspaceDirectory: string;
   /** Optional persistent browser profile directory (outside workspace); undefined uses an ephemeral context. */
   profileDirectory?: string;
+  /** Whether localhost and private LAN requests are permitted (cloud metadata remains blocked). */
+  allowLocalNetwork?: boolean;
 }
 
 export interface DetectedBrowserRuntime {
@@ -96,9 +146,11 @@ export class HostBrowserManager {
 
     const driverPath = await this.ensureDriverScript();
     const env: NodeJS.ProcessEnv = {
-      ...hostCommandEnv(this.env),
+      ...browserDriverEnv(this.env),
       WISP_BROWSER_PLAYWRIGHT_MODULE: detected.runtime.playwrightModule,
+      WISP_BROWSER_WORKSPACE_DIR: spec.workspaceDirectory,
       WISP_BROWSER_DOWNLOAD_DIR: path.join(spec.workspaceDirectory, BROWSER_DOWNLOADS_DIRECTORY),
+      WISP_BROWSER_ALLOW_LOCAL_NETWORK: spec.allowLocalNetwork ? "1" : "0",
       ...(detected.runtime.executablePath ? { WISP_BROWSER_EXECUTABLE: detected.runtime.executablePath } : {}),
       ...(spec.profileDirectory ? { WISP_BROWSER_PROFILE_DIR: spec.profileDirectory } : {}),
       ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),

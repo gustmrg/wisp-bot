@@ -1,13 +1,14 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { PLAYWRIGHT_VERSION } from "../backend/browser-driver.js";
+import { MAX_BROWSER_DOWNLOAD_BYTES, PLAYWRIGHT_VERSION } from "../backend/browser-driver.js";
 import {
   BROWSER_DOWNLOADS_DIRECTORY,
   BROWSER_RUNTIME_DIRECTORY,
+  browserDriverEnv,
   detectHostBrowser,
   HostBrowserManager,
   type BrowserProcess,
@@ -31,7 +32,7 @@ async function makeTempDir(prefix: string): Promise<string> {
  */
 async function createFakePlaywright(
   moduleDir: string,
-  options: { version?: string; bundledExecutablePath?: string; recordFile?: string } = {},
+  options: { version?: string; bundledExecutablePath?: string; recordFile?: string; downloadBytes?: number } = {},
 ): Promise<string> {
   await mkdir(moduleDir, { recursive: true });
   const version = options.version ?? "1.65.1";
@@ -41,6 +42,7 @@ async function createFakePlaywright(
 const fs = require("node:fs");
 const recordFile = ${JSON.stringify(options.recordFile ?? "")};
 const bundledExe = ${JSON.stringify(options.bundledExecutablePath ?? "")};
+const downloadBytes = ${JSON.stringify(options.downloadBytes ?? null)};
 
 function record(event) {
   if (!recordFile) return;
@@ -65,6 +67,20 @@ function makePage(context) {
     url: () => currentUrl,
     title: async () => "Fake Page",
     goto: async (url) => {
+      if (url.includes("probe-route=") && context._routeHandler) {
+        const probeUrl = new URL(url).searchParams.get("probe-route");
+        let outcome = null;
+        await context._routeHandler({
+          request: () => ({ url: () => probeUrl, method: () => "GET" }),
+          abort: async (code) => {
+            outcome = { action: "abort", code };
+          },
+          continue: async () => {
+            outcome = { action: "continue" };
+          },
+        });
+        record({ event: "route-probe", probeUrl, outcome });
+      }
       currentUrl = url;
       // A broken page reports what a staging site might: errors, and requests that fail.
       if (url.includes("broken")) {
@@ -118,8 +134,15 @@ function makePage(context) {
       click: async () => {
         page.emit("download", {
           suggestedFilename: () => "../report:2026?.pdf",
+          cancel: async () => record({ event: "download.cancel" }),
+          delete: async () => record({ event: "download.delete" }),
           saveAs: async (target) => {
-            fs.writeFileSync(target, "PDF-DATA");
+            if (typeof downloadBytes === "number") {
+              fs.writeFileSync(target, "");
+              fs.truncateSync(target, downloadBytes);
+            } else {
+              fs.writeFileSync(target, "PDF-DATA");
+            }
           },
         });
       },
@@ -133,10 +156,15 @@ function makeContext(mode, extra) {
   const listeners = new Map();
   const context = {
     _pages: [],
+    _routeHandler: null,
     on(event, fn) {
       const list = listeners.get(event) || [];
       list.push(fn);
       listeners.set(event, list);
+    },
+    route: async (pattern, handler) => {
+      context._routeHandler = handler;
+      record({ event: "route.register", pattern });
     },
     pages: () => context._pages,
     newPage: async () => {
@@ -157,7 +185,16 @@ function makeContext(mode, extra) {
     event: "start",
     mode,
     ...extra,
-    envKeys: Object.keys(process.env).filter((k) => k.startsWith("WISP_") || k === "CLAUDE_CODE_OAUTH_TOKEN").sort(),
+    envKeys: Object.keys(process.env)
+      .filter(
+        (k) =>
+          k.startsWith("WISP_") ||
+          k === "CLAUDE_CODE_OAUTH_TOKEN" ||
+          k === "ANTHROPIC_API_KEY" ||
+          k === "SSH_AUTH_SOCK" ||
+          k === "CUSTOM_SECRET",
+      )
+      .sort(),
   });
   return context;
 }
@@ -270,6 +307,9 @@ describe("HostBrowserManager", () => {
         ...process.env,
         WISP_SECRET_TOKEN: "must-be-stripped",
         CLAUDE_CODE_OAUTH_TOKEN: "must-be-stripped",
+        ANTHROPIC_API_KEY: "must-be-stripped",
+        SSH_AUTH_SOCK: "/tmp/must-be-stripped.sock",
+        CUSTOM_SECRET: "must-be-stripped",
       },
       detect: async () => ({
         available: true,
@@ -339,8 +379,13 @@ describe("HostBrowserManager", () => {
     const envKeys = events[0]!.envKeys as string[];
     expect(envKeys).not.toContain("WISP_SECRET_TOKEN");
     expect(envKeys).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(envKeys).not.toContain("ANTHROPIC_API_KEY");
+    expect(envKeys).not.toContain("SSH_AUTH_SOCK");
+    expect(envKeys).not.toContain("CUSTOM_SECRET");
     expect(envKeys).toContain("WISP_BROWSER_PLAYWRIGHT_MODULE");
+    expect(envKeys).toContain("WISP_BROWSER_WORKSPACE_DIR");
     expect(envKeys).toContain("WISP_BROWSER_DOWNLOAD_DIR");
+    expect(envKeys).toContain("WISP_BROWSER_ALLOW_LOCAL_NETWORK");
     expect(events.at(-1)).toEqual({ event: "browser.close" });
   });
 
@@ -467,6 +512,120 @@ describe("HostBrowserManager", () => {
     expect(events).toContainEqual({
       event: "screenshot",
       options: { type: "jpeg", quality: 80, fullPage: true, clip: { x: 0, y: 0, width: 390, height: 8000 } },
+    });
+  });
+
+  it("registers context.route SSRF filtering and blocks symlink/oversized downloads in the real driver", async () => {
+    const root = await makeTempDir("wisp-host-browser-sec-");
+    const workspace = path.join(root, "workspace");
+    const outside = path.join(root, "outside");
+    await mkdir(workspace, { recursive: true });
+    await mkdir(outside, { recursive: true });
+    const recordFile = path.join(root, "events.jsonl");
+    const moduleDir = await createFakePlaywright(path.join(root, "pw"), {
+      recordFile,
+      downloadBytes: MAX_BROWSER_DOWNLOAD_BYTES + 1,
+    });
+    const manager = new HostBrowserManager({
+      dataDirectory: path.join(root, "data"),
+      detect: async () => ({ available: true, runtime: { playwrightModule: moduleDir, version: "1.65.1" } }),
+    });
+
+    let lineHandler: (line: string) => void = () => undefined;
+    let buffer = "";
+    const proc = await manager.startBrowser(
+      { storageId: "s4", workspaceDirectory: workspace },
+      {
+        onStdout: (chunk) => {
+          buffer += chunk.toString("utf8");
+          for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
+            const line = buffer.slice(0, nl).trim();
+            buffer = buffer.slice(nl + 1);
+            if (line) lineHandler(line);
+          }
+        },
+      },
+    );
+    const call = createRpc(proc, (fn) => {
+      lineHandler = fn;
+    });
+
+    // Driver rejects IMDS and localhost on open.
+    expect(await call({ action: "open", url: "http://169.254.169.254/latest/meta-data/" })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/cloud metadata/),
+    });
+    expect(await call({ action: "open", url: "http://127.0.0.1:4173/" })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/local or private network/),
+    });
+
+    // Context route handler blocks SSRF targets and allows public IPs.
+    await call({ action: "open", url: "https://example.com/?probe-route=http://169.254.169.254/latest/meta-data/" });
+    await call({ action: "open", url: "https://example.com/?probe-route=http://127.0.0.1:4173/api" });
+    await call({ action: "open", url: "https://example.com/?probe-route=https://93.184.216.34/" });
+
+    // Symlinked downloads directory is refused without writing outside the workspace.
+    const downloadsLink = path.join(workspace, BROWSER_DOWNLOADS_DIRECTORY);
+    await symlink(outside, downloadsLink, process.platform === "win32" ? "junction" : "dir");
+    const symlinkAttempt = await call({ action: "click", ref: "e1" });
+    expect(symlinkAttempt.ok).toBe(true);
+    expect((symlinkAttempt.result as { notes: string[] }).notes[0]).toMatch(/symbolic link/);
+    await rm(downloadsLink, { recursive: true, force: true });
+
+    // Oversized download (> 50 MiB) is cancelled and unlinked.
+    const oversized = await call({ action: "click", ref: "e1" });
+    expect(oversized.ok).toBe(true);
+    expect((oversized.result as { notes: string[] }).notes[0]).toMatch(/50 MiB/);
+    await expect(readFile(path.join(workspace, BROWSER_DOWNLOADS_DIRECTORY, "_report_2026_.pdf"))).rejects.toThrow();
+
+    await manager.closeBrowser("s4", proc);
+    const events = (await readFile(recordFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(events).toContainEqual({ event: "route.register", pattern: "**/*" });
+    expect(events).toContainEqual({
+      event: "route-probe",
+      probeUrl: "http://169.254.169.254/latest/meta-data/",
+      outcome: { action: "abort", code: "blockedbyclient" },
+    });
+    expect(events).toContainEqual({
+      event: "route-probe",
+      probeUrl: "http://127.0.0.1:4173/api",
+      outcome: { action: "abort", code: "blockedbyclient" },
+    });
+    expect(events).toContainEqual({
+      event: "route-probe",
+      probeUrl: "https://93.184.216.34/",
+      outcome: { action: "continue" },
+    });
+  });
+});
+
+describe("browserDriverEnv", () => {
+  it("forwards only the minimal Node and Chromium allowlist and strips ambient secrets", () => {
+    const env = browserDriverEnv({
+      Path: "C:\\Windows\\System32",
+      HOME: "/home/wisp",
+      USERPROFILE: "C:\\Users\\wisp",
+      PLAYWRIGHT_BROWSERS_PATH: "/opt/pw",
+      HTTPS_PROXY: "http://proxy.example:8080",
+      SSH_AUTH_SOCK: "/tmp/ssh.sock",
+      ANTHROPIC_API_KEY: "sk-ant",
+      OPENAI_API_KEY: "sk-openai",
+      AWS_SECRET_ACCESS_KEY: "aws-secret",
+      GITHUB_TOKEN: "ghp_secret",
+      WISP_SECRET: "wisp-secret",
+      ELECTRON_RUN_AS_NODE: "1",
+      RANDOM_TOKEN: "nope",
+    });
+    expect(env).toEqual({
+      Path: "C:\\Windows\\System32",
+      HOME: "/home/wisp",
+      USERPROFILE: "C:\\Users\\wisp",
+      PLAYWRIGHT_BROWSERS_PATH: "/opt/pw",
+      HTTPS_PROXY: "http://proxy.example:8080",
     });
   });
 });
