@@ -28,16 +28,42 @@ export const WISP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
  * may have set one from `claude setup-token`; Wisp neither reads nor keeps it.
  */
 const PASSED_ENVIRONMENT = ["HOME", "PATH", "LANG", "LC_ALL", "TZ", "TMPDIR", "CLAUDE_CODE_OAUTH_TOKEN"] as const;
+const WINDOWS_PASSED_ENVIRONMENT = [
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TEMP",
+  "TMP",
+  "SystemRoot",
+  "COMSPEC",
+  "PATHEXT",
+] as const;
 
-export function claudeCodeEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
+export function claudeCodeEnvironment(
+  source: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
+  const isWin = platform === "win32";
+  const allowlist = isWin ? [...PASSED_ENVIRONMENT, ...WINDOWS_PASSED_ENVIRONMENT] : PASSED_ENVIRONMENT;
   const environment: Record<string, string> = {};
-  for (const name of PASSED_ENVIRONMENT) {
-    const value = source[name];
+  for (const name of allowlist) {
+    const value = lookupEnv(source, name, isWin);
     if (value) environment[name] = value;
   }
   // The person's claude.ai connectors come from the account, not from any MCP config.
   environment.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
   return environment;
+}
+
+function lookupEnv(source: NodeJS.ProcessEnv, name: string, caseInsensitive: boolean): string | undefined {
+  const direct = source[name];
+  if (direct !== undefined) return direct;
+  if (!caseInsensitive) return undefined;
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(source)) {
+    if (key.toLowerCase() === lower && value !== undefined) return value;
+  }
+  return undefined;
 }
 
 export type ClaudeCodePermissionResult =

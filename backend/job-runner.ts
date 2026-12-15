@@ -35,6 +35,8 @@ export interface JobRunnerOptions {
   /** The model the Wisp answers with: its own, or the app's. */
   getSelection: (context: ConversationAgentContext) => Promise<ModelSelection | null>;
   runUnattended: ToolAuthorizationBroker["runUnattended"];
+  /** Pinned MCP tool fingerprints captured when the job was approved, if any. */
+  getToolFingerprints?: (job: Job) => ReadonlyMap<string, string> | undefined;
   now?: () => Date;
 }
 
@@ -77,8 +79,14 @@ export class JobRunner {
     context.recordSession(session.sessionFile ? { sessionFile: session.sessionFile } : {});
     try {
       const prompt = jobRunPrompt(job, context.run, context.lastRunAt, this.now());
-      await this.options.runUnattended({ conversationId: job.conversationId, approvedTools: new Set(job.tools) }, () =>
-        session.prompt(prompt, context.signal),
+      const pinned = this.options.getToolFingerprints?.(job);
+      await this.options.runUnattended(
+        {
+          conversationId: job.conversationId,
+          approvedTools: new Set(job.tools),
+          ...(pinned?.size ? { approvedToolFingerprints: pinned } : {}),
+        },
+        () => session.prompt(prompt, context.signal),
       );
       context.signal.throwIfAborted();
       if (skipped !== undefined) return { kind: "silent", reason: skipped };

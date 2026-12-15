@@ -171,13 +171,19 @@ export function createJobTools(options: JobToolOptions): ToolDefinition[] {
     }
   };
 
-  const approve = (toolCallId: string, summary: string, details: JobApprovalDetails, signal?: AbortSignal) =>
+  const approve = (
+    toolCallId: string,
+    summary: string,
+    details: JobApprovalDetails,
+    signal?: AbortSignal,
+    toolName: "schedule_job" | "update_job" | "cancel_job" = "schedule_job",
+  ) =>
     authorizationBroker.authorize(
       {
         conversationId: context.conversationId,
         wispId: context.wispId,
         toolCallId,
-        toolName: "schedule_job",
+        toolName,
         category: "schedule_job",
         scope: { kind: "job", value: details.title },
         summary,
@@ -252,7 +258,7 @@ export function createJobTools(options: JobToolOptions): ToolDefinition[] {
       name: "update_job",
       label: "Update job",
       description:
-        "Change a job of this conversation. Pass only what changes. Changing its instructions or skills, or adding tools, asks the user to approve the job again.",
+        "Change a job of this conversation. Pass only what changes. Changing its schedule, instructions, or skills, or adding tools, asks the user to approve the job again.",
       parameters: UPDATE_JOB_PARAMETERS,
       execute: async (toolCallId, params, signal) => {
         const current = await ownJob(params.job_id);
@@ -266,13 +272,18 @@ export function createJobTools(options: JobToolOptions): ToolDefinition[] {
           ...(params.tools ? { tools: unique(params.tools) } : {}),
         };
         const next = { ...current, ...changes };
+        const scheduleChanged =
+          changes.schedule !== undefined &&
+          (JSON.stringify(changes.schedule) !== JSON.stringify(current.schedule) ||
+            changes.timeZone !== current.timeZone);
         const widened =
+          scheduleChanged ||
           (changes.instructions !== undefined && changes.instructions !== current.instructions) ||
           (changes.skills ?? []).some((name) => !current.skills.includes(name)) ||
           (changes.tools ?? []).some((name) => !current.tools.includes(name));
         const nextRunAt = changes.schedule ? firstRun(next.schedule, next.timeZone, now()) : current.nextRunAt;
         if (widened) {
-          await approve(toolCallId, `Change "${next.title}"`, approvalDetails(next, nextRunAt), signal);
+          await approve(toolCallId, `Change "${next.title}"`, approvalDetails(next, nextRunAt), signal, "update_job");
         }
         const job = await host.update(current.id, changes);
         await host.recordChange(job, "updated");
@@ -282,10 +293,11 @@ export function createJobTools(options: JobToolOptions): ToolDefinition[] {
     defineWispTool({
       name: "cancel_job",
       label: "Cancel job",
-      description: "Delete a job of this conversation, with its run history.",
+      description: "Delete a job of this conversation, with its run history. The user approves it in a card.",
       parameters: CANCEL_JOB_PARAMETERS,
-      execute: async (_toolCallId, params) => {
+      execute: async (toolCallId, params, signal) => {
         const job = await ownJob(params.job_id);
+        await approve(toolCallId, `Cancel "${job.title}"`, approvalDetails(job, job.nextRunAt), signal, "cancel_job");
         await host.delete(job.id);
         return text(`Deleted the job "${job.title}".`);
       },

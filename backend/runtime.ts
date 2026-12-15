@@ -259,9 +259,22 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const jobHost: JobToolHost = {
     list: async (conversationId) =>
       (await requireJobs().getView()).jobs.filter((job) => job.conversationId === conversationId),
-    create: (job) => requireJobs().create(job),
-    update: (jobId, changes) => requireJobs().update(jobId, changes),
-    delete: (jobId) => requireJobs().delete(jobId),
+    create: async (job) => {
+      const created = await requireJobs().create(job);
+      await mcpServiceRef?.pinJobTools(created.id, created.tools).catch(() => undefined);
+      return created;
+    },
+    update: async (jobId, changes) => {
+      const updated = await requireJobs().update(jobId, changes);
+      if (changes.tools !== undefined) {
+        await mcpServiceRef?.pinJobTools(updated.id, updated.tools, { preserveExisting: true }).catch(() => undefined);
+      }
+      return updated;
+    },
+    delete: async (jobId) => {
+      await requireJobs().delete(jobId);
+      await mcpServiceRef?.unpinJobTools(jobId).catch(() => undefined);
+    },
     recordChange: (job, change) =>
       service.addJobCard(job.conversationId, jobCardItems(job, change), `job-card-${randomUUID()}`),
   };
@@ -395,6 +408,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
           commands: exec.mode === "host",
           localNetwork: exec.localNetwork,
           browser: exec.browser,
+          ...(context.projectDirectory ? { projectWorkspace: true } : {}),
         },
       };
       if (!settingsOptions?.detail) return base;
@@ -415,14 +429,15 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
           schedule: describeSchedule(job.schedule, job.timeZone),
           paused: Boolean(job.paused),
         }));
-      // Non-secret names and access levels only: never read credentials, endpoints, headers, or auth config.
+      // Non-secret names and basic access levels only: never expose credentials, endpoints,
+      // headers, raw host paths, or auto-approval flags that could guide privilege escalation.
       const plugins = pluginServiceRef
         ? pluginServiceRef
             .getAccess({ conversationId: wispId })
             .grants.filter((grant) => grant.access !== "none")
             .map((grant) => ({
               name: pluginCatalogEntry(grant.pluginId).name,
-              access: grant.access === "write" && grant.alwaysAllowAll ? "write (without asking)" : grant.access,
+              access: grant.access,
             }))
         : [];
       const mcpNames = mcpServiceRef?.getServerNames();
@@ -432,7 +447,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
             .grants.filter((grant) => grant.access !== "none")
             .map((grant) => ({
               name: mcpNames?.get(grant.serverId) ?? grant.serverId,
-              access: grant.access === "allow_all" ? "use_without_asking" : grant.access,
+              access: "enabled",
             }))
         : [];
       return {
@@ -444,7 +459,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
           ...base.capabilities,
           ...(workspaceView
             ? {
-                projectDirectory: workspaceView.projectDirectory ?? null,
+                ...(workspaceView.projectDirectory ? { projectWorkspace: true } : {}),
                 workspaceUsedBytes: workspaceView.usedBytes,
                 workspaceQuotaBytes: workspaceView.quotaBytes,
                 workspaceUnlimited: workspaceView.unlimited,
@@ -846,6 +861,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     getContext: (conversationId) => conversationRepository.getAgentContext(conversationId),
     getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
     runUnattended: (grant, run) => toolAuthorizationBroker.runUnattended(grant, run),
+    getToolFingerprints: (job) => mcpService.getPinnedJobTools(job.id),
   });
   const jobs = new JobScheduler({
     repository: conversationRepository,

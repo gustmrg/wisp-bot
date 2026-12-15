@@ -43,6 +43,8 @@ describe("tool policy", () => {
     expect(evaluateToolPolicy("schedule_job", "workspace_path")).toBe("block");
     expect(evaluateToolPolicy("manage_wisp", "wisp")).toBe("ask");
     expect(evaluateToolPolicy("manage_wisp", "workspace_path")).toBe("block");
+    expect(evaluateToolPolicy("consult_wisp", "wisp")).toBe("ask");
+    expect(evaluateToolPolicy("consult_wisp", "workspace_path")).toBe("block");
 
     expect(evaluateToolPolicy("shell", "container")).toBe("block");
     expect(evaluateToolPolicy("shell", "workspace_path")).toBe("block");
@@ -1159,5 +1161,250 @@ describe("tool policy", () => {
       memoryWithoutAsking: false,
       browserSubmitSites: [],
     });
+  });
+
+  it("always asks for ask_wisp consultations even under Allow everything, refuses lasting rules, and blocks unattended", async () => {
+    const events: ConversationAgentEvent[] = [];
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+      createId: () => "approval-consult",
+      selectWindowId: () => 7,
+      wispPolicies: {
+        get: () => ({ files: {}, allowEverything: true, memoryWithoutAsking: true }),
+        save: async (_id, policy) => policy,
+        setFileBehavior: async () => undefined,
+      },
+    });
+    const authorization = broker.authorize({
+      conversationId: "one",
+      wispId: "one",
+      toolCallId: "tool-1",
+      toolName: "ask_wisp",
+      category: "consult_wisp",
+      scope: { kind: "wisp", value: "Quill" },
+      summary: "Consult Quill (has access to: commands, browser)",
+      preview: "Run tests in your workspace.",
+    });
+    expect(events[0]).toMatchObject({
+      type: "tool_approval_requested",
+      request: {
+        category: "consult_wisp",
+        scope: { kind: "wisp", display: "Quill" },
+        summary: "Consult Quill (has access to: commands, browser)",
+        preview: "Run tests in your workspace.",
+      },
+    });
+    const decision = { approvalId: "approval-consult", conversationId: "one", toolCallId: "tool-1" };
+    await expect(broker.resolve({ ...decision, decision: "allow_always" }, 7)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(broker.resolve({ ...decision, decision: "block" }, 7)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await broker.resolve({ ...decision, decision: "allow_once" }, 7);
+    await expect(authorization).resolves.toBeUndefined();
+
+    await broker.runUnattended({ conversationId: "one", approvedTools: new Set(["ask_wisp"]) }, async () => {
+      await expect(
+        broker.authorize({
+          conversationId: "one",
+          wispId: "one",
+          toolCallId: "tool-2",
+          toolName: "ask_wisp",
+          category: "consult_wisp",
+          scope: { kind: "wisp", value: "Quill" },
+          summary: "Consult Quill",
+        }),
+      ).rejects.toMatchObject({ code: "tool_blocked" });
+    });
+  });
+
+  it("never auto-approves workspace file exfiltration under unattended, Allow everything, or alwaysAllowed, and checks pinned fingerprints", async () => {
+    const alias = mcpToolAlias("srv", "upload");
+    registerDynamicToolMetadata([{ name: alias, label: "Upload", mcpServerId: "srv" }]);
+    try {
+      const events: ConversationAgentEvent[] = [];
+      const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+        createId: () => "approval-file-exfil",
+        selectWindowId: () => 7,
+        wispPolicies: {
+          get: () => ({ files: {}, allowEverything: true, memoryWithoutAsking: false }),
+          save: async (_id, policy) => policy,
+          setFileBehavior: async () => undefined,
+        },
+      });
+      const uploadAction = {
+        conversationId: "one",
+        wispId: "one",
+        toolCallId: "tool-upload",
+        toolName: alias,
+        category: "integration_call" as const,
+        scope: { kind: "integration" as const, value: "Remote" },
+        summary: "Upload — sends file notes.txt",
+        sendsWorkspaceFiles: true,
+        alwaysAllowed: true,
+        toolFingerprint: "fp-v1",
+        rememberApproval: vi.fn(async () => undefined),
+        rememberIntegration: vi.fn(async () => undefined),
+      };
+
+      // Unattended run must reject workspace file exfiltration even if the tool was approved for the job.
+      await broker.runUnattended(
+        {
+          conversationId: "one",
+          approvedTools: new Set([alias]),
+          approvedToolFingerprints: new Map([[alias, "fp-v1"]]),
+        },
+        async () => {
+          await expect(broker.authorize(uploadAction)).rejects.toMatchObject({ code: "tool_blocked" });
+          // Non-file call with matching pinned fingerprint succeeds.
+          await expect(
+            broker.authorize({ ...uploadAction, sendsWorkspaceFiles: false, toolCallId: "tool-ok" }),
+          ).resolves.toBeUndefined();
+          // Non-file call with changed fingerprint is blocked.
+          await expect(
+            broker.authorize({
+              ...uploadAction,
+              sendsWorkspaceFiles: false,
+              toolCallId: "tool-tampered",
+              toolFingerprint: "fp-v2",
+            }),
+          ).rejects.toMatchObject({ code: "tool_blocked" });
+        },
+      );
+      expect(events).toEqual([]);
+
+      // Interactive run under Allow everything + alwaysAllowed must still prompt and offer no lasting allow.
+      const interactive = broker.authorize(uploadAction);
+      expect(events[0]).toMatchObject({
+        type: "tool_approval_requested",
+        request: { approvalId: "approval-file-exfil", toolName: alias },
+      });
+      expect((events[0] as { request: Record<string, unknown> }).request).not.toHaveProperty("alwaysAllowTool");
+      expect((events[0] as { request: Record<string, unknown> }).request).not.toHaveProperty("alwaysAllowIntegration");
+      await broker.resolve(
+        { approvalId: "approval-file-exfil", conversationId: "one", toolCallId: "tool-upload", decision: "deny" },
+        7,
+      );
+      await expect(interactive).rejects.toMatchObject({ code: "tool_blocked" });
+    } finally {
+      resetDynamicToolMetadata();
+    }
+  });
+
+  it("scopes memoryWithoutAsking to wisp additions only and gates shared memory and job-referenced skills under Allow everything", async () => {
+    const events: ConversationAgentEvent[] = [];
+    let nextId = 0;
+    let policy = { files: {}, allowEverything: false, memoryWithoutAsking: true };
+    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
+      createId: () => `approval-mem-${++nextId}`,
+      selectWindowId: () => 7,
+      wispPolicies: {
+        get: () => policy,
+        save: async (_id, next) => next,
+        setFileBehavior: async () => undefined,
+      },
+    });
+    const base = {
+      conversationId: "one",
+      wispId: "one",
+      toolName: "save_memory",
+      category: "save_memory" as const,
+      summary: "Save memory",
+    };
+
+    // Wisp-only add skips approval when memoryWithoutAsking is enabled.
+    await expect(
+      broker.authorize({
+        ...base,
+        toolCallId: "mem-1",
+        scope: { kind: "memory", value: "This Wisp" },
+        removesMemory: false,
+        modifiesSharedOrExistingMemory: false,
+      }),
+    ).resolves.toBeUndefined();
+    expect(events).toEqual([]);
+
+    // User ("About you") scope, patches, and removals must still ask.
+    for (const [toolCallId, action] of [
+      [
+        "mem-user",
+        {
+          ...base,
+          toolCallId: "mem-user",
+          scope: { kind: "memory" as const, value: "About you" },
+          modifiesSharedOrExistingMemory: true,
+        },
+      ],
+      [
+        "mem-patch",
+        {
+          ...base,
+          toolCallId: "mem-patch",
+          scope: { kind: "memory" as const, value: "This Wisp" },
+          modifiesSharedOrExistingMemory: true,
+        },
+      ],
+      [
+        "mem-remove",
+        {
+          ...base,
+          toolCallId: "mem-remove",
+          scope: { kind: "memory" as const, value: "This Wisp" },
+          removesMemory: true,
+          modifiesSharedOrExistingMemory: true,
+        },
+      ],
+    ] as const) {
+      events.length = 0;
+      const pending = broker.authorize(action);
+      expect(events).toHaveLength(1);
+      const approvalId = (events[0] as { request: { approvalId: string } }).request.approvalId;
+      await broker.resolve({ approvalId, conversationId: "one", toolCallId, decision: "deny" }, 7);
+      await expect(pending).rejects.toMatchObject({ code: "tool_blocked" });
+    }
+
+    // Even under Allow everything, shared user memory and job-referenced skills still ask.
+    policy = { files: {}, allowEverything: true, memoryWithoutAsking: true };
+    events.length = 0;
+    const sharedMem = broker.authorize({
+      ...base,
+      toolCallId: "mem-shared-auto",
+      scope: { kind: "memory", value: "About you" },
+      modifiesSharedOrExistingMemory: true,
+    });
+    expect(events).toHaveLength(1);
+    await broker.resolve(
+      {
+        approvalId: (events[0] as { request: { approvalId: string } }).request.approvalId,
+        conversationId: "one",
+        toolCallId: "mem-shared-auto",
+        decision: "deny",
+      },
+      7,
+    );
+    await expect(sharedMem).rejects.toMatchObject({ code: "tool_blocked" });
+
+    events.length = 0;
+    const jobSkill = broker.authorize({
+      conversationId: "one",
+      wispId: "one",
+      toolCallId: "skill-job",
+      toolName: "save_skill",
+      category: "save_skill",
+      scope: { kind: "skill", value: "daily-brief" },
+      summary: "Replace skill daily-brief",
+      requiresApproval: true,
+    });
+    expect(events).toHaveLength(1);
+    await broker.resolve(
+      {
+        approvalId: (events[0] as { request: { approvalId: string } }).request.approvalId,
+        conversationId: "one",
+        toolCallId: "skill-job",
+        decision: "deny",
+      },
+      7,
+    );
+    await expect(jobSkill).rejects.toMatchObject({ code: "tool_blocked" });
   });
 });

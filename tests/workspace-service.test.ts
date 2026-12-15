@@ -360,6 +360,33 @@ describe("WorkspaceService", () => {
     ]);
   });
 
+  it("ignores symlinked .gitignore files and bounds oversized ignore files to 256 KiB", async () => {
+    const { workspaceDirectory, root } = await setup();
+    await writeFile(path.join(workspaceDirectory, "visible.txt"), "");
+    await writeFile(path.join(workspaceDirectory, "ignored.txt"), "");
+    await writeFile(path.join(workspaceDirectory, "tail.txt"), "");
+
+    // Symlinked .gitignore pointing outside the workspace must not be followed.
+    const outsideIgnore = path.join(root, "outside-gitignore");
+    await writeFile(outsideIgnore, "visible.txt\n");
+    const linked = await symlink(outsideIgnore, path.join(workspaceDirectory, ".gitignore")).then(
+      () => true,
+      () => false,
+    );
+    if (linked) {
+      expect(await listWorkspaceFiles(workspaceDirectory)).toContain("visible.txt");
+      await rm(path.join(workspaceDirectory, ".gitignore"));
+    }
+
+    // Oversized .gitignore (> 256 KiB) is read bounded so rules past 256 KiB do not OOM or get loaded.
+    const padding = `${"#".repeat(1023)}\n`.repeat(260);
+    await writeFile(path.join(workspaceDirectory, ".gitignore"), `ignored.txt\n${padding}tail.txt\n`);
+    const listed = await listWorkspaceFiles(workspaceDirectory);
+    expect(listed).not.toContain("ignored.txt");
+    expect(listed).toContain("visible.txt");
+    expect(listed).toContain("tail.txt");
+  });
+
   it("reads the workspace once while a query is typed, and again a few seconds later", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {

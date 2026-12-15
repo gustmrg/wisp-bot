@@ -93,6 +93,38 @@ describe("claudeCodeEnvironment", () => {
       ENABLE_CLAUDEAI_MCP_SERVERS: "false",
     });
   });
+
+  it("preserves essential Windows environment variables and case-insensitive Path on win32 while still stripping secrets", () => {
+    const environment = claudeCodeEnvironment(
+      {
+        Path: "C:\\Windows\\System32;C:\\Users\\ada\\.local\\bin",
+        USERPROFILE: "C:\\Users\\ada",
+        APPDATA: "C:\\Users\\ada\\AppData\\Roaming",
+        LOCALAPPDATA: "C:\\Users\\ada\\AppData\\Local",
+        TEMP: "C:\\Users\\ada\\AppData\\Local\\Temp",
+        TMP: "C:\\Users\\ada\\AppData\\Local\\Temp",
+        SYSTEMROOT: "C:\\Windows",
+        ComSpec: "C:\\Windows\\System32\\cmd.exe",
+        PATHEXT: ".COM;.EXE;.BAT;.CMD",
+        ANTHROPIC_API_KEY: "sk-ant-should-not-pass",
+        WISP_MASTER_KEY_FILE: "C:\\wisp\\key",
+      },
+      "win32",
+    );
+
+    expect(environment).toEqual({
+      PATH: "C:\\Windows\\System32;C:\\Users\\ada\\.local\\bin",
+      USERPROFILE: "C:\\Users\\ada",
+      APPDATA: "C:\\Users\\ada\\AppData\\Roaming",
+      LOCALAPPDATA: "C:\\Users\\ada\\AppData\\Local",
+      TEMP: "C:\\Users\\ada\\AppData\\Local\\Temp",
+      TMP: "C:\\Users\\ada\\AppData\\Local\\Temp",
+      SystemRoot: "C:\\Windows",
+      COMSPEC: "C:\\Windows\\System32\\cmd.exe",
+      PATHEXT: ".COM;.EXE;.BAT;.CMD",
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+    });
+  });
 });
 
 describe("claudeCodeUserMessage", () => {

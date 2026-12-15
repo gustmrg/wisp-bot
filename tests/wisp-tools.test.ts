@@ -567,8 +567,8 @@ describe("Wisp tools", () => {
     });
   });
 
-  it("consults another Wisp with ask_wisp and rejects self-calls and unknown targets", async () => {
-    const { askCalls, tool } = setup();
+  it("consults another Wisp with ask_wisp only after user approval, and rejects self-calls and unknown targets before asking", async () => {
+    const { approvals, askCalls, tool } = setup();
 
     await expect(tool("ask_wisp").execute("call-1", { wisp_id: "chief", message: "Hi" })).rejects.toMatchObject({
       code: "invalid_request",
@@ -576,14 +576,46 @@ describe("Wisp tools", () => {
     await expect(tool("ask_wisp").execute("call-2", { wisp_id: "ghost", message: "Hi" })).rejects.toMatchObject({
       code: "not_found",
     });
+    expect(approvals).toEqual([]);
     expect(askCalls).toEqual([]);
 
     const result = await tool("ask_wisp").execute("call-3", {
       wisp_id: "quill",
       message: "Review this intro paragraph.",
     });
+    expect(approvals).toEqual([
+      expect.objectContaining({
+        conversationId: "chief",
+        wispId: "chief",
+        toolCallId: "call-3",
+        toolName: "ask_wisp",
+        category: "consult_wisp",
+        scope: { kind: "wisp", value: "Quill" },
+        summary: "Consult Quill (has access to: commands, browser)",
+        preview: "Review this intro paragraph.",
+      }),
+    ]);
     expect(askCalls).toEqual([{ targetWispId: "quill", message: "Review this intro paragraph." }]);
     expect(result.content[0]!.text).toBe("Reply from Quill (ID quill):\n\nAnswer to: Review this intro paragraph.");
+
+    // Denied consultations never invoke host.ask.
+    const denied = setup({ approve: false });
+    await expect(
+      denied.tool("ask_wisp").execute("call-4", { wisp_id: "quill", message: "Run rm -rf" }),
+    ).rejects.toMatchObject({ code: "tool_blocked" });
+    expect(denied.approvals).toHaveLength(1);
+    expect(denied.askCalls).toEqual([]);
+  });
+
+  it("reports bound project folders without exposing raw host paths in list_wisps detail", async () => {
+    const { tool } = setup({
+      quillDetails: {
+        capabilities: { commands: true, localNetwork: false, browser: true, projectWorkspace: true },
+      },
+    });
+    const detail = (await tool("list_wisps").execute("call-1", { wisp_id: "quill" })).content[0]!.text;
+    expect(detail).toContain("Workspace: bound project folder");
+    expect(detail).not.toContain("Project folder:");
   });
 
   it("rejects a color or body outside the palette before asking", async () => {

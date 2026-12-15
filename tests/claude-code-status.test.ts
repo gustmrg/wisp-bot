@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ClaudeCodeStatusService } from "../backend/claude-code/claude-code-status.js";
+import { ClaudeCodeStatusService, findClaudeCode } from "../backend/claude-code/claude-code-status.js";
 
 function service() {
   return new ClaudeCodeStatusService({
@@ -98,5 +98,31 @@ describe("ClaudeCodeStatusService", () => {
       },
     });
     expect(await status.refresh()).toEqual({ state: "missing" });
+  });
+});
+
+describe("findClaudeCode", () => {
+  it("finds claude.cmd on Windows and falls back to GUI-omitted install paths", async () => {
+    const existingWin = new Set(["C:\\Users\\ada\\AppData\\Roaming\\npm\\claude.cmd"]);
+    const foundWin = await findClaudeCode("C:\\Windows\\System32", {
+      platform: "win32",
+      homedir: "C:\\Users\\ada",
+      env: { USERPROFILE: "C:\\Users\\ada", APPDATA: "C:\\Users\\ada\\AppData\\Roaming" },
+      access: async (candidate) => {
+        if (!existingWin.has(candidate)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      },
+    });
+    expect(foundWin).toBe("C:\\Users\\ada\\AppData\\Roaming\\npm\\claude.cmd");
+
+    const existingPosix = new Set(["/opt/homebrew/bin/claude"]);
+    const foundPosix = await findClaudeCode("/usr/bin", {
+      platform: "darwin",
+      homedir: "/Users/ada",
+      env: { HOME: "/Users/ada" },
+      access: async (candidate) => {
+        if (!existingPosix.has(candidate)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      },
+    });
+    expect(foundPosix).toBe("/opt/homebrew/bin/claude");
   });
 });

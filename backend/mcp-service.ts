@@ -113,6 +113,9 @@ interface ActiveSignIn {
 export class McpService {
   private state: McpState = defaultState();
   private readonly filePath: string;
+  private readonly jobPinsPath: string;
+  /** Pinned MCP tool fingerprints per job ID (tool alias -> reviewed fingerprint). */
+  private jobPins: Record<string, Record<string, string>> = {};
   private readonly secrets: McpSecretStore;
   private mutation = Promise.resolve();
   private disposed = false;
@@ -129,6 +132,7 @@ export class McpService {
 
   constructor(private readonly options: McpServiceOptions) {
     this.filePath = path.join(options.dataDirectory, "mcp-servers.json");
+    this.jobPinsPath = path.join(options.dataDirectory, "mcp-job-pins.json");
     this.secrets = new McpSecretStore(path.join(options.dataDirectory, "mcp-credentials.enc.json"), options.encryption);
   }
 
@@ -138,12 +142,16 @@ export class McpService {
       if (Buffer.byteLength(content) > 2_000_000) throw invalidMcpRequest();
       this.state = normalizeState(JSON.parse(content));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        await this.loadJobPins();
+        return;
+      }
       // Recover with every server disabled and every Wisp denied.
       this.state = defaultState();
       await rename(this.filePath, `${this.filePath}.corrupt-${Date.now()}`).catch(() => undefined);
     }
     this.registerSnapshotMetadata();
+    await this.loadJobPins();
   }
 
   async getView(): Promise<McpSettingsView> {
@@ -512,6 +520,61 @@ export class McpService {
     return new Map(Object.values(this.state.servers).map(({ serverId, name }) => [serverId, name]));
   }
 
+  /**
+   * Pins the current reviewed fingerprints of every MCP tool approved for a
+   * scheduled job, so an unattended run refuses tools whose server definitions
+   * changed after approval. When `preserveExisting` is true, already-pinned
+   * tools keep their original approved fingerprints while removed tools are
+   * dropped and newly added tools are pinned.
+   */
+  pinJobTools(
+    jobId: string,
+    aliases: ReadonlyArray<string>,
+    options: { preserveExisting?: boolean } = {},
+  ): Promise<void> {
+    return this.enqueue(async () => {
+      const currentByAlias = new Map<string, string>();
+      for (const server of Object.values(this.state.servers)) {
+        for (const tool of server.snapshot?.tools ?? []) {
+          currentByAlias.set(tool.alias, tool.fingerprint);
+        }
+      }
+      const existing = options.preserveExisting ? (this.jobPins[jobId] ?? {}) : {};
+      const nextPins: Record<string, string> = {};
+      for (const alias of aliases) {
+        if (options.preserveExisting && existing[alias]) {
+          nextPins[alias] = existing[alias]!;
+        } else {
+          const fingerprint = currentByAlias.get(alias);
+          if (fingerprint) nextPins[alias] = fingerprint;
+        }
+      }
+      if (Object.keys(nextPins).length === 0) {
+        if (!(jobId in this.jobPins)) return;
+        const updated = { ...this.jobPins };
+        delete updated[jobId];
+        await this.commitJobPins(updated);
+        return;
+      }
+      await this.commitJobPins({ ...this.jobPins, [jobId]: nextPins });
+    });
+  }
+
+  /** Removes pinned MCP tool fingerprints for a deleted scheduled job. */
+  unpinJobTools(jobId: string): Promise<void> {
+    return this.enqueue(async () => {
+      if (!(jobId in this.jobPins)) return;
+      const updated = { ...this.jobPins };
+      delete updated[jobId];
+      await this.commitJobPins(updated);
+    });
+  }
+
+  /** Pinned MCP tool fingerprints for a scheduled job, if any. */
+  getPinnedJobTools(jobId: string): ReadonlyMap<string, string> {
+    return new Map(Object.entries(this.jobPins[jobId] ?? {}));
+  }
+
   getAccess(value: unknown): WispMcpAccessView {
     const { conversationId } = parseMcpConversation(value);
     const sessionId = this.options.resolveWisp(conversationId);
@@ -700,6 +763,8 @@ export class McpService {
     try {
       combinedSignal.throwIfAborted();
       this.assertToolAccess(wispId, sessionId, serverId);
+      // Verify the tool definition still matches the reviewed snapshot before asking or running.
+      this.assertToolUnchanged(serverId, reviewedGeneration, reviewedFingerprint);
       const args = validateToolArguments(tool, structuredClone(input));
       const workspaceDirectory = this.options.resolveWorkspaceDirectory?.(conversationId);
       const files = await planFileArguments(tool.inputSchema, args, workspaceDirectory);
@@ -714,9 +779,10 @@ export class McpService {
           category: "integration_call",
           scope: { kind: "integration", value: serverName },
           summary: `${tool.label} — ${fileSummary}${summarizeArguments(args)}`,
-          // A call that sends workspace files is always shown to the user.
+          toolFingerprint: reviewedFingerprint,
+          // A call that sends workspace files is always shown interactively and never auto-approved.
           ...(files.length
-            ? {}
+            ? { sendsWorkspaceFiles: true }
             : {
                 alwaysAllowed:
                   this.access(sessionId, serverId) === "allow_all" || this.isAlwaysAllowed(sessionId, serverId, tool),
@@ -1185,6 +1251,34 @@ export class McpService {
     const view = await this.getView();
     this.options.onSettingsChanged?.(view);
     return view;
+  }
+
+  private async loadJobPins(): Promise<void> {
+    try {
+      const content = await readFile(this.jobPinsPath, "utf8");
+      if (Buffer.byteLength(content) > 1_000_000) return;
+      const parsed: unknown = JSON.parse(content);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      const loaded: Record<string, Record<string, string>> = {};
+      for (const [jobId, entries] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!entries || typeof entries !== "object" || Array.isArray(entries)) continue;
+        const pins: Record<string, string> = {};
+        for (const [alias, fingerprint] of Object.entries(entries as Record<string, unknown>)) {
+          if (typeof fingerprint === "string" && fingerprint) pins[alias] = fingerprint;
+        }
+        if (Object.keys(pins).length > 0) loaded[jobId] = pins;
+      }
+      this.jobPins = loaded;
+    } catch {
+      this.jobPins = {};
+    }
+  }
+
+  private async commitJobPins(next: Record<string, Record<string, string>>): Promise<void> {
+    const json = JSON.stringify(next);
+    if (Buffer.byteLength(json) > 1_000_000) throw invalidMcpRequest();
+    await writeFileAtomically(this.jobPinsPath, `${json}\n`);
+    this.jobPins = next;
   }
 
   private async commit(next: McpState): Promise<void> {

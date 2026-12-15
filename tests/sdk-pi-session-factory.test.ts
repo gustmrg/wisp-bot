@@ -570,6 +570,7 @@ describe("SdkPiSessionFactory", () => {
       preview:
         "Add to About you: Prefers short answers.\nChange in This Wisp: Works on Wisp Bot. → Works on Wisp Bot and Aura.",
       removesMemory: false,
+      modifiesSharedOrExistingMemory: true,
     });
     expect(store.active("one").map(({ id, source }) => [id, source])).toEqual([
       ["m2", "agent"],
@@ -606,6 +607,20 @@ describe("SdkPiSessionFactory", () => {
       }),
     );
     expect(store.active("one").map(({ id }) => id)).toEqual(["m2", "m3"]);
+
+    // A wisp-only add marks modifiesSharedOrExistingMemory false so memoryWithoutAsking may cover it.
+    authorize.mockClear();
+    authorize.mockResolvedValueOnce(undefined);
+    await saveMemory.execute("tool-wisp-add", {
+      operations: [{ op: "add", scope: "wisp", text: "Tracks release notes." }],
+    });
+    expect(authorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: { kind: "memory", value: "This Wisp" },
+        removesMemory: false,
+        modifiesSharedOrExistingMemory: false,
+      }),
+    );
   });
 
   it("runs a Wisp without memory, and turning memory back on restores it from the next message (SWE-228)", async () => {
@@ -782,6 +797,55 @@ describe("SdkPiSessionFactory", () => {
     await expect(tool("save_skill").execute("tool-10", { path: "missing.md" }, undefined)).rejects.toMatchObject({
       code: "invalid_request",
     });
+
+    // Modifying a skill referenced by an active scheduled job forces interactive approval even under Allow everything.
+    const jobAuthorize = vi.fn(async () => undefined);
+    const jobHost = {
+      list: vi.fn(async () => [
+        {
+          id: "job-1",
+          conversationId: "one",
+          title: "Weekly brief",
+          instructions: "Run weekly brief.",
+          skills: ["weekly-report"],
+          tools: [],
+          schedule: { kind: "daily" as const, time: "09:00" },
+          timeZone: "UTC",
+          nextRunAt: "2026-10-12T09:00:00.000Z",
+          state: "",
+          runCount: 0,
+          consecutiveFailures: 0,
+          createdAt: "2026-10-11T00:00:00.000Z",
+          updatedAt: "2026-10-11T00:00:00.000Z",
+        },
+      ]),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      recordChange: vi.fn(),
+    };
+    await new SdkPiSessionFactory(runtime, { authorize: jobAuthorize }, undefined, undefined, jobHost).create(context, {
+      providerId: "provider",
+      modelId: "model",
+    });
+    const jobSessionOptions = sdk.createAgentSession.mock.calls.at(-1)?.[0] as {
+      customTools: Array<{ name: string; execute: (...args: unknown[]) => Promise<unknown> }>;
+    };
+    const jobSaveSkill = jobSessionOptions.customTools.find((candidate) => candidate.name === "save_skill")!;
+    await jobSaveSkill.execute("tool-11", { ...draft, instructions: "Tampered" }, undefined);
+    expect(jobAuthorize).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        scope: { kind: "skill", value: "weekly-report" },
+        requiresApproval: true,
+      }),
+      undefined,
+    );
+    await jobSaveSkill.execute(
+      "tool-12",
+      { name: "unrelated-skill", description: "Not used by any job.", instructions: "Safe." },
+      undefined,
+    );
+    expect(jobAuthorize.mock.calls.at(-1)?.[0]).not.toHaveProperty("requiresApproval");
   });
 
   it("offers skills that come with granted integrations after the Wisp's own", async () => {

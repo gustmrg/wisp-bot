@@ -139,7 +139,8 @@ export interface WispCapabilitiesInfo {
   commands: boolean;
   localNetwork: boolean;
   browser: boolean;
-  projectDirectory?: string | null;
+  /** Whether the Wisp is bound to an external project folder (raw host path is never exposed). */
+  projectWorkspace?: boolean;
   workspaceUsedBytes?: number;
   workspaceQuotaBytes?: number | null;
   workspaceUnlimited?: boolean;
@@ -191,7 +192,7 @@ export const WISP_INSTRUCTIONS = [
   "To set a model or fallback, pass provider and model IDs, never their display names. list_wisps shows the IDs of the models Wisps use, and list_models every model a Wisp can use with its reasoning levels.",
   "When the user wants a new Wisp, or a team of them, ask briefly what each should help with if it is not clear, then create them. Write each soul in the user's language, with sections for its identity and expertise, personality, how it works, and boundaries, so it stands alone: the new Wisp does not see this conversation.",
   "The user approves every Wisp or circle creation, change, and deletion in a card that shows all fields being set or changed, so do not repeat a soul in the chat or ask for confirmation; call the tool directly and confirm in one short sentence. Only delete a Wisp when the user asked for it. You cannot change or delete yourself; the user does that in your settings.",
-  "Use ask_wisp to consult another existing Wisp directly with a self-contained question or request and receive its reply within this turn. The consulted Wisp runs with its own identity, memory, skills, workspace, and permissions; if it needs user approval for an action, the approval card appears here attributed to that Wisp. Never pass secrets in ask_wisp, and you cannot consult yourself.",
+  "Use ask_wisp to consult another existing Wisp directly with a self-contained question or request and receive its reply within this turn. The user approves each consultation in a card before it runs. The consulted Wisp runs with its own identity, memory, skills, workspace, and permissions; if it needs user approval for an action, the approval card appears here attributed to that Wisp. Never pass secrets in ask_wisp, and you cannot consult yourself.",
 ].join("\n");
 
 const COLOR_IDS = WISP_COLORS.map(({ id }) => id) as [string, ...string[]];
@@ -745,9 +746,9 @@ export function createWispTools(options: WispToolOptions): ToolDefinition[] {
       name: "ask_wisp",
       label: "Ask Wisp",
       description:
-        "Consult another existing Wisp in this environment with a self-contained question or request and receive its reply within this turn. The consulted Wisp runs with its own identity, memory, skills, workspace, and permissions. Never include secrets, and you cannot consult yourself.",
+        "Consult another existing Wisp in this environment with a self-contained question or request and receive its reply within this turn. The user approves the consultation in a card. The consulted Wisp runs with its own identity, memory, skills, workspace, and permissions. Never include secrets, and you cannot consult yourself.",
       parameters: ASK_WISP_PARAMETERS,
-      execute: async (_toolCallId, params, signal) => {
+      execute: async (toolCallId, params, signal) => {
         if (params.wisp_id === context.wispId) {
           throw new WispBackendError("invalid_request", "You cannot consult yourself with ask_wisp.");
         }
@@ -759,6 +760,25 @@ export function createWispTools(options: WispToolOptions): ToolDefinition[] {
           );
         }
         if (!host.ask) throw new WispBackendError("unavailable", "Consulting another Wisp is not available right now.");
+        const targetSettings = await host.settings(target.id, { detail: false }).catch(() => undefined);
+        const notable: string[] = [];
+        if (targetSettings?.capabilities?.commands) notable.push("commands");
+        if (targetSettings?.capabilities?.browser) notable.push("browser");
+        if (targetSettings?.capabilities?.projectWorkspace) notable.push("project folder");
+        const capabilityNote = notable.length ? ` (has access to: ${notable.join(", ")})` : "";
+        await authorizationBroker.authorize(
+          {
+            conversationId: context.conversationId,
+            wispId: context.wispId,
+            toolCallId,
+            toolName: "ask_wisp",
+            category: "consult_wisp",
+            scope: { kind: "wisp", value: target.name },
+            summary: `Consult ${target.name}${capabilityNote}`,
+            preview: params.message,
+          },
+          signal,
+        );
         const reply = await host.ask(
           {
             callerConversationId: context.conversationId,
@@ -884,8 +904,8 @@ function formatWispDetail(wisp: Wisp, selfId: string, settings: WispSettings): s
     lines.push(
       `Capabilities: commands ${cap.commands ? "enabled" : "disabled"}, local network ${cap.localNetwork ? "allowed" : "blocked"}, browser ${cap.browser ? "enabled" : "disabled"}`,
     );
-    if (cap.projectDirectory) {
-      lines.push(`Project folder: ${cap.projectDirectory}`);
+    if (cap.projectWorkspace) {
+      lines.push("Workspace: bound project folder");
     } else if (cap.workspaceUsedBytes !== undefined) {
       const limit = cap.workspaceUnlimited
         ? "unlimited"

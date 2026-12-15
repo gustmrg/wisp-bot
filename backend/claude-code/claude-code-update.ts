@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, realpath } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import type { ClaudeCodeStatusView, ClaudeCodeUpdateView } from "../../shared/claude-code.js";
@@ -22,6 +23,7 @@ export type ClaudeCodeInstall =
 export interface InstallProbe {
   realpath: (file: string) => Promise<string>;
   writable: (directory: string) => Promise<boolean>;
+  homedir?: () => string;
 }
 
 const systemProbe: InstallProbe = {
@@ -34,21 +36,29 @@ const systemProbe: InstallProbe = {
       return false;
     }
   },
+  homedir: () => os.homedir(),
 };
 
 /**
- * Only an installer the path proves runs: Claude Code's native
- * installer keeps versions under `…/claude/versions/`, and npm under
- * `<prefix>/lib/node_modules/@anthropic-ai/claude-code/`. Anything else, or an
- * npm prefix this server cannot write, is updated by the person.
+ * Only an installer the resolved path proves runs: Claude Code's native
+ * installer keeps binaries/versions under the user's home directory
+ * (`<home>/…/claude/versions/…` or `<home>/.local/bin/claude.exe`), and npm
+ * under `<prefix>/lib/node_modules/@anthropic-ai/claude-code/`. Anything else,
+ * or an npm prefix this server cannot write, is updated by the person.
  */
 export async function resolveClaudeCodeInstall(
   executable: string,
   probe: InstallProbe = systemProbe,
 ): Promise<ClaudeCodeInstall> {
-  const command = toSlashes(executable);
-  const real = toSlashes(await probe.realpath(executable).catch(() => executable));
-  if (real.includes("/claude/versions/") || command.endsWith("/.local/bin/claude.exe")) {
+  let resolvedPath: string;
+  try {
+    resolvedPath = await probe.realpath(executable);
+  } catch {
+    return { method: "manual" };
+  }
+  const real = toSlashes(resolvedPath);
+  const home = (probe.homedir ?? os.homedir)();
+  if (isNativeInstall(real, home)) {
     return { method: "native", executable };
   }
   const npm = /^(.*)\/lib\/node_modules\/@anthropic-ai\/claude-code\//.exec(real);
@@ -157,12 +167,13 @@ export class ClaudeCodeUpdateService {
 
   private async update(install: Exclude<ClaudeCodeInstall, { method: "manual" }>, previous?: string): Promise<void> {
     const environment = this.options.environment ?? process.env;
+    const sanitized = claudeCodeEnvironment(environment);
     const { exitCode, output } =
       install.method === "native"
-        ? await this.run(install.executable, ["update"], claudeCodeEnvironment(environment))
+        ? await this.run(install.executable, ["update"], sanitized)
         : await this.run(await npmCommand(install.prefix), npmArguments(install.prefix), {
-            ...environment,
-            PATH: [path.join(install.prefix, "bin"), environment.PATH].filter(Boolean).join(path.delimiter),
+            ...sanitized,
+            PATH: [path.join(install.prefix, "bin"), sanitized.PATH].filter(Boolean).join(path.delimiter),
           });
     if (exitCode !== 0) {
       this.finish(false, failureLine(output) ?? `The update stopped with exit code ${exitCode}.`);
@@ -209,6 +220,20 @@ function failureLine(output: string): string | undefined {
     .map((line) => line.trim())
     .filter(Boolean);
   return [...lines].reverse().find((line) => /error|failed|denied|EACCES|ENOSPC/i.test(line)) ?? lines.at(-1);
+}
+
+function normalizePathForCompare(value: string): string {
+  const slashed = toSlashes(value).replace(/\/+$/, "");
+  return /^[a-zA-Z]:\//.test(slashed) ? slashed.toLowerCase() : slashed;
+}
+
+/** Verifies the resolved executable lives inside the user's home directory at a native Claude Code install location. */
+function isNativeInstall(real: string, homeDirectory: string): boolean {
+  const normalizedReal = normalizePathForCompare(real);
+  const normalizedHome = normalizePathForCompare(homeDirectory);
+  if (!normalizedHome || !normalizedReal.startsWith(`${normalizedHome}/`)) return false;
+  const relative = normalizedReal.slice(normalizedHome.length);
+  return relative === "/.local/bin/claude.exe" || relative.includes("/claude/versions/");
 }
 
 function toSlashes(file: string): string {
