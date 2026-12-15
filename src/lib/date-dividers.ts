@@ -3,6 +3,20 @@ import type { ChatSummary, Message } from "../../shared/conversations";
 import { systemTimeZone, zonedDayNumber, zonedParts } from "../../shared/time-zone";
 
 const MINUTE_MS = 60_000;
+const MAX_DIVIDER_CACHE = 512;
+const dividerCache = new Map<string, Message>();
+
+/** Reuses the same divider object per `(day, label)` so memoized message rows keep reference identity across streamed chunks. */
+function dateDividerMessage(day: number, label: string): Message {
+  const key = `${day}\0${label}`;
+  let cached = dividerCache.get(key);
+  if (!cached) {
+    if (dividerCache.size >= MAX_DIVIDER_CACHE) dividerCache.clear();
+    cached = { id: `date:${day}`, type: "time", text: label };
+    dividerCache.set(key, cached);
+  }
+  return cached;
+}
 
 function shortDate(date: Date, timeZone: string, withYear = true): string {
   const { year, month, day } = zonedParts(date, timeZone);
@@ -27,18 +41,22 @@ export function dateDividerLabel(date: Date, now: Date = new Date(), timeZone: s
 // first timestamped message and before every day change, using day boundaries in `timeZone`.
 export function withDateDividers(
   messages: ReadonlyArray<Message>,
-  now: Date = new Date(),
+  now: Date | number = new Date(),
   timeZone: string = systemTimeZone(),
 ): Array<Message> {
   const result: Array<Message> = [];
   let currentDay: number | null = null;
+  let today: number | null = null;
   for (const message of messages) {
     const date = messageDate(message);
     if (date) {
       const day = zonedDayNumber(date, timeZone);
       if (day !== currentDay) {
         currentDay = day;
-        result.push({ id: `date:${day}`, type: "time", text: dateDividerLabel(date, now, timeZone) });
+        today ??= typeof now === "number" ? now : zonedDayNumber(now, timeZone);
+        const dayDiff = day - today;
+        const label = dayDiff === 0 ? "Today" : dayDiff === -1 ? "Yesterday" : shortDate(date, timeZone);
+        result.push(dateDividerMessage(day, label));
       }
     }
     result.push(message);

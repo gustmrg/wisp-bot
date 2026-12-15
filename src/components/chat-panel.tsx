@@ -33,7 +33,9 @@ import { processStatesOf, type ProcessStates } from "@/components/message-steps"
 import { PendingMessagesBar } from "@/components/pending-messages-bar";
 import type { MessageQueueController } from "@/hooks/use-message-queue";
 import type { ScheduledMessagesController } from "@/hooks/use-scheduled-messages";
+import { useClock } from "@/hooks/use-clock";
 import { useTimeZone } from "@/hooks/use-time-zone";
+import { zonedDayNumber } from "../../shared/time-zone";
 import { ApprovalSummaries } from "@/components/approval-summary";
 import { AllowAllApprovals, ToolApprovalCard, type ApprovalAnswer } from "@/components/tool-approval-card";
 
@@ -267,18 +269,21 @@ function ChatPanel({
   const leadId = chat.kind === "circle" ? crownedLeadId(chat.memberIds) : undefined;
   // Wisps that replied here but have since left the circle, as a key that changes only when they do.
   // A Wisp's own conversation records its replies' author too, but has no circle to leave.
-  const formerMemberIds = [
-    ...new Set(
-      messages.flatMap((message) =>
-        chat.kind === "circle" &&
-        message.type === "incoming" &&
-        message.authorId &&
-        !members.some(({ id }) => id === message.authorId)
-          ? [message.authorId]
-          : [],
-      ),
-    ),
-  ].join(" ");
+  const formerMemberIds = useMemo(
+    () =>
+      chat.kind !== "circle"
+        ? ""
+        : [
+            ...new Set(
+              messages.flatMap((message) =>
+                message.type === "incoming" && message.authorId && !members.some(({ id }) => id === message.authorId)
+                  ? [message.authorId]
+                  : [],
+              ),
+            ),
+          ].join(" "),
+    [chat.kind, members, messages],
+  );
   // Everyone who took part: replies keep their author, and mentions of a former member stay set apart.
   const participants = useMemo(() => {
     const former = formerMemberIds ? formerMemberIds.split(" ").flatMap((id) => (wisps[id] ? [wisps[id]] : [])) : [];
@@ -300,21 +305,35 @@ function ChatPanel({
   );
   const name = chatName(chat);
   const timeZone = useTimeZone();
+  const clockNow = useClock(60_000);
+  const todayDay = useMemo(() => zonedDayNumber(clockNow, timeZone), [clockNow, timeZone]);
   // A group of steps streams until the reply writes on after it or the turn ends.
-  const visibleMessages =
-    toolCalls === "always"
-      ? messages
-      : messages.filter(
-          (message) =>
-            !(
-              message.type === "incoming" &&
-              message.steps?.length &&
-              !message.text &&
-              (toolCalls === "never" || message.status !== "streaming")
-            ),
-        );
-  const transcriptMessages = withDateDividers(visibleMessages, new Date(), timeZone);
-  const changeRuns = circleChangeRuns(transcriptMessages);
+  const visibleMessages = useMemo(
+    () =>
+      toolCalls === "always"
+        ? messages
+        : messages.filter(
+            (message) =>
+              !(
+                message.type === "incoming" &&
+                message.steps?.length &&
+                !message.text &&
+                (toolCalls === "never" || message.status !== "streaming")
+              ),
+          ),
+    [messages, toolCalls],
+  );
+  const transcriptMessages = useMemo(
+    () => withDateDividers(visibleMessages, todayDay, timeZone),
+    [visibleMessages, todayDay, timeZone],
+  );
+  const changeRuns = useMemo(() => circleChangeRuns(transcriptMessages), [transcriptMessages]);
+  const scheduleMessage = scheduledMessages?.available ? scheduledMessages.schedule : undefined;
+  const handleSchedule = useMemo(
+    () => (scheduleMessage ? (text: string, at: Date) => scheduleMessage(chat.id, text, at) : undefined),
+    [scheduleMessage, chat.id],
+  );
+  const handleNewTopic = useMemo(() => (onNewTopic ? () => onNewTopic(chat.id) : undefined), [onNewTopic, chat.id]);
   // What a message is rendered with stays the same object until it changes, so a reply
   // streaming in renders only itself (see `MessageView`).
   const latestProcessStates = useMemo(() => processStatesOf(messages), [messages]);
@@ -444,8 +463,12 @@ function ChatPanel({
   function loadPageAtEdge(): void {
     const element = transcriptRef.current;
     if (!element || !openKey) return;
-    if (canLoadOlder && element.scrollTop <= PAGE_EDGE_DISTANCE) onLoadOlder();
-    else if (canLoadNewer && element.scrollHeight - element.scrollTop - element.clientHeight <= PAGE_EDGE_DISTANCE) {
+    if (canLoadOlder && element.scrollTop <= PAGE_EDGE_DISTANCE) {
+      if (shown.current) {
+        shown.current.firstMessageTop = messageElement(element, shown.current.firstMessageId)?.offsetTop ?? 0;
+      }
+      onLoadOlder();
+    } else if (canLoadNewer && element.scrollHeight - element.scrollTop - element.clientHeight <= PAGE_EDGE_DISTANCE) {
       onLoadNewer();
     }
   }
@@ -460,7 +483,9 @@ function ChatPanel({
       return;
     }
     const previous = shown.current;
-    if (previous?.openKey !== openKey) {
+    const windowChanged = previous?.openKey !== openKey;
+    const firstMessageChanged = !windowChanged && previous.firstMessageId !== firstMessageId;
+    if (windowChanged) {
       // A window opened, or shown again: go to the message it was opened on, else to the newest.
       const target = messageElement(element, targetMessageId);
       element.scrollTop = target
@@ -470,8 +495,7 @@ function ChatPanel({
       setUnseen(false);
     } else {
       // An older page arrived above: keep the message that was first where it is.
-      const anchor =
-        previous.firstMessageId !== firstMessageId ? messageElement(element, previous.firstMessageId) : null;
+      const anchor = firstMessageChanged ? messageElement(element, previous.firstMessageId) : null;
       if (anchor) element.scrollTop += anchor.offsetTop - previous.firstMessageTop;
       // Only a change at the end of an attached window is a new message; a newer page is not.
       if (attached && previous.attached && previous.endKey !== endKey) {
@@ -483,13 +507,19 @@ function ChatPanel({
         else setUnseen(true);
       }
     }
+    // Only measure the top anchor when the window or first message changed, avoiding
+    // a querySelectorAll + forced synchronous reflow on every streamed text delta.
+    const firstMessageTop =
+      windowChanged || firstMessageChanged
+        ? (messageElement(element, firstMessageId)?.offsetTop ?? 0)
+        : previous.firstMessageTop;
     shown.current = {
       openKey,
       endKey,
       lastMessageId: lastMessage?.id,
       attached,
       firstMessageId,
-      firstMessageTop: messageElement(element, firstMessageId)?.offsetTop ?? 0,
+      firstMessageTop,
     };
     loadPageAtEdge();
   }, [openKey, endKey, attached, firstMessageId]);
@@ -817,10 +847,8 @@ function ChatPanel({
         onConfigureVoice={onConfigureVoice}
         onAbort={onAbort}
         onSend={onSend}
-        onSchedule={
-          scheduledMessages?.available ? (text, at) => scheduledMessages.schedule(chat.id, text, at) : undefined
-        }
-        onNewTopic={onNewTopic ? () => onNewTopic(chat.id) : undefined}
+        onSchedule={handleSchedule}
+        onNewTopic={handleNewTopic}
         autoFocus={!onBack && !hidden}
         enterToSend={!onBack}
         mobile={mobile}

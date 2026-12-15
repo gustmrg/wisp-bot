@@ -13,7 +13,7 @@ import {
   XIcon,
 } from "lucide-react";
 import type { DragEvent, FormEvent, KeyboardEvent, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { fileSuggestions, memberSuggestions, useMentionSuggestions } from "@/components/mention-suggestions";
 import { ScheduleSendPicker } from "@/components/schedule-send-picker";
@@ -90,7 +90,7 @@ export interface ChatComposerProps {
   onNewTopic?: () => Promise<string | null>;
 }
 
-export function ChatComposer({
+export const ChatComposer = memo(function ChatComposer({
   autoFocus = true,
   enterToSend = true,
   mobile = false,
@@ -968,7 +968,7 @@ export function ChatComposer({
       </div>
     </form>
   );
-}
+});
 
 type PrimaryAction = "send" | "schedule" | "stop" | "voice" | "recording";
 

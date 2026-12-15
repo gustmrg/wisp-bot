@@ -6,6 +6,7 @@ import { ActiveConnectionContext } from "@/features/connections/active-connectio
 import { chatViews } from "@/lib/chat-schema";
 import {
   createConversationRuntime,
+  pruneSettledRuntimeMessages,
   reconcileConversationRuntime,
   reduceConversationAgentEvent,
   type ConversationRuntimeState,
@@ -94,18 +95,73 @@ export function circleActivityMap(
   return result;
 }
 
-function applyEvent(existing: RawEnvironment, type: string, payload: unknown): RawEnvironment {
+/**
+ * Agent events that can change `statuses`, `approvals`, `activity`, or circle
+ * `turns` exposed by `DirectoryEnvironment`. Message-body streaming events
+ * (such as `assistant_text_delta`) are ignored so 40Hz streaming never
+ * re-reduces directory state or re-renders its consumers.
+ */
+function affectsDirectory(event: SequencedConversationAgentEvent): boolean {
+  switch (event.type) {
+    case "conversation_status":
+    case "circle_turn_started":
+    case "circle_turn_ended":
+    case "turn_item":
+    case "conversation_notice":
+    case "tool_approval_requested":
+    case "tool_approval_resolved":
+      return true;
+    case "conversation_error":
+      return !(event.wispId && event.requestId);
+    default:
+      return false;
+  }
+}
+
+function sameStringList(left: ReadonlyArray<string> | undefined, right: ReadonlyArray<string> | undefined): boolean {
+  if (left === right) return true;
+  if (!left?.length && !right?.length) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
+function sameDirectoryConversationRuntime(
+  previous: ConversationRuntimeState,
+  next: ConversationRuntimeState,
+  conversationId: string,
+): boolean {
+  const previousApprovals = previous.approvals[conversationId];
+  const nextApprovals = next.approvals[conversationId];
+  const approvalsSame = previousApprovals === nextApprovals || (!previousApprovals?.length && !nextApprovals?.length);
+  return (
+    previous.statuses[conversationId] === next.statuses[conversationId] &&
+    previous.activity[conversationId] === next.activity[conversationId] &&
+    approvalsSame &&
+    sameStringList(previous.turns[conversationId], next.turns[conversationId])
+  );
+}
+
+/** Applies one pushed connection event to a tracked environment without accumulating transcript messages. */
+export function applyDirectoryEvent(existing: RawEnvironment, type: string, payload: unknown): RawEnvironment {
   if (type === "agentEvent") {
-    const runtime = reduceConversationAgentEvent(existing.runtime, payload as SequencedConversationAgentEvent, {
+    const event = payload as SequencedConversationAgentEvent;
+    if (!affectsDirectory(event)) return existing;
+    const reduced = reduceConversationAgentEvent(existing.runtime, event, {
       chats: existing.chats,
       windows: {},
     });
-    return runtime === existing.runtime ? existing : { ...existing, runtime };
+    if (reduced === existing.runtime) return existing;
+    if (sameDirectoryConversationRuntime(existing.runtime, reduced, event.conversationId)) return existing;
+    // The directory never exposes `runtime.messages`; keeping it empty prevents unbounded growth across sessions.
+    const runtime =
+      reduced.messages === existing.runtime.messages ? reduced : { ...reduced, messages: existing.runtime.messages };
+    return { ...existing, runtime };
   }
   if (type === "conversationChanged") {
     const delta = payload as ConversationDelta;
     if (!existing.chats[delta.chat.id]) return existing;
-    return { ...existing, chats: { ...existing.chats, [delta.chat.id]: delta.chat } };
+    const runtime = pruneSettledRuntimeMessages(existing.runtime, delta.chat.id, [...delta.added, ...delta.updated]);
+    return { ...existing, chats: { ...existing.chats, [delta.chat.id]: delta.chat }, runtime };
   }
   if (type === "wispsChanged") {
     const view = payload as WispsView;
@@ -143,7 +199,7 @@ export function EnvironmentDirectoryProvider({ children }: { children: ReactNode
       setRaw((current) => {
         const existing = current[event.connectionId];
         if (!existing) return current;
-        const next = applyEvent(existing, event.type, event.payload);
+        const next = applyDirectoryEvent(existing, event.type, event.payload);
         return next === existing ? current : { ...current, [event.connectionId]: next };
       });
     });
@@ -228,12 +284,7 @@ async function loadEnvironment(
         error: null,
         chats: Object.fromEntries(Object.entries(state.chats).map(([chatId, chat]) => [chatId, chatSummary(chat)])),
         wisps: state.wisps,
-        runtime: createConversationRuntime(
-          state.agentEventSequence,
-          state.statuses,
-          state.pendingToolApprovals,
-          state.liveMessages,
-        ),
+        runtime: createConversationRuntime(state.agentEventSequence, state.statuses, state.pendingToolApprovals),
       },
     };
   } catch {

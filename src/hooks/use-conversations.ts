@@ -499,16 +499,30 @@ export function useConversations(): ConversationsController {
     [],
   );
 
+  const visibleWindowCacheRef = useRef<
+    Map<string, { held: MessageWindow; transient: ReadonlyArray<Message>; window: MessageWindow }>
+  >(new Map());
   const visibleWindows = useMemo(() => {
+    const previousCache = visibleWindowCacheRef.current;
+    const nextCache = new Map<
+      string,
+      { held: MessageWindow; transient: ReadonlyArray<Message>; window: MessageWindow }
+    >();
     const result: Record<string, MessageWindow> = {};
     for (const [conversationId, held] of Object.entries(windows)) {
-      const messages = overlayRuntimeMessages(
-        held.messages,
-        runtime.messages[conversationId] ?? NO_MESSAGES,
-        isAttached(held),
-      );
-      result[conversationId] = messages === held.messages ? held : { ...held, messages };
+      const transient = runtime.messages[conversationId] ?? NO_MESSAGES;
+      const cached = previousCache.get(conversationId);
+      if (cached && cached.held === held && cached.transient === transient) {
+        nextCache.set(conversationId, cached);
+        result[conversationId] = cached.window;
+        continue;
+      }
+      const messages = overlayRuntimeMessages(held.messages, transient, isAttached(held));
+      const nextWindow = messages === held.messages ? held : { ...held, messages };
+      nextCache.set(conversationId, { held, transient, window: nextWindow });
+      result[conversationId] = nextWindow;
     }
+    visibleWindowCacheRef.current = nextCache;
     return result;
   }, [runtime.messages, windows]);
   const acknowledging = useMemo(

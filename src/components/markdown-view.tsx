@@ -75,13 +75,112 @@ const markdownComponents: Components = {
   ),
 };
 
+const DEFAULT_PLUGINS = [remarkGfm, remarkBreaks];
+const BLANK_LINE_BREAK = /\r?\n[ \t]*\r?\n/;
+const FENCE_OPEN = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/;
+const INDENTED_FENCE = /^(?:[ ]{4,}|\t)[ \t]*(?:`{3,}|~{3,})/;
+const FENCE_CLOSE = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/;
+const LIST_ITEM = /^[ ]{0,3}(?:[-+*](?:[ \t]+|$)|\d{1,9}[.)](?:[ \t]+|$))/;
+const INDENTED_CONTINUATION = /^(?:[ ]{2,}|\t)/;
+const REFERENCE_DEF = /^[ ]{0,3}\[[^\]]+\]:/;
+const MULTILINE_HTML_OPEN = /^[ ]{0,3}(?:<(?:pre|script|style|textarea)(?:[\s>]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[)/i;
+
+/**
+ * Splits a Markdown document into independent top-level blocks at safe blank-line
+ * boundaries so completed blocks can be memoized while the final block streams.
+ * Falls back to a single block when document-wide constructs (reference links,
+ * footnotes, multi-line HTML blocks, or indented fences inside lists) are present.
+ */
+export function splitMarkdownBlocks(text: string): ReadonlyArray<string> {
+  if (!text || !BLANK_LINE_BREAK.test(text)) return [text];
+
+  const lines = text.split(/\r?\n/);
+  const blocks: string[] = [];
+  let blockStart = 0;
+  let fence: { char: "`" | "~"; len: number } | null = null;
+  let inList = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+
+    if (fence) {
+      const closeMatch = FENCE_CLOSE.exec(line);
+      if (closeMatch && closeMatch[1]![0] === fence.char && closeMatch[1]!.length >= fence.len) {
+        fence = null;
+      }
+      continue;
+    }
+
+    const fenceMatch = FENCE_OPEN.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!;
+      const info = fenceMatch[2] ?? "";
+      // Backtick info strings cannot contain backticks in CommonMark (inline code span).
+      if (marker[0] === "~" || !info.includes("`")) {
+        fence = { char: marker[0] as "`" | "~", len: marker.length };
+        continue;
+      }
+    }
+
+    if (inList && INDENTED_FENCE.test(line)) return [text];
+    if (REFERENCE_DEF.test(line) || MULTILINE_HTML_OPEN.test(line)) return [text];
+
+    if (line.trim() === "") {
+      // Skip consecutive blank lines to inspect what follows them.
+      let nextIndex = i + 1;
+      while (nextIndex < lines.length && lines[nextIndex]!.trim() === "") {
+        nextIndex += 1;
+      }
+      if (nextIndex >= lines.length) break;
+
+      const nextLine = lines[nextIndex]!;
+      const continuesList = INDENTED_CONTINUATION.test(nextLine) || (inList && LIST_ITEM.test(nextLine));
+
+      if (!continuesList && i > blockStart) {
+        blocks.push(lines.slice(blockStart, i).join("\n"));
+        blockStart = nextIndex;
+        inList = false;
+      }
+      i = nextIndex - 1;
+      continue;
+    }
+
+    if (LIST_ITEM.test(line)) {
+      inList = true;
+    } else if (!INDENTED_CONTINUATION.test(line)) {
+      inList = false;
+    }
+  }
+
+  // An unclosed fence at the end of the document stays in the final streaming block.
+  if (blockStart === 0) return [text];
+  blocks.push(lines.slice(blockStart).join("\n"));
+  return blocks;
+}
+
+const MarkdownBlock = memo(function MarkdownBlock({
+  text,
+  plugins,
+  components,
+}: {
+  text: string;
+  plugins: Parameters<typeof ReactMarkdown>[0]["remarkPlugins"];
+  components: Components;
+}) {
+  return (
+    <ReactMarkdown remarkPlugins={plugins} components={components}>
+      {text}
+    </ReactMarkdown>
+  );
+});
+
 /**
  * Renders Markdown; given a circle's `mentions`, its prose's `@` mentions of members are set apart.
- * Parsing is the costly part, so the same text is not parsed again.
+ * Completed top-level blocks are memoized independently so streaming deltas only re-parse the last block.
  */
 const MarkdownView = memo(function MarkdownView({ text, mentions }: { text: string; mentions?: WispMentions }) {
   const { plugins, components } = useMemo(() => {
-    if (!mentions?.members.length) return { plugins: [remarkGfm, remarkBreaks], components: markdownComponents };
+    if (!mentions?.members.length) return { plugins: DEFAULT_PLUGINS, components: markdownComponents };
     const withMentions: Components = {
       ...markdownComponents,
       span: ({ node: _node, ...props }) => {
@@ -96,10 +195,16 @@ const MarkdownView = memo(function MarkdownView({ text, mentions }: { text: stri
     };
     return { plugins: [remarkGfm, remarkBreaks, remarkWispMentions(mentions.members)], components: withMentions };
   }, [mentions]);
+  const blocks = useMemo(() => splitMarkdownBlocks(text), [text]);
+  if (blocks.length === 1) {
+    return <MarkdownBlock text={blocks[0]!} plugins={plugins} components={components} />;
+  }
   return (
-    <ReactMarkdown remarkPlugins={plugins} components={components}>
-      {text}
-    </ReactMarkdown>
+    <>
+      {blocks.map((block, index) => (
+        <MarkdownBlock key={index} text={block} plugins={plugins} components={components} />
+      ))}
+    </>
   );
 });
 

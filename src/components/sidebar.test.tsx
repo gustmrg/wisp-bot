@@ -69,7 +69,7 @@ describe("Sidebar current user", () => {
 
     await user.click(screen.getByRole("button", { name: "Create Wisp" }));
 
-    expect(screen.getByRole("heading", { name: "Create new Wisp" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Create new Wisp" })).toBeVisible();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
@@ -89,7 +89,7 @@ describe("Sidebar current user", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Create" }));
-    expect(screen.getByRole("heading", { name: "Create new Wisp" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Create new Wisp" })).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "Circle" }));
     expect(screen.getByRole("heading", { name: "Create new circle" })).toBeVisible();
     await user.type(screen.getByRole("textbox", { name: "Name" }), "Crew");
@@ -100,7 +100,7 @@ describe("Sidebar current user", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Create new circle" })).not.toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: "Create" }));
-    expect(screen.getByRole("heading", { name: "Create new Wisp" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Create new Wisp" })).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "Circle" }));
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("");
   });
