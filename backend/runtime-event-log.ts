@@ -6,6 +6,8 @@ import { writeFileAtomically } from "./atomic-file.js";
 
 const DEFAULT_MAX_EVENTS = 1_000;
 const DEFAULT_MAX_FILE_BYTES = 5 * 1024 * 1024;
+const DEFAULT_FLUSH_INTERVAL_MS = 250;
+const FLUSH_BATCH_BYTES = 64 * 1024;
 const MAX_STRING_CHARACTERS = 2_000;
 const MAX_PAYLOAD_CHARACTERS = 16_000;
 const MAX_DEPTH = 12;
@@ -28,6 +30,8 @@ export interface RuntimeEventLogOptions {
   maxEvents?: number;
   /** Size of a conversation's file before it rotates to `<file>.1`, replacing the previous one. */
   maxFileBytes?: number;
+  /** How long recorded lines wait in memory before batching into one append (ms). */
+  flushIntervalMs?: number;
   now?: () => Date;
   /** The values of the credentials Wisp keeps, which are masked wherever they appear in an event. */
   secretValues?: () => Promise<ReadonlyArray<string>>;
@@ -35,9 +39,13 @@ export interface RuntimeEventLogOptions {
 
 interface ConversationLog {
   events: RuntimeEventEntry[];
+  /** Start index of live entries in `events`; compacted in chunks to avoid O(N) splice per event. */
+  head: number;
   dropped: boolean;
   sequence: number;
   fileBytes: number;
+  pendingLines: string[];
+  pendingBytes: number;
 }
 
 /**
@@ -54,18 +62,21 @@ export class RuntimeEventLog {
   private readonly directory: string;
   private readonly maxEvents: number;
   private readonly maxFileBytes: number;
+  private readonly flushIntervalMs: number;
   private readonly now: () => Date;
   private readonly secretValues: () => Promise<ReadonlyArray<string>>;
   private readonly recording = new Set<string>();
   private readonly logs = new Map<string, ConversationLog>();
   private secrets: { values: ReadonlyArray<string>; readAt: number } | undefined;
   private directoryReady: Promise<unknown> | undefined;
+  private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(options: RuntimeEventLogOptions) {
     this.directory = options.directory;
     this.maxEvents = options.maxEvents ?? DEFAULT_MAX_EVENTS;
     this.maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+    this.flushIntervalMs = options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS;
     this.now = options.now ?? (() => new Date());
     this.secretValues = options.secretValues ?? (async () => []);
   }
@@ -97,6 +108,9 @@ export class RuntimeEventLog {
         await this.currentSecrets();
       } else {
         this.recording.delete(conversationId);
+        // Flush buffered lines to disk before releasing the in-memory ring.
+        await this.flushConversation(conversationId);
+        this.logs.delete(conversationId);
       }
       await this.saveRecording();
     });
@@ -110,36 +124,36 @@ export class RuntimeEventLog {
     const receivedAt = this.now().toISOString();
     // Copied now: a runtime may change the object after emitting it. The credentials
     // known so far are masked before long strings are cut, so no part of one is kept.
-    const payload = debugPayload(event, this.secrets?.values);
+    const usedSecrets = this.secrets?.values;
+    const payload = debugPayload(event, usedSecrets);
     void this.enqueue(async () => {
       if (!this.recording.has(conversationId)) return;
       const secrets = await this.currentSecrets();
-      const log = await this.open(conversationId);
+      const log = await this.open(conversationId, true);
       const entry: RuntimeEventEntry = {
         sequence: ++log.sequence,
         ...(wispId ? { wispId } : {}),
         runtime,
         type: typeof type === "string" && type ? maskSecrets(type.slice(0, 120), secrets) : "unknown",
         receivedAt,
-        payload: maskPayload(payload, secrets),
+        // Skip the second deep-walk when `debugPayload` already masked with the same secret set.
+        payload: secrets !== usedSecrets && secrets.length > 0 ? maskPayload(payload, secrets) : payload,
       };
-      log.events.push(entry);
-      if (log.events.length > this.maxEvents) {
-        log.events.splice(0, log.events.length - this.maxEvents);
-        log.dropped = true;
-      }
-      await this.append(conversationId, log, entry);
+      this.pushEvent(log, entry);
+      await this.bufferWrite(conversationId, log, entry);
     }).catch(() => undefined);
   }
 
   /** The latest events, or those after `after`; after a restart, read back from the conversation's file. */
   read(conversationId: string, after?: number): Promise<RuntimeEventLogView> {
     return this.enqueue(async () => {
-      const log = await this.open(conversationId);
+      await this.flushConversation(conversationId);
+      const recording = this.recording.has(conversationId);
+      const log = await this.open(conversationId, recording);
       return {
         conversationId,
-        recording: this.recording.has(conversationId),
-        events: after === undefined ? [...log.events] : log.events.filter(({ sequence }) => sequence > after),
+        recording,
+        events: this.sliceEvents(log, after),
         dropped: log.dropped,
       };
     });
@@ -148,9 +162,24 @@ export class RuntimeEventLog {
   /** Deletes what the conversation recorded; recording goes on if it was on. */
   async clear(conversationId: string): Promise<RuntimeEventLogView> {
     await this.enqueue(async () => {
-      const log = await this.open(conversationId);
-      // Sequences go on, so a view reading after the old ones misses nothing new.
-      this.logs.set(conversationId, { events: [], dropped: false, sequence: log.sequence, fileBytes: 0 });
+      const recording = this.recording.has(conversationId);
+      const log = await this.open(conversationId, recording);
+      log.pendingLines.length = 0;
+      log.pendingBytes = 0;
+      if (recording) {
+        // Sequences go on, so a view reading after the old ones misses nothing new.
+        this.logs.set(conversationId, {
+          events: [],
+          head: 0,
+          dropped: false,
+          sequence: log.sequence,
+          fileBytes: 0,
+          pendingLines: [],
+          pendingBytes: 0,
+        });
+      } else {
+        this.logs.delete(conversationId);
+      }
       await this.removeFiles(conversationId);
     });
     return this.read(conversationId);
@@ -159,6 +188,7 @@ export class RuntimeEventLog {
   /** Everything still on disk for the conversation, oldest first, as JSON Lines. */
   contents(conversationId: string): Promise<Buffer> {
     return this.enqueue(async () => {
+      await this.flushConversation(conversationId);
       const file = this.filePath(conversationId);
       const parts = await Promise.all(
         [`${file}${ROTATED_SUFFIX}`, file].map((part) => readFile(part).catch(() => null)),
@@ -187,6 +217,7 @@ export class RuntimeEventLog {
   /** Bytes the runtime event files take, for **Settings → Storage**. */
   measure(): Promise<number> {
     return this.enqueue(async () => {
+      await this.flushAllPending();
       const names = await readdir(this.directory).catch(() => [] as string[]);
       const sizes = await Promise.all(
         names.map((name) =>
@@ -202,7 +233,15 @@ export class RuntimeEventLog {
 
   /** Resolves once every event recorded so far is written. */
   async flush(): Promise<void> {
-    await this.enqueue(async () => undefined);
+    this.clearFlushTimer();
+    await this.enqueue(async () => {
+      await this.flushAllPending();
+    });
+  }
+
+  /** Flushes buffered events and stops the background flush timer on shutdown. */
+  async dispose(): Promise<void> {
+    await this.flush();
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -222,7 +261,7 @@ export class RuntimeEventLog {
     return this.secrets.values;
   }
 
-  private async open(conversationId: string): Promise<ConversationLog> {
+  private async open(conversationId: string, retain: boolean): Promise<ConversationLog> {
     const loaded = this.logs.get(conversationId);
     if (loaded) return loaded;
     const file = this.filePath(conversationId);
@@ -239,28 +278,108 @@ export class RuntimeEventLog {
       entries = entries.slice(-this.maxEvents);
       dropped = true;
     }
-    const log = {
+    const log: ConversationLog = {
       events: entries,
+      head: 0,
       dropped,
       sequence: entries.at(-1)?.sequence ?? 0,
       fileBytes: Buffer.byteLength(current),
+      pendingLines: [],
+      pendingBytes: 0,
     };
-    this.logs.set(conversationId, log);
+    if (retain) this.logs.set(conversationId, log);
     return log;
   }
 
-  private async append(conversationId: string, log: ConversationLog, entry: RuntimeEventEntry): Promise<void> {
+  private pushEvent(log: ConversationLog, entry: RuntimeEventEntry): void {
+    if (this.maxEvents <= 0) {
+      log.dropped = true;
+      return;
+    }
+    log.events.push(entry);
+    const liveCount = log.events.length - log.head;
+    if (liveCount > this.maxEvents) {
+      log.head = log.events.length - this.maxEvents;
+      log.dropped = true;
+      if (log.head >= this.maxEvents) {
+        log.events = log.events.slice(log.head);
+        log.head = 0;
+      }
+    }
+  }
+
+  private sliceEvents(log: ConversationLog, after: number | undefined): RuntimeEventEntry[] {
+    if (after === undefined) return log.events.slice(log.head);
+    const result: RuntimeEventEntry[] = [];
+    for (let index = log.head; index < log.events.length; index += 1) {
+      const entry = log.events[index]!;
+      if (entry.sequence > after) result.push(entry);
+    }
+    return result;
+  }
+
+  private async bufferWrite(conversationId: string, log: ConversationLog, entry: RuntimeEventEntry): Promise<void> {
     const line = `${JSON.stringify(entry)}\n`;
     const bytes = Buffer.byteLength(line);
+    log.pendingLines.push(line);
+    log.pendingBytes += bytes;
+    if (this.flushIntervalMs <= 0 || log.pendingBytes >= FLUSH_BATCH_BYTES) {
+      await this.flushConversation(conversationId);
+    } else {
+      this.scheduleFlush();
+    }
+  }
+
+  private scheduleFlush(): void {
+    if (this.flushTimer !== undefined) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = undefined;
+      void this.enqueue(() => this.flushAllPending()).catch(() => undefined);
+    }, this.flushIntervalMs);
+    this.flushTimer.unref?.();
+  }
+
+  private clearFlushTimer(): void {
+    if (this.flushTimer === undefined) return;
+    clearTimeout(this.flushTimer);
+    this.flushTimer = undefined;
+  }
+
+  private async flushAllPending(): Promise<void> {
+    this.clearFlushTimer();
+    for (const conversationId of this.logs.keys()) {
+      await this.flushConversation(conversationId);
+    }
+  }
+
+  private async flushConversation(conversationId: string): Promise<void> {
+    const log = this.logs.get(conversationId);
+    if (!log || log.pendingLines.length === 0) return;
+    const lines = log.pendingLines.splice(0);
+    log.pendingBytes = 0;
     const file = this.filePath(conversationId);
     try {
       await this.ensureDirectory();
-      if (log.fileBytes > 0 && log.fileBytes + bytes > this.maxFileBytes) {
-        await rename(file, `${file}${ROTATED_SUFFIX}`).catch(() => undefined);
-        log.fileBytes = 0;
+      let chunk = "";
+      let chunkBytes = 0;
+      const writeChunk = async () => {
+        if (!chunk) return;
+        await appendFile(file, chunk, { encoding: "utf8", mode: 0o600 });
+        log.fileBytes += chunkBytes;
+        chunk = "";
+        chunkBytes = 0;
+      };
+      for (const line of lines) {
+        const bytes = Buffer.byteLength(line);
+        if (log.fileBytes + chunkBytes > 0 && log.fileBytes + chunkBytes + bytes > this.maxFileBytes) {
+          await writeChunk();
+          await rename(file, `${file}${ROTATED_SUFFIX}`).catch(() => undefined);
+          log.fileBytes = 0;
+        }
+        chunk += line;
+        chunkBytes += bytes;
       }
-      await appendFile(file, line, { encoding: "utf8", mode: 0o600 });
-      log.fileBytes += bytes;
+      await writeChunk();
     } catch {
       // Debugging must never take a conversation down; the view still has the event.
     }

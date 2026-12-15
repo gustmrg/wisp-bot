@@ -73,6 +73,9 @@ import {
 import type { StructuredLogger } from "./structured-logger.js";
 import type { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
 
+const DEFAULT_POOL_IDLE_MS = 15 * 60_000;
+const DEFAULT_MAX_POOL_SIZE = 64;
+
 export interface McpServiceOptions {
   dataDirectory: string;
   encryption: EncryptionService;
@@ -95,12 +98,23 @@ export interface McpServiceOptions {
   onSettingsChanged?: (view: McpSettingsView) => void;
   /** Records connections that failed, so a server's log shows why. */
   logger?: Pick<StructuredLogger, "warn">;
+  /** How long an unused pooled MCP connection stays open before closing; defaults to 15 minutes. */
+  poolIdleMs?: number;
+  /** Maximum pooled MCP connections kept open at once; idle least-recently-used entries close first. */
+  maxPoolSize?: number;
+  /** Clock for pool idle tracking (ms); defaults to `Date.now`. */
+  now?: () => number;
 }
 
 interface PoolEntry {
+  sessionId: string;
+  serverId: string;
   connection: McpConnection;
   provider?: McpOAuthProvider;
   generation: number;
+  lastUsedAt: number;
+  inUse: number;
+  idleTimer?: ReturnType<typeof setTimeout>;
 }
 
 interface ActiveSignIn {
@@ -114,6 +128,9 @@ export class McpService {
   private state: McpState = defaultState();
   private readonly filePath: string;
   private readonly secrets: McpSecretStore;
+  private readonly poolIdleMs: number;
+  private readonly maxPoolSize: number;
+  private readonly now: () => number;
   private mutation = Promise.resolve();
   private disposed = false;
   private readonly running = new Map<
@@ -123,13 +140,16 @@ export class McpService {
   private readonly pool = new Map<string, PoolEntry>();
   // Pi runs a turn's tool calls in parallel; concurrent first calls to a server
   // must share one connect instead of each opening (and leaking) a connection.
-  private readonly connecting = new Map<string, Promise<McpConnection>>();
+  private readonly connecting = new Map<string, Promise<PoolEntry>>();
   /** In-flight interactive sign-ins, keyed by server. */
   private readonly activeSignIns = new Map<string, ActiveSignIn>();
 
   constructor(private readonly options: McpServiceOptions) {
     this.filePath = path.join(options.dataDirectory, "mcp-servers.json");
     this.secrets = new McpSecretStore(path.join(options.dataDirectory, "mcp-credentials.enc.json"), options.encryption);
+    this.poolIdleMs = options.poolIdleMs ?? DEFAULT_POOL_IDLE_MS;
+    this.maxPoolSize = options.maxPoolSize ?? DEFAULT_MAX_POOL_SIZE;
+    this.now = options.now ?? Date.now;
   }
 
   async load(): Promise<void> {
@@ -572,6 +592,11 @@ export class McpService {
       for (const [controller, running] of this.running) {
         if (running.sessionId === sessionId && revokedServers.includes(running.serverId)) controller.abort();
       }
+      for (const serverId of revokedServers) {
+        const key = `${sessionId}:${serverId}`;
+        const existing = this.pool.get(key);
+        if (existing) await this.closePoolEntry(key, existing);
+      }
       return this.getAccess({ conversationId: request.conversationId });
     });
   }
@@ -639,11 +664,39 @@ export class McpService {
     return this.secrets.secretValues();
   }
 
+  /** Aborts in-flight calls and closes every pooled MCP connection belonging to one Wisp session. */
+  async closeSession(sessionId: string): Promise<void> {
+    for (const [controller, running] of this.running) {
+      if (running.sessionId === sessionId) controller.abort();
+    }
+    const closing: Promise<void>[] = [];
+    for (const [key, entry] of this.pool) {
+      if (entry.sessionId === sessionId) closing.push(this.closePoolEntry(key, entry));
+    }
+    await Promise.all(closing);
+  }
+
+  /** Closes pooled connections of Wisps that no longer exist so deleted Wisps never leak transports. */
+  async reconcile(activeSessionIds: ReadonlySet<string>): Promise<void> {
+    const stale = new Set<string>();
+    for (const entry of this.pool.values()) {
+      if (!activeSessionIds.has(entry.sessionId)) stale.add(entry.sessionId);
+    }
+    for (const running of this.running.values()) {
+      if (running.sessionId && !activeSessionIds.has(running.sessionId)) stale.add(running.sessionId);
+    }
+    await Promise.all([...stale].map((sessionId) => this.closeSession(sessionId)));
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const controller of this.running.keys()) controller.abort();
     for (const { provider } of this.activeSignIns.values()) provider.dispose();
     for (const [key, entry] of this.pool) {
+      if (entry.idleTimer !== undefined) {
+        clearTimeout(entry.idleTimer);
+        entry.idleTimer = undefined;
+      }
       entry.provider?.dispose();
       void entry.connection.close();
       this.pool.delete(key);
@@ -736,13 +789,19 @@ export class McpService {
       this.assertToolUnchanged(serverId, reviewedGeneration, reviewedFingerprint);
       if (files.length) await expandFileArguments(files, workspaceDirectory!);
       startedAt = Date.now();
-      const connection = await untilAborted(this.pooledConnection(sessionId, serverId), combinedSignal);
-      dispatched = true;
-      const result = await connection.callTool(tool.name, args, { signal: combinedSignal }).catch(async (error) => {
-        if (!(error instanceof McpSessionExpiredError)) throw error;
-        const fresh = await untilAborted(this.pooledConnection(sessionId, serverId), combinedSignal);
-        return fresh.callTool(tool.name, args, { signal: combinedSignal });
-      });
+      let lease = await this.acquirePooledConnection(sessionId, serverId, combinedSignal);
+      let result: Awaited<ReturnType<McpConnection["callTool"]>>;
+      try {
+        dispatched = true;
+        result = await lease.connection.callTool(tool.name, args, { signal: combinedSignal }).catch(async (error) => {
+          if (!(error instanceof McpSessionExpiredError)) throw error;
+          lease.release();
+          lease = await this.acquirePooledConnection(sessionId, serverId, combinedSignal);
+          return lease.connection.callTool(tool.name, args, { signal: combinedSignal });
+        });
+      } finally {
+        lease.release();
+      }
       const converted = convertResult(result);
       combinedSignal.throwIfAborted();
       await this.noteConnection(this.state.servers[serverId], "connected");
@@ -824,16 +883,44 @@ export class McpService {
     });
   }
 
-  private pooledConnection(sessionId: string, serverId: string): Promise<McpConnection> {
+  private async acquirePooledConnection(
+    sessionId: string,
+    serverId: string,
+    signal: AbortSignal,
+  ): Promise<{ connection: McpConnection; release: () => void }> {
+    const key = `${sessionId}:${serverId}`;
+    const entry = await untilAborted(this.pooledConnection(sessionId, serverId), signal);
+    if (entry.idleTimer !== undefined) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+    entry.inUse += 1;
+    entry.lastUsedAt = this.now();
+    let released = false;
+    return {
+      connection: entry.connection,
+      release: () => {
+        if (released) return;
+        released = true;
+        entry.inUse = Math.max(0, entry.inUse - 1);
+        entry.lastUsedAt = this.now();
+        if (entry.inUse === 0 && this.pool.get(key) === entry) {
+          this.schedulePoolIdle(key, entry);
+        }
+      },
+    };
+  }
+
+  private pooledConnection(sessionId: string, serverId: string): Promise<PoolEntry> {
     const key = `${sessionId}:${serverId}`;
     const inFlight = this.connecting.get(key);
     if (inFlight) return inFlight;
-    const connecting = this.openPooledConnection(key, serverId).finally(() => this.connecting.delete(key));
+    const connecting = this.openPooledConnection(key, sessionId, serverId).finally(() => this.connecting.delete(key));
     this.connecting.set(key, connecting);
     return connecting;
   }
 
-  private async openPooledConnection(key: string, serverId: string): Promise<McpConnection> {
+  private async openPooledConnection(key: string, sessionId: string, serverId: string): Promise<PoolEntry> {
     const server = this.state.servers[serverId];
     if (!server) throw new WispBackendError("tool_blocked", "This MCP connection was removed.");
     const existing = this.pool.get(key);
@@ -841,7 +928,8 @@ export class McpService {
       if (existing.generation !== server.configGeneration) {
         await this.closePoolEntry(key, existing);
       } else if (existing.connection.connectionStatus === "connected") {
-        return existing.connection;
+        existing.lastUsedAt = this.now();
+        return existing;
       } else if (existing.connection.connectionStatus === "needs_sign_in") {
         throw new WispBackendError("configuration_required", "Sign in to this connection before use.");
       }
@@ -868,8 +956,51 @@ export class McpService {
     }
     // The listener was only needed so the redirect URL existed during connect.
     provider?.releaseCallbackServer();
-    this.pool.set(key, { connection, generation: server.configGeneration, ...(provider ? { provider } : {}) });
-    return connection;
+    await this.evictLruIfFull(key);
+    const entry: PoolEntry = {
+      sessionId,
+      serverId,
+      connection,
+      generation: server.configGeneration,
+      lastUsedAt: this.now(),
+      inUse: 0,
+      ...(provider ? { provider } : {}),
+    };
+    this.pool.set(key, entry);
+    this.schedulePoolIdle(key, entry);
+    return entry;
+  }
+
+  private schedulePoolIdle(key: string, entry: PoolEntry): void {
+    if (entry.idleTimer !== undefined) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+    if (this.disposed || entry.inUse > 0 || !Number.isFinite(this.poolIdleMs) || this.poolIdleMs <= 0) return;
+    entry.idleTimer = setTimeout(() => {
+      entry.idleTimer = undefined;
+      if (this.pool.get(key) === entry && entry.inUse === 0) {
+        void this.closePoolEntry(key, entry).catch(() => undefined);
+      }
+    }, this.poolIdleMs);
+    entry.idleTimer.unref?.();
+  }
+
+  private async evictLruIfFull(incomingKey: string): Promise<void> {
+    if (this.pool.has(incomingKey) || this.maxPoolSize <= 0) return;
+    while (this.pool.size >= this.maxPoolSize) {
+      let oldestKey: string | undefined;
+      let oldestEntry: PoolEntry | undefined;
+      for (const [key, entry] of this.pool) {
+        if (entry.inUse > 0) continue;
+        if (!oldestEntry || entry.lastUsedAt < oldestEntry.lastUsedAt) {
+          oldestKey = key;
+          oldestEntry = entry;
+        }
+      }
+      if (!oldestKey || !oldestEntry) break;
+      await this.closePoolEntry(oldestKey, oldestEntry);
+    }
   }
 
   private async serverAuth(server: McpServerRecord): Promise<McpConnectionAuth> {
@@ -1158,7 +1289,11 @@ export class McpService {
   }
 
   private async closePoolEntry(key: string, entry: PoolEntry): Promise<void> {
-    this.pool.delete(key);
+    if (entry.idleTimer !== undefined) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+    if (this.pool.get(key) === entry) this.pool.delete(key);
     entry.provider?.dispose();
     await entry.connection.close();
   }

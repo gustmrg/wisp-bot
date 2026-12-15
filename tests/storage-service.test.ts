@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,6 +23,7 @@ async function setup(
     freeDiskBytes?: (directory: string) => Promise<number>;
     root?: string;
     measurementsFile?: boolean;
+    saveDebounceMs?: number;
     measureRuntimeEvents?: () => Promise<number>;
     now?: () => Date;
   } = {},
@@ -55,6 +56,7 @@ async function setup(
     ...(options.resolveQuota ? { resolveQuota: options.resolveQuota } : {}),
     freeDiskBytes: options.freeDiskBytes ?? (async () => 0),
     ...(options.measurementsFile ? { measurementsFile: path.join(root, "storage-measurements.json") } : {}),
+    ...(options.saveDebounceMs === undefined ? {} : { saveDebounceMs: options.saveDebounceMs }),
     ...(options.measureRuntimeEvents ? { measureRuntimeEvents: options.measureRuntimeEvents } : {}),
     ...(options.now ? { now: options.now } : {}),
   });
@@ -285,6 +287,46 @@ describe("StorageService largest consumers", () => {
     const corrupt = await setup({ root: first.root, measurementsFile: true });
     expect((await corrupt.service.getSummary()).workspaceBytes).toBe(25);
   });
+
+  it("debounces markChanged writes until the debounce delay elapses or dispose flushes", async () => {
+    const { root, atlas, service } = await setup({ measurementsFile: true, saveDebounceMs: 2_000 });
+    const measurementsPath = path.join(root, "storage-measurements.json");
+    await writeFile(path.join(atlas, "a"), Buffer.alloc(10));
+    await service.getSummary();
+    await service.flush();
+    const initial = JSON.parse(await readFile(measurementsPath, "utf8")) as { workspaces: Record<string, unknown> };
+    expect(initial.workspaces).toHaveProperty(atlas);
+
+    vi.useFakeTimers();
+    try {
+      service.markChanged("atlas");
+      service.markChanged("atlas");
+      // Before the debounce window fires, the on-disk file has not been rewritten yet.
+      const beforeDebounce = JSON.parse(await readFile(measurementsPath, "utf8")) as {
+        workspaces: Record<string, unknown>;
+      };
+      expect(beforeDebounce.workspaces).toHaveProperty(atlas);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      await service.flush();
+      const afterDebounce = JSON.parse(await readFile(measurementsPath, "utf8")) as {
+        workspaces: Record<string, unknown>;
+      };
+      expect(afterDebounce.workspaces).not.toHaveProperty(atlas);
+
+      // dispose() flushes any pending debounced write immediately without waiting.
+      await service.getSummary();
+      await service.flush();
+      service.markChanged("atlas");
+      await service.dispose();
+      const afterDispose = JSON.parse(await readFile(measurementsPath, "utf8")) as {
+        workspaces: Record<string, unknown>;
+      };
+      expect(afterDispose.workspaces).not.toHaveProperty(atlas);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("StorageService inspection", () => {
@@ -336,6 +378,28 @@ describe("StorageService inspection", () => {
     const { atlas, service } = await setup();
     await rm(atlas, { recursive: true });
     expect(await service.listDirectory({ conversationId: "atlas", path: "" })).toMatchObject({ entries: [] });
+  });
+
+  it("caches subdirectory tree sizes across directory listings until mtime or workspace changes", async () => {
+    const { atlas, service } = await setup();
+    const dir = path.join(atlas, "dir");
+    const nested = path.join(dir, "nested");
+    await mkdir(nested, { recursive: true });
+    const nestedFile = path.join(nested, "data.bin");
+    await writeFile(nestedFile, Buffer.alloc(100));
+
+    const first = await service.listDirectory({ conversationId: "atlas", path: "" });
+    expect(first.entries.find(({ name }) => name === "dir")).toMatchObject({ size: 100, fileCount: 1 });
+
+    // Modifying a deeper file leaves `dir`'s own mtime unchanged, so the listing reuses the cached subtree measurement.
+    await writeFile(nestedFile, Buffer.alloc(250));
+    const cached = await service.listDirectory({ conversationId: "atlas", path: "" });
+    expect(cached.entries.find(({ name }) => name === "dir")).toMatchObject({ size: 100, fileCount: 1 });
+
+    // `markChanged` invalidates the subdirectory cache so the next listing sees the updated size.
+    service.markChanged("atlas");
+    const refreshed = await service.listDirectory({ conversationId: "atlas", path: "" });
+    expect(refreshed.entries.find(({ name }) => name === "dir")).toMatchObject({ size: 250, fileCount: 1 });
   });
 });
 

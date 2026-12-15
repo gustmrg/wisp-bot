@@ -255,7 +255,61 @@ describe("ConversationService with a decision model", () => {
     });
     expect(messages.find(({ id }) => id === "m3:atlas:assistant")).not.toHaveProperty("chosenAutomatically");
     expect(chooseResponder).toHaveBeenCalledOnce();
+    // After turns finish, `chosenMembers` retains no entries for idle circles.
+    const chosenMembers = (service as unknown as { chosenMembers: Map<string, Set<string>> }).chosenMembers;
+    expect(chosenMembers.size).toBe(0);
+
+    // Deleting a circle while a member is marked chosen also clears `chosenMembers`.
+    service.handleAgentEvent({
+      type: "circle_turn_started",
+      conversationId: "crew",
+      requestId: "m4",
+      wispId: "nova",
+      chosenAutomatically: true,
+      sequence: registry.getEventSequence() + 1,
+    });
+    expect(chosenMembers.get("crew")?.has("nova")).toBe(true);
+    await service.delete("crew");
+    expect(chosenMembers.has("crew")).toBe(false);
     await service.dispose();
+  });
+
+  it("reuses the initial queued-message snapshot in deliverNextQueued when the first message is canceled", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-queue-batch-"));
+    const repository = new ConversationRepository({ dataDirectory: directory });
+    let service: ConversationService;
+    const factory: ConversationAgentFactory = {
+      create: (context) => {
+        const agent = new FakeConversationAgent(context.conversationId);
+        agent.renewContextIfDue = async () => {
+          await repository.changeQueuedMessage("q-1", () => null);
+        };
+        return agent;
+      },
+    };
+    const registry = new AgentRegistry(factory, (event) => service.handleAgentEvent(event));
+    service = new ConversationService(repository, registry);
+    await service.start({ providerId: "test", modelId: "test" });
+    await seedConversations(repository, { one: chat("one") }).then(() => service.initialize());
+    await repository.addQueuedMessage({
+      id: "q-1",
+      conversationId: "one",
+      text: "First",
+      createdAt: "2026-10-06T12:00:00.000Z",
+    });
+    await repository.addQueuedMessage({
+      id: "q-2",
+      conversationId: "one",
+      text: "Second",
+      createdAt: "2026-10-06T12:00:01.000Z",
+    });
+
+    const listSpy = vi.spyOn(repository, "listQueuedMessages");
+    const delivered = await service.deliverNextQueued("one", () => undefined);
+    expect(delivered?.id).toBe("q-2");
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    await service.dispose();
+    await repository.close();
   });
 });
 
