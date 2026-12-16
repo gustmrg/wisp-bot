@@ -26,15 +26,16 @@ The Windows installer is not code-signed. SmartScreen warns on its first launch,
    While a beta is out, a release must sort above it, or beta installs would never update to it. With `0.19.0-beta.2` out, `patch` (`0.18.1`) fails and names `0.19.0` instead, so release `minor`.
 3. The workflow:
    1. resolves the version on top of `main`, and fails if its tag already exists or if any install already runs a higher version;
-   2. runs lint, formatting, typecheck, tests, build, the production audit, and the SBOM against the bumped tree, while it builds and smoke-tests both Linux server archives and packages macOS (on `macos-15`), Linux (on `ubuntu-latest`), and Windows (on `windows-latest`);
+   2. runs lint, formatting, typecheck, tests, build, the production audit, and the SBOM against the bumped tree, while it builds and smoke-tests both Linux server archives and packages Linux (on `ubuntu-latest`) and Windows (on `windows-latest`);
    3. commits `chore(release): prepare vX.Y.Z` to `main` and pushes it with the `vX.Y.Z` tag in one atomic push;
-   4. creates the GitHub release as a draft, uploads every artifact, update feed, server archive, SBOM, and `SHA256SUMS.txt`, and publishes it immediately so installs never see a partial release;
-   5. pushing the `vX.Y.Z` tag triggers the separate **Publish server** workflow to publish `@gustmrg/wisp-server` to npm without blocking the desktop release (see [The server package on npm](#the-server-package-on-npm)).
-4. Download the artifacts and check them against `SHA256SUMS.txt`.
+   4. creates the GitHub release as a draft, uploads every Linux and Windows artifact, update feed, server archive, SBOM, and `SHA256SUMS.txt`, and publishes it immediately so installs never see a partial release;
+   5. pushing the `vX.Y.Z` tag triggers the separate **Publish server** workflow to publish `@gustmrg/wisp-server` to npm without blocking the desktop release (see [The server package on npm](#the-server-package-on-npm));
+   6. starts the separate **macOS release** workflow, which adds the macOS app to the release (see [The macOS app](#the-macos-app)).
+4. Download the artifacts and check them against `SHA256SUMS.txt`. The macOS files and their lines appear once **macOS release** finishes.
 
 `main` only takes pull requests. The release job pushes with the write deploy key stored in the `RELEASE_DEPLOY_KEY` secret, and **Deploy keys** are the only bypass actor of the `main` ruleset. If that secret or the bypass is missing, the push is rejected with `GH013: Repository rule violations` and nothing is committed or tagged. To rotate the key, add a new write deploy key, replace the secret, then delete the old key.
 
-Nothing is committed or tagged until all checks and every packaging job pass, so a failed run leaves the repository unchanged. Fix the cause on `main` and run the workflow again. If someone pushes to `main` during the run, the atomic push fails. Run the workflow again to release the newer commit.
+Nothing is committed or tagged until all checks and every Linux and Windows packaging job pass, so a failed run leaves the repository unchanged. Fix the cause on `main` and run the workflow again. If someone pushes to `main` during the run, the atomic push fails. Run the workflow again to release the newer commit.
 
 ## Publish a beta
 
@@ -50,6 +51,18 @@ To try one branch on its own, run the workflow from that branch with `beta` and 
 Builds that run a beta read the `beta` channel and update to newer betas. Stable builds never read it. When the next release ships, its version is higher than every beta before it, so beta installs update to it and return to the stable channel.
 
 Betas share their data with stable installs on the same computer and server. Before a build upgrades a database, it copies the old one beside it as `conversations.sqlite.v<N>.backup` (and `server.sqlite.v<N>.backup` on a server), keeping the newest three. A beta that ships an upgrade must never change it in a later beta: a fix is a new upgrade with a new version. Prefer additive upgrades, which older builds can still read.
+
+## The macOS app
+
+macOS runners can wait in GitHub's queue for hours. So the **macOS release** workflow (`.github/workflows/release-macos.yml`) packages the macOS app apart from **Desktop release**. Linux and Windows ship as soon as their packages pass, and the macOS app joins the same release later.
+
+1. **Desktop release** starts it with the new tag after it publishes the release or beta.
+2. It checks out the tag and packages the DMG and ZIP on `macos-15`. The app carries the server archive hashes that the release's `SHA256SUMS.txt` lists.
+3. It uploads the DMG and ZIP, then the update feed (`latest-mac.yml`, or `beta-mac.yml` for a beta), then `SHA256SUMS.txt` with the macOS lines added. The feed goes up after the download, so an install never reads a feed whose file is missing.
+
+Until it finishes, the release has no macOS download, and checking for updates on macOS in **Settings → About** says the update service could not complete the request.
+
+If it fails or waits too long, run **macOS release** from `main` with **tag** set to the published release, such as `v1.2.0`. A run replaces the macOS files of an earlier one. It never changes the version, the tag, or the other platforms' files.
 
 To package locally, `npm run dist` builds installers for the current OS and `npm run dist:dir` builds an unpacked app. Both write to `release/` and never publish anything.
 

@@ -1,0 +1,133 @@
+name: macOS release
+
+# Packages the macOS app for a version Desktop release already published, and
+# adds it to that GitHub release. macOS runners can wait for hours, so this
+# runs apart from Desktop release: Linux and Windows ship without waiting, and
+# macOS installs see the update once its feed is uploaded. Desktop release
+# starts this workflow after it publishes. To retry, run it with the same tag.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release to add the macOS app to, such as v1.2.0 or v1.3.0-beta.1.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::$TAG is not a release tag such as v1.2.0 or v1.3.0-beta.1."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - id: version
+        name: Check the version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ "v$VERSION" != "$TAG" ]]; then
+            echo "::error::$TAG holds version $VERSION."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      # The app carries the hashes of the server archives it installs, which
+      # the release's SHA256SUMS.txt lists.
+      - name: Read the server archive hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p server-archives
+          gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP"
+          for arch in x64 arm64; do
+            archive="wisp-server-$VERSION-linux-$arch.tar.gz"
+            grep "  $archive\$" "$RUNNER_TEMP/SHA256SUMS.txt" > "server-archives/$archive.sha256"
+          done
+      - name: Build and package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Betas wear the amber dev icon, as in Desktop release.
+          ICON_ARGS=()
+          if [[ "$VERSION" == *-* ]]; then
+            ICON_ARGS=(-c.mac.icon=build/icon-mac-dev.png)
+          fi
+          npm run build:desktop
+          node scripts/server-archive-hashes.mjs server-archives dist-electron/server-archives.json
+          npx electron-builder --mac dmg zip --arm64 "${ICON_ARGS[@]}" --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/latest*.yml
+            release/beta*.yml
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 30
+
+  # Uploads apart from packaging, so the job that runs npm ci never holds a
+  # token that can write to the repository.
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-macos
+          path: artifacts
+      - name: Add the macOS app to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          node scripts/checksums.mjs artifacts
+          gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/published"
+          mkdir -p "$RUNNER_TEMP/merged"
+          # Keeps the published lines, except for macOS files an earlier run
+          # uploaded, and adds this run's.
+          {
+            awk 'NR == FNR { mac[$2] = 1; next } !($2 in mac)' \
+              artifacts/SHA256SUMS.txt "$RUNNER_TEMP/published/SHA256SUMS.txt"
+            cat artifacts/SHA256SUMS.txt
+          } | LC_ALL=C sort -k2 > "$RUNNER_TEMP/merged/SHA256SUMS.txt"
+          shopt -s nullglob
+          # The update feed goes up last, so installs never read a feed whose
+          # download is missing.
+          gh release upload "$TAG" --clobber artifacts/*.dmg artifacts/*.zip artifacts/*.blockmap
+          gh release upload "$TAG" --clobber artifacts/latest*.yml artifacts/beta*.yml
+          gh release upload "$TAG" --clobber "$RUNNER_TEMP/merged/SHA256SUMS.txt"

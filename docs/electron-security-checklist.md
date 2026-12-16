@@ -23,4 +23,4 @@ Invariants of the renderer and backend boundary:
 - Structured logs redact sensitive keys and secret-shaped values and omit prompts/tool content.
 - Agent sessions, pending approvals, subscriptions, and IPC handlers are disposed on shutdown.
 
-The release workflow packages macOS on `macos-15`, Linux on `ubuntu-latest`, and Windows on `windows-latest` with electron-builder ([release runbook](release-runbook.md)). macOS builds are ad-hoc signed, and Linux and Windows builds are unsigned.
+The release workflows package Linux on `ubuntu-latest`, Windows on `windows-latest`, and macOS on `macos-15` with electron-builder ([release runbook](release-runbook.md)). macOS builds are ad-hoc signed, and Linux and Windows builds are unsigned.

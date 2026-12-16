@@ -91,6 +91,8 @@ jobs:
           path: wisp-bot-sbom.cdx.json
           retention-days: 30
 
+  # Packages Linux and Windows. The macOS app follows in release-macos.yml,
+  # because macOS runners can wait for hours and would hold up every release.
   package:
     # The app carries the hashes of the server archives it installs.
     needs: [version, server-archive]
@@ -98,9 +100,6 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - os: macos-15
-            name: macos
-            builder-args: --mac dmg zip --arm64
           - os: ubuntu-latest
             name: linux
             builder-args: --linux AppImage deb --x64
@@ -134,7 +133,7 @@ jobs:
           # app once installed. electron-builder converts the PNG for each platform.
           ICON_ARGS=()
           if [[ "$VERSION" == *-* ]]; then
-            ICON_ARGS=(-c.mac.icon=build/icon-mac-dev.png -c.linux.icon=build/icon-mac-dev.png -c.win.icon=build/icon-mac-dev.png)
+            ICON_ARGS=(-c.linux.icon=build/icon-mac-dev.png -c.win.icon=build/icon-mac-dev.png)
           fi
           npm run build:desktop
           node scripts/server-archive-hashes.mjs server-archives dist-electron/server-archives.json
@@ -143,8 +142,6 @@ jobs:
         with:
           name: desktop-${{ matrix.name }}
           path: |
-            release/*.dmg
-            release/*.zip
             release/*.AppImage
             release/*.deb
             release/*.exe
@@ -230,7 +227,8 @@ jobs:
   # with it; a beta's commit is kept by its tag alone, so no branch takes its
   # version. The release stays a draft while its assets upload so installs never
   # see a partial release; server archives go up with it, so they are public as
-  # soon as the app is. Pushing the tag triggers publish-server.yml separately.
+  # soon as the app is. Pushing the tag triggers publish-server.yml separately,
+  # and the last step starts release-macos.yml for the macOS app.
   release:
     needs: [version, verify, package, server-archive]
     runs-on: ubuntu-latest
@@ -239,6 +237,7 @@ jobs:
     # reviewers once configured in repository settings.
     permissions:
       contents: write
+      actions: write
     steps:
       # main only takes pull requests. This deploy key is the ruleset's one
       # bypass actor, so the version commit can still reach main.
@@ -307,3 +306,8 @@ jobs:
           gh release create "$TAG" --verify-tag --title "Wisp Bot $TAG" "${CREATE_FLAGS[@]}"
           gh release upload "$TAG" --clobber artifacts/*
           gh release edit "$TAG" "${PUBLISH_FLAGS[@]}"
+      - name: Start the macOS release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: gh workflow run release-macos.yml --ref "$TAG" -f tag="$TAG"
