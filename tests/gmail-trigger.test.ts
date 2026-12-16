@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe("Gmail polling trigger (gmail_new_message)", () => {
-  const trigger = gmail.triggers?.find((t) => t.id === "gmail_new_message")!;
+  const trigger = (gmail.triggers ?? []).find((t) => t.id === "gmail_new_message")!;
 
   it("summarizes config cleanly", () => {
     expect(trigger.summarizeConfig({ query: "from:billing@acme.com", unreadOnly: true })).toBe(
