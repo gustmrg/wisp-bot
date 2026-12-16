@@ -39,6 +39,8 @@ type ClaudeCodeStatusSource = Pick<ClaudeCodeStatusService, "current" | "refresh
 type ClaudeCodeUpdateSource = Pick<ClaudeCodeUpdateService, "view" | "start">;
 
 const MAX_API_KEY_LENGTH = 20_000;
+/** Where the voice-call key is kept among the voice-only keys; no model provider has this ID. */
+const CALL_CREDENTIAL_ID = "elevenlabs";
 const MODEL_REFRESH_TIMEOUT_MS = 10_000;
 const MAX_SIGN_IN_ERROR_LENGTH = 300;
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
@@ -563,6 +565,25 @@ export class ModelService {
   async removeVoiceKey(providerId: string): Promise<void> {
     if ((await this.listVoiceKeys()).get(providerId) === "shared") await this.removeCredential(providerId);
     else await this.voiceCredentials.delete(providerId);
+  }
+
+  /** Saves the ElevenLabs key voice calls use. No model uses it, so it lives with the voice-only keys. */
+  async saveCallKey(value: string): Promise<void> {
+    const apiKey = value.trim();
+    if (!apiKey || apiKey.length > MAX_API_KEY_LENGTH) {
+      throw new WispBackendError("invalid_request", "Enter a valid API key.");
+    }
+    this.assertSecureStorage();
+    await this.voiceCredentials.setApiKey(CALL_CREDENTIAL_ID, apiKey);
+  }
+
+  async getCallKey(): Promise<string | undefined> {
+    const credential = await this.voiceCredentials.read(CALL_CREDENTIAL_ID);
+    return credential?.type === "api_key" && credential.key ? credential.key : undefined;
+  }
+
+  async removeCallKey(): Promise<void> {
+    await this.voiceCredentials.delete(CALL_CREDENTIAL_ID);
   }
 
   async listCredentialProviders(): Promise<ReadonlySet<string>> {

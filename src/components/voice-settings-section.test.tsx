@@ -17,6 +17,7 @@ function view(configured: ReadonlyArray<string>, voiceOnly: ReadonlyArray<string
   return {
     secureStorageAvailable: true,
     providers: [status("groq", "Groq"), status("openai", "OpenAI"), status("mistral", "Mistral")],
+    calls: { credentialConfigured: false },
   } as VoiceSettingsView;
 }
 

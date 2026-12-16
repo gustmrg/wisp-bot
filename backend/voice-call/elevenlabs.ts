@@ -175,7 +175,7 @@ function parseMessage(data: unknown): Record<string, unknown> | undefined {
 function rejectedKey(): WispBackendError {
   return new WispBackendError(
     "configuration_required",
-    "ElevenLabs rejected the API key. Update it in Settings → Voice.",
+    "ElevenLabs rejected the API key. Update it in Settings → Voice input.",
   );
 }
 

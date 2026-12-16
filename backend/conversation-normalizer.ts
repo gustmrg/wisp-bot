@@ -285,6 +285,7 @@ export function normalizeMessage(value: unknown, fallbackId?: string): Message {
       ...(raw.scheduled === undefined || raw.type !== "outgoing"
         ? {}
         : { scheduled: normalizeScheduledOrigin(raw.scheduled) }),
+      ...(raw.voice === true && raw.type === "outgoing" ? { voice: true as const } : {}),
       ...(raw.job === undefined || raw.type !== "incoming" ? {} : { job: normalizeJobOrigin(raw.job) }),
       ...(raw.trigger === undefined || raw.type !== "incoming" ? {} : { trigger: normalizeTriggerOrigin(raw.trigger) }),
       ...(raw.fallbackModel === undefined || raw.type !== "incoming"

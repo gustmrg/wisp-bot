@@ -145,6 +145,8 @@ const REQUIRED_WISP_METHODS = [
   "saveVoiceCredential",
   "removeVoiceCredential",
   "transcribeAudio",
+  "saveCallCredential",
+  "removeCallCredential",
   "getConnections",
   "saveConnection",
   "testSshConnection",

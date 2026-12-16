@@ -156,6 +156,8 @@ export interface TextMessage extends MessageMetadata {
   authorName?: string;
   /** Set on an outgoing message sent from a scheduled message rather than typed then. */
   scheduled?: ScheduledOrigin;
+  /** Set on an outgoing message the person said in a voice call. */
+  voice?: true;
   /** Set on an incoming message a job's run delivered, with no request before it. */
   job?: JobOrigin;
   /** Set on an incoming message a polling trigger's run delivered, with no request before it. */

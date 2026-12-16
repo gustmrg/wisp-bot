@@ -78,6 +78,7 @@ import {
   MAX_VOICE_FALLBACKS,
   VOICE_AUDIO_MIME_TYPES,
   type RemoveVoiceCredentialRequest,
+  type SaveCallCredentialRequest,
   type SaveVoiceCredentialRequest,
   type TranscribeAudioRequest,
   type VoiceAudioMimeType,
@@ -646,6 +647,12 @@ export function parseSaveVoiceCredentialRequest(value: unknown): SaveVoiceCreden
   if (!isVoiceProviderId(request.providerId)) throw invalidRequest();
   if (typeof request.apiKey !== "string" || request.apiKey.length > 20_000) throw invalidRequest();
   return { providerId: request.providerId, apiKey: request.apiKey };
+}
+
+export function parseSaveCallCredentialRequest(value: unknown): SaveCallCredentialRequest {
+  const request = asRecord(value);
+  if (typeof request.apiKey !== "string" || request.apiKey.length > 20_000) throw invalidRequest();
+  return { apiKey: request.apiKey };
 }
 
 export function parseRemoveVoiceCredentialRequest(value: unknown): RemoveVoiceCredentialRequest {

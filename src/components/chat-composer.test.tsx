@@ -707,7 +707,11 @@ describe("ChatComposer voice input", () => {
   function voiceSettings(credentialConfigured: boolean): Awaited<ReturnType<WispApi["getVoiceSettings"]>> {
     return {
       ok: true,
-      value: { secureStorageAvailable: true, providers: [{ id: "groq", name: "Groq", credentialConfigured }] },
+      value: {
+        secureStorageAvailable: true,
+        providers: [{ id: "groq", name: "Groq", credentialConfigured }],
+        calls: { credentialConfigured: false },
+      },
     };
   }
 

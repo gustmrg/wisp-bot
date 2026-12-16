@@ -12,6 +12,7 @@ import type { StructuredLogger } from "../backend/structured-logger.js";
 import type { ServerSummary } from "../shared/remote-protocol.js";
 import { startAdminSocket, type AdminCommand, type AdminHandler } from "./admin.js";
 import { createBackup } from "./backup.js";
+import { createCallSockets } from "./call-socket.js";
 import { readPrivateKeyFile } from "./master-key.js";
 import { DeviceAuth } from "./device-auth.js";
 import { boundedString, HttpError } from "./errors.js";
@@ -231,6 +232,13 @@ export async function createWispServer(options: WispServerOptions): Promise<Wisp
       getSummary: serverSummary,
       logger: options.logger,
     });
+    const callSockets = createCallSockets({
+      calls: runtime.calls,
+      authorize: (request) => api.authorizeUpgrade(request),
+      logger: options.logger,
+    });
+    cleanup.push(() => callSockets.close());
+    auth.onRevoke((deviceId) => callSockets.closeDevice(deviceId));
     // No limit on a whole request, so a large upload over a slow link can finish;
     // a connection that sends nothing for two minutes is closed instead.
     const createListener = (): Server => {
@@ -238,6 +246,9 @@ export async function createWispServer(options: WispServerOptions): Promise<Wisp
         api.handle(request, response),
       );
       listener.setTimeout(IDLE_TIMEOUT_MS);
+      listener.on("upgrade", (request, socket, head) => {
+        if (!callSockets.handleUpgrade(request, socket, head)) socket.destroy();
+      });
       return listener;
     };
     const http = createListener();

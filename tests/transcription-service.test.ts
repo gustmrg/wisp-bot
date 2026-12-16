@@ -26,6 +26,9 @@ function createService(
     saveVoiceKey: vi.fn(async (providerId: string, apiKey: string) => void keys.set(providerId, apiKey)),
     removeVoiceKey: vi.fn(async (providerId: string) => void keys.delete(providerId)),
     listVoiceKeys: vi.fn(async () => new Map([...keys.keys()].map((id) => [id, source(id)]))),
+    getCallKey: vi.fn(async () => keys.get("elevenlabs")),
+    saveCallKey: vi.fn(async (apiKey: string) => void keys.set("elevenlabs", apiKey)),
+    removeCallKey: vi.fn(async () => void keys.delete("elevenlabs")),
     isSecureStorageAvailable: () => true,
   };
   const logger = { warn: vi.fn() };
@@ -201,6 +204,15 @@ describe("TranscriptionService", () => {
 
     expect(credentials.saveVoiceKey).toHaveBeenCalledWith("mistral", "mistral-key");
     expect(view.providers.find(({ id }) => id === "mistral")?.credentialConfigured).toBe(true);
+  });
+
+  it("saves and removes the ElevenLabs key for calls", async () => {
+    const { service, credentials } = createService();
+    expect((await service.getView()).calls).toEqual({ credentialConfigured: false });
+
+    expect((await service.saveCallCredential({ apiKey: "eleven-key" })).calls).toEqual({ credentialConfigured: true });
+    expect(credentials.saveCallKey).toHaveBeenCalledWith("eleven-key");
+    expect((await service.removeCallCredential()).calls).toEqual({ credentialConfigured: false });
   });
 
   it("transcribes with a key kept for voice input alone and removes it", async () => {

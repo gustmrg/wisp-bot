@@ -17,6 +17,13 @@ export const CALL_OUTPUT_SAMPLE_RATE = 24_000;
  */
 export const CALL_AUDIO_HEADER_BYTES = 4;
 
+/**
+ * The WebSocket a call runs on, under the server's API prefix:
+ * `?conversationId=…&language=…`. Text frames carry JSON messages, binary
+ * frames audio.
+ */
+export const CALL_SOCKET_PATH = "/call";
+
 /** At most this much microphone audio in one frame: a second of input. */
 export const MAX_CALL_INPUT_FRAME_BYTES = CALL_INPUT_SAMPLE_RATE * 2;
 

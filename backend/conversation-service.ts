@@ -67,6 +67,8 @@ export interface ConversationServiceOptions {
    * in a circle's shared workspace, when a member leaves it.
    */
   onSessionsEnding?: (ending: EndingSessions) => Promise<(() => void) | undefined>;
+  /** Whether the person said a queued message in a voice call; it is marked so in the transcript and for the Wisp. */
+  isVoiceMessage?: (queuedMessageId: string) => boolean;
 }
 
 /** Agent sessions about to end; see `ConversationServiceOptions.onSessionsEnding`. */
@@ -102,6 +104,7 @@ export class ConversationService {
   private readonly onFollowUpTaken: (conversationId: string, queuedMessageId: string) => void;
   private readonly onWispsChanged: (view: WispsView) => void;
   private readonly onSessionsEnding: ConversationServiceOptions["onSessionsEnding"];
+  private readonly isVoiceMessage: (queuedMessageId: string) => boolean;
 
   constructor(
     repository: ConversationRepository,
@@ -119,6 +122,7 @@ export class ConversationService {
     this.onFollowUpTaken = options.onFollowUpTaken ?? (() => undefined);
     this.onWispsChanged = options.onWispsChanged ?? (() => undefined);
     this.onSessionsEnding = options.onSessionsEnding;
+    this.isVoiceMessage = options.isVoiceMessage ?? (() => false);
   }
 
   /** The members the decision model chose, for the turns each circle has running. */
@@ -385,6 +389,7 @@ export class ConversationService {
           text: queued.text,
           createdAt: new Date().toISOString(),
           status: "queued",
+          ...(this.isVoiceMessage(queued.id) ? { voice: true as const } : {}),
         }),
         followUpId,
       )
@@ -717,6 +722,7 @@ export class ConversationService {
             createdAt: new Date().toISOString(),
             status: "queued",
             ...(queued.scheduled ? { scheduled: queued.scheduled } : {}),
+            ...(this.isVoiceMessage(queued.id) ? { voice: true as const } : {}),
           }),
           next.id,
         );
@@ -730,6 +736,7 @@ export class ConversationService {
           requestId: queued.id,
           text: queued.text,
           ...(queued.scheduled ? { scheduled: queued.scheduled } : {}),
+          ...(this.isVoiceMessage(queued.id) ? { voice: true as const } : {}),
         };
         try {
           await this.registry.dispatch(request);

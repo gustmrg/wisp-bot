@@ -104,6 +104,7 @@ import type {
 } from "./tool-policy.js";
 import type {
   RemoveVoiceCredentialRequest,
+  SaveCallCredentialRequest,
   SaveVoiceCredentialRequest,
   TranscribeAudioRequest,
   TranscriptionResult,
@@ -265,6 +266,8 @@ export const WISP_IPC_CHANNELS = {
   saveVoiceCredential: "wisp:voice:save-credential",
   removeVoiceCredential: "wisp:voice:remove-credential",
   transcribeAudio: "wisp:voice:transcribe",
+  saveCallCredential: "wisp:voice:save-call-credential",
+  removeCallCredential: "wisp:voice:remove-call-credential",
   getConnections: "wisp:connections:get",
   saveConnection: "wisp:connections:save",
   testSshConnection: "wisp:connections:test-ssh",
@@ -303,6 +306,8 @@ export interface SendMessageRequest extends ConversationRequest {
   text: string;
   /** Set by the backend when it sends a scheduled message; never accepted from a client. */
   scheduled?: import("./conversations.js").ScheduledOrigin;
+  /** Set by the backend when the person said it in a voice call; never accepted from a client. */
+  voice?: true;
 }
 
 export interface SetUserTimeZoneRequest {
@@ -1176,6 +1181,9 @@ export interface WispApi {
   removeVoiceCredential(request: RemoveVoiceCredentialRequest): Promise<BackendResult<VoiceSettingsView>>;
   /** Sends a recording to the chosen speech-to-text provider and returns its text. */
   transcribeAudio(request: TranscribeAudioRequest): Promise<BackendResult<TranscriptionResult>>;
+  /** Saves the ElevenLabs key voice calls use; it is kept apart from every other key. */
+  saveCallCredential(request: SaveCallCredentialRequest): Promise<BackendResult<VoiceSettingsView>>;
+  removeCallCredential(): Promise<BackendResult<VoiceSettingsView>>;
   getConnections(): Promise<BackendResult<ConnectionsView>>;
   testSshConnection(request: SaveConnectionRequest): Promise<BackendResult<{ message: string }>>;
   saveConnection(request: SaveConnectionRequest): Promise<BackendResult<ConnectionsView>>;
