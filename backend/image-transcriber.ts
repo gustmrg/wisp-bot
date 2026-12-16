@@ -58,7 +58,8 @@ export interface TranscriptionRun {
   /**
    * Transcribes in order of the requests, a few at a time, within one deadline
    * shared by the whole read. Throws only when `signal` aborts the turn.
-   * `onProgress` hears how many requests finished, at the start and after each one.
+   * `onProgress` hears how many requests finished, at the start and after each one;
+   * requests the deadline kept from starting count as finished at the end.
    */
   transcribe(
     requests: ReadonlyArray<TranscriptionRequest>,
@@ -141,6 +142,10 @@ export class ImageTranscriber {
       signal?.removeEventListener("abort", abort);
     }
     throwIfAborted(signal);
+    if (done < requests.length) {
+      done = requests.length;
+      report();
+    }
     return outcomes;
   }
 

@@ -113,9 +113,10 @@ describe("ImageTranscriber", () => {
   });
 
   it("runs a few calls at a time and marks what the shared deadline cut off", async () => {
-    const { transcriber, maxActive } = await setup((index) => (index < 3 ? { text: `page ${index}` } : "never"), {
+    // The first page answers and the rest hang, so the deadline cuts off two calls in flight and two never started.
+    const { transcriber, maxActive } = await setup((index) => (index === 0 ? { text: "page 1" } : "never"), {
       deadlineMs: 200,
-      concurrency: 3,
+      concurrency: 2,
     });
     const run = (await transcriber.start())!;
 
@@ -129,13 +130,12 @@ describe("ImageTranscriber", () => {
       [1, 5],
       [2, 5],
       [3, 5],
-      // Requests the deadline cut off also count as finished.
-      [4, 5],
+      // Requests the deadline cut off also count as finished, including those that never started.
       [5, 5],
     ]);
-    expect(maxActive()).toBeLessThanOrEqual(3);
-    expect(outcomes.slice(0, 3).map(({ status }) => status)).toEqual(["done", "done", "done"]);
-    expect(outcomes.slice(3)).toEqual([{ status: "timed_out" }, { status: "timed_out" }]);
+    expect(maxActive()).toBe(2);
+    expect(outcomes[0]?.status).toBe("done");
+    expect(outcomes.slice(1)).toEqual(Array(4).fill({ status: "timed_out" }));
   });
 
   it("throws when the turn is aborted", async () => {
