@@ -1492,6 +1492,47 @@ describe("McpService workspace files", () => {
     expect(action).not.toHaveProperty("rememberApproval");
   });
 
+  it("marks workspace file uploads with sendsWorkspaceFiles and toolFingerprint for the broker", async () => {
+    const { definition, authorize } = await setup();
+    await definition.execute("call-1", { fileName: "boleto.pdf", base64Content: "wisp-file:inbox/boleto.pdf" });
+
+    const action = authorize.mock.calls[0]![0];
+    expect(action).toMatchObject({
+      sendsWorkspaceFiles: true,
+      toolFingerprint: expect.any(String),
+    });
+    expect(action).not.toHaveProperty("alwaysAllowed");
+    expect(action).not.toHaveProperty("rememberApproval");
+    expect(action).not.toHaveProperty("rememberIntegration");
+  });
+
+  it("pins MCP tool fingerprints for jobs and persists them across reloads", async () => {
+    const connections = [{ outcome: "connected" as const, tools: [UPLOAD_TOOL] }];
+    const { service, dataDirectory } = await createService({}, connections);
+    const { serverId } = await addServer(service);
+    await grantAccess(service, "wisp-a", serverId);
+    const view = await service.getView();
+    const tool = view.servers[0]!.tools[0]!;
+
+    await service.pinJobTools("job-1", [tool.alias, "web_search"]);
+    expect(service.getPinnedJobTools("job-1")).toEqual(new Map([[tool.alias, tool.fingerprint]]));
+
+    // Reloading from disk preserves pinned fingerprints.
+    const reloaded = new McpService({
+      dataDirectory,
+      encryption,
+      authorizationBroker: { authorize: vi.fn(async () => undefined) },
+      resolveWisp: (id) => `session-${id}`,
+      openExternal: vi.fn(async () => undefined),
+    });
+    await reloaded.load();
+    expect(reloaded.getPinnedJobTools("job-1")).toEqual(new Map([[tool.alias, tool.fingerprint]]));
+
+    await reloaded.unpinJobTools("job-1");
+    expect(reloaded.getPinnedJobTools("job-1").size).toBe(0);
+    reloaded.dispose();
+  });
+
   it("reads a reference to the container's /workspace as the same workspace file", async () => {
     const { definition, created } = await setup();
     await definition.execute("call-1", {

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { backUpBeforeUpgrade, IntactDatabaseError } from "../backend/sqlite-backup.js";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -17,8 +17,11 @@ const SCHEMA = `
     refresh_expires_at INTEGER NOT NULL,
     previous_refresh_hash TEXT,
     rotated_at INTEGER,
-    local INTEGER NOT NULL DEFAULT 0
+    local INTEGER NOT NULL DEFAULT 0,
+    transport TEXT NOT NULL DEFAULT 'bearer'
   ) STRICT;
+  CREATE INDEX IF NOT EXISTS devices_previous_refresh_hash
+    ON devices (previous_refresh_hash) WHERE previous_refresh_hash IS NOT NULL;
   CREATE TABLE IF NOT EXISTS pairing_codes (
     hash TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL,
@@ -27,12 +30,19 @@ const SCHEMA = `
 `;
 
 // Version 2 marks the desktop app that started this server as a local device.
+// Version 3 binds each device's tokens to its transport (bearer vs web cookie)
+// and indexes previous_refresh_hash for rotation retries.
 // Beta releases share this database with stable ones, so once a beta ships a
 // migration it is never edited: a fix is a new migration with a new version.
 const MIGRATIONS: Record<number, string> = {
   2: `
     ALTER TABLE devices ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE pairing_codes ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
+  `,
+  3: `
+    ALTER TABLE devices ADD COLUMN transport TEXT NOT NULL DEFAULT 'bearer';
+    CREATE INDEX IF NOT EXISTS devices_previous_refresh_hash
+      ON devices (previous_refresh_hash) WHERE previous_refresh_hash IS NOT NULL;
   `,
 };
 

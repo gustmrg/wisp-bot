@@ -1,6 +1,6 @@
 /** What a Wisp's session is built from, the same for every runtime. */
 
-import { readFile, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent" with { "resolution-mode": "import" };
@@ -42,6 +42,7 @@ import { isPdfFile, readPdf } from "./pdf-reader.js";
 import { hashContent } from "./transcription-cache.js";
 import type { ToolAuthorizationBroker, ToolAuthorizationRequest } from "./tool-authorization-broker.js";
 import { defineWispTool } from "./tool-schema.js";
+import { isJobFinished } from "../shared/jobs.js";
 import type { MemoryEntryView, MemoryOperationRequest, MemoryScope } from "../shared/memory.js";
 import {
   MAX_SKILL_DESCRIPTION_LENGTH,
@@ -355,7 +356,7 @@ export class WispSessionBuilder {
             details: {},
           }),
         }),
-        ...createSkillTools(plan.skills, findSkill, context, this.authorizationBroker).filter(
+        ...createSkillTools(plan.skills, findSkill, context, this.authorizationBroker, this.jobs).filter(
           (tool) => !consultation || tool.name !== "save_skill",
         ),
         ...(consultation ? [] : [createSaveMemoryTool(context, this.authorizationBroker)]),
@@ -722,6 +723,8 @@ function createSaveMemoryTool(
         ),
       );
       const changes = describeMemoryChanges(operations, active);
+      const modifiesSharedOrExistingMemory =
+        scopes.has("user") || operations.some((operation) => operation.op !== "add");
       await authorizationBroker.authorize({
         conversationId: context.conversationId,
         wispId: context.wispId,
@@ -735,6 +738,7 @@ function createSaveMemoryTool(
         summary: operations.length === 1 ? changes : `${operations.length} memory changes`,
         preview: changes,
         removesMemory: operations.some((operation) => operation.op === "remove"),
+        modifiesSharedOrExistingMemory,
       });
       const changed = await memory.apply(operations);
       const lines = changed.map(
@@ -819,6 +823,7 @@ function createSkillTools(
   findSkill: (name: string) => Promise<SkillDraft | undefined>,
   context: ConversationAgentContext,
   authorizationBroker: Pick<ToolAuthorizationBroker, "authorize">,
+  jobs?: JobToolHost,
 ): ToolDefinition[] {
   return [
     defineWispTool({
@@ -862,6 +867,14 @@ function createSkillTools(
           draft = validateSkillDraft(params);
         }
         const replacing = await skills.exists(draft.name);
+        // Modifying a skill referenced by an active scheduled job alters what
+        // that job does unattended, so it must always ask even under Allow everything.
+        const usedByActiveJob = jobs
+          ? await jobs
+              .list(context.wispId)
+              .then((list) => list.some((job) => !isJobFinished(job) && job.skills.includes(draft.name)))
+              .catch(() => true)
+          : false;
         await authorizationBroker.authorize(
           {
             conversationId: context.conversationId,
@@ -872,6 +885,7 @@ function createSkillTools(
             scope: { kind: "skill", value: draft.name },
             summary: `${replacing ? "Replace" : "Create"} skill ${draft.name}: ${draft.description}`,
             preview: contents ?? draft.instructions,
+            ...(usedByActiveJob ? { requiresApproval: true } : {}),
           },
           signal,
         );
@@ -1162,17 +1176,38 @@ export async function loadProjectInstructions(projectDirectory: string): Promise
       continue;
     }
     if (!resolved.exists || seenPaths.has(resolved.canonicalPath)) continue;
-    const info = await stat(resolved.canonicalPath).catch(() => null);
-    if (!info?.isFile()) continue;
-    let raw: Buffer;
+    let handle;
     try {
-      raw = await readFile(resolved.canonicalPath);
+      handle = await open(resolved.canonicalPath, "r");
     } catch {
       continue;
     }
+    let raw: Buffer;
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) continue;
+      const limit = MAX_PROJECT_CONTEXT_BYTES + 1;
+      const buffer = Buffer.allocUnsafe(limit);
+      let offset = 0;
+      while (offset < limit) {
+        const { bytesRead } = await handle.read(buffer, offset, limit - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      raw = buffer.subarray(0, offset);
+    } catch {
+      continue;
+    } finally {
+      await handle.close().catch(() => undefined);
+    }
     const truncated = raw.byteLength > MAX_PROJECT_CONTEXT_BYTES;
     const text = (
-      truncated ? truncateUtf8(raw.toString("utf8"), MAX_PROJECT_CONTEXT_BYTES) : raw.toString("utf8")
+      truncated
+        ? raw
+            .subarray(0, MAX_PROJECT_CONTEXT_BYTES)
+            .toString("utf8")
+            .replace(/\uFFFD$/u, "")
+        : raw.toString("utf8")
     ).trim();
     if (!text || seenTexts.has(text)) continue;
     seenPaths.add(resolved.canonicalPath);

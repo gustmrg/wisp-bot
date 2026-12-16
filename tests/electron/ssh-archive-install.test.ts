@@ -172,4 +172,13 @@ describe("installing a server archive over SSH", () => {
     expect(await logged()).toEqual([]);
     expect((await run({ FAKE_UNAME_M: "aarch64", FAKE_GLIBC: "2.28" })).stderr).toContain("for arm64…");
   });
+
+  it("passes HTTPS-only TLS 1.2 flags to curl and wget for release downloads", () => {
+    const command = archiveInstallCommand(VERSION, 8787, UPDATE_ID, {
+      version: VERSION,
+      sha256: { x64: "a".repeat(64), arm64: "b".repeat(64) },
+    });
+    expect(command).toContain("curl -fsSL --proto =https --tlsv1.2");
+    expect(command).toContain("wget -q --https-only");
+  });
 });

@@ -11,6 +11,7 @@ import {
 } from "electron";
 import { autoUpdater, DebUpdater, PacmanUpdater, RpmUpdater } from "electron-updater";
 import { existsSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import { LaunchAtLoginService } from "./backend/launch-at-login-service.js";
@@ -31,6 +32,7 @@ import { SshAskpass } from "./connections/ssh-askpass.js";
 import { watchDeviceWake } from "./connections/wake-signals.js";
 import { createBackend } from "./create-backend.js";
 import { loadServerArchiveHashes } from "./connections/server-archives.js";
+import { installRemoteServer } from "./connections/ssh-install.js";
 import { loadOrCreateLocalMasterKey } from "./local-server/local-credentials.js";
 import { ChildProcessLocalServer } from "./local-server/local-server.js";
 import { RemoteAccessTray } from "./remote-access-tray.js";
@@ -102,6 +104,20 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(bootstrap).catch(handleFatalStartupError);
 }
 
+// Defense in depth: lock down navigation, popups, and webview attachment on every WebContents.
+app.on("web-contents-created", (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  contents.on("will-navigate", (event, navigationUrl) => {
+    if (!rendererTarget || !isAllowedRendererUrl(navigationUrl, rendererTarget)) event.preventDefault();
+  });
+  contents.on("will-redirect", (event, navigationUrl) => {
+    if (!rendererTarget || !isAllowedRendererUrl(navigationUrl, rendererTarget)) event.preventDefault();
+  });
+  contents.on("will-attach-webview", (event) => {
+    event.preventDefault();
+  });
+});
+
 async function openExternalUrl(url: string): Promise<void> {
   if (!isAllowedExternalUrl(url)) throw new WispBackendError("invalid_request", "This link cannot be opened.");
   await shell.openExternal(url);
@@ -131,6 +147,7 @@ async function createWindow(target: RendererTarget): Promise<void> {
       nodeIntegration: false,
       preload: path.join(__dirname, "preload.js"),
       sandbox: true,
+      webviewTag: false,
     },
   });
 
@@ -274,6 +291,9 @@ async function bootstrap(): Promise<void> {
   );
   notifier = systemNotifier;
   const webAppAvailable = existsSync(path.join(webAppPath, "index.html"));
+  if (app.isPackaged && !serverArchives) {
+    logger.warn("server_archive_hashes_missing", { version: appVersion });
+  }
   const backend = await createBackend({
     launchAtLoginService: new LaunchAtLoginService({
       platform: process.platform,
@@ -289,6 +309,15 @@ async function bootstrap(): Promise<void> {
     hostActions: {
       openExternal: openExternalUrl,
       openPath: async (directory) => {
+        let info: Awaited<ReturnType<typeof lstat>>;
+        try {
+          info = await lstat(directory);
+        } catch {
+          throw new WispBackendError("invalid_request", "The folder does not exist.");
+        }
+        if (!info.isDirectory()) {
+          throw new WispBackendError("invalid_request", "Only folders can be opened.");
+        }
         const failure = await shell.openPath(directory);
         if (failure) throw new WispBackendError("internal_error", "The folder could not be opened.");
       },
@@ -337,6 +366,20 @@ async function bootstrap(): Promise<void> {
     deviceName: `Wisp on ${hostname()}`,
     appVersion,
     ...(serverArchives ? { serverArchives } : {}),
+    ...(app.isPackaged
+      ? {
+          installServer: (profile, onProgress, signal, interaction, updateId) =>
+            installRemoteServer(profile, {
+              version: app.getVersion(),
+              onProgress,
+              signal,
+              ...(interaction ? { interaction } : {}),
+              updateId,
+              ...(serverArchives ? { archives: serverArchives } : {}),
+              requireServerArchiveHashes: true,
+            }),
+        }
+      : {}),
     // The helper is a shell script; on Windows, SSH keeps running in BatchMode.
     startSshAskpass: async () => (process.platform === "win32" ? undefined : SshAskpass.start()),
     watchWake: watchDeviceWake,

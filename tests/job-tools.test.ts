@@ -135,25 +135,66 @@ describe("job tools", () => {
     expect(harness.approvals).toEqual([]);
   });
 
-  it("asks again only when a change widens what the job does", async () => {
+  it("asks again when a change alters the schedule or widens what the job does", async () => {
     const harness = setup();
     await harness.tool("schedule_job").execute("call-1", REQUEST);
     harness.approvals.length = 0;
 
+    // Renaming and removing tools without changing the schedule does not ask again.
     await harness.tool("update_job").execute("call-2", {
       job_id: "job-1",
       title: "Openings",
-      schedule: { kind: "weekly", weekdays: [1, 3], time: "09:00" },
       tools: [],
     });
     expect(harness.approvals).toEqual([]);
     expect(harness.jobs[0]).toMatchObject({ title: "Openings", tools: [] });
     expect(harness.cards.at(-1)?.change).toBe("updated");
 
-    await harness.tool("update_job").execute("call-3", { job_id: "job-1", tools: ["web_read"] });
+    // Changing the schedule asks for approval.
+    await harness.tool("update_job").execute("call-3", {
+      job_id: "job-1",
+      schedule: { kind: "weekly", weekdays: [1, 3], time: "09:00" },
+    });
     expect(harness.approvals).toHaveLength(1);
-    await harness.tool("update_job").execute("call-4", { job_id: "job-1", instructions: "Something else." });
+    expect(harness.approvals[0]).toMatchObject({ category: "schedule_job", toolName: "update_job" });
+
+    await harness.tool("update_job").execute("call-4", { job_id: "job-1", tools: ["web_read"] });
     expect(harness.approvals).toHaveLength(2);
+    await harness.tool("update_job").execute("call-5", { job_id: "job-1", instructions: "Something else." });
+    expect(harness.approvals).toHaveLength(3);
+  });
+
+  it("requires approval to cancel a job and leaves it intact when denied", async () => {
+    const existing: Job = {
+      id: "job-keep",
+      conversationId: "atlas",
+      title: "Morning brief",
+      instructions: "Summarize updates.",
+      skills: [],
+      tools: ["web_search"],
+      schedule: { kind: "daily", time: "08:00" },
+      timeZone: "UTC",
+      state: "",
+      runCount: 0,
+      consecutiveFailures: 0,
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    };
+    const denied = setup({ approve: false, jobs: [existing] });
+    await expect(denied.tool("cancel_job").execute("call-deny", { job_id: "job-keep" })).rejects.toThrow("denied");
+    expect(denied.approvals).toEqual([
+      expect.objectContaining({
+        toolName: "cancel_job",
+        category: "schedule_job",
+        scope: { kind: "job", value: "Morning brief" },
+      }),
+    ]);
+    expect(denied.jobs).toEqual([existing]);
+
+    const approved = setup({ approve: true, jobs: [existing] });
+    await approved.tool("cancel_job").execute("call-ok", { job_id: "job-keep" });
+    expect(approved.approvals).toHaveLength(1);
+    expect(approved.jobs).toEqual([]);
   });
 
   it("lists and cancels only the jobs of its own conversation", async () => {

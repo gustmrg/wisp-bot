@@ -32,9 +32,15 @@ export interface SshInstallOptions {
   /**
    * The hashes of this version's server archives, which this app carries.
    * With them, the server downloads its archive with Node.js included;
-   * without them (a development build), it installs the npm package.
+   * without them (a development build), it installs the npm package unless
+   * `requireServerArchiveHashes` is set.
    */
   archives?: ServerArchiveHashes;
+  /**
+   * When true (packaged releases), fail closed if verified archive hashes are
+   * missing instead of falling back to unpinned `npm install`.
+   */
+  requireServerArchiveHashes?: boolean;
 }
 
 /** What a setup that finished reported. */
@@ -90,12 +96,19 @@ export function archiveInstallCommand(
   serverPort: number,
   updateId: string | undefined,
   archives: ServerArchiveHashes,
+  releasesUrl = SERVER_RELEASES_URL,
 ): string {
   validate(version, serverPort, updateId);
   if (archives.version !== version) throw new FatalTransportError(`This app carries no server archive for ${version}.`);
   const hashes = Object.values(archives.sha256);
   if (!hashes.every((hash) => /^[0-9a-f]{64}$/.test(hash)))
     throw new FatalTransportError("The archive hashes are invalid.");
+  if (!/^https?:\/\/[^\s'"$`\\]+$/.test(releasesUrl)) {
+    throw new FatalTransportError("The server release URL is invalid.");
+  }
+  const httpsOnly = releasesUrl.startsWith("https://");
+  const curlHttps = httpsOnly ? " --proto =https --tlsv1.2" : "";
+  const wgetHttps = httpsOnly ? " --https-only" : "";
   // The archive's name for the processor the script detects ($a).
   const name = serverArchiveName(version, "x64").replace(/x64$/, "$a");
   const script = [
@@ -127,10 +140,10 @@ export function archiveInstallCommand(
     `rm -rf "$d"/.download-*`,
     `if [ "$(cat "$v/.install-complete" 2>/dev/null)" != "${version}" ]; then`,
     `  t=$(mktemp -d "$d/.download-XXXXXX") || fail no-space "$d"`,
-    `  f="$t/archive.tar.gz"; u="${SERVER_RELEASES_URL}/v${version}/$n.tar.gz"`,
+    `  f="$t/archive.tar.gz"; u="${releasesUrl}/v${version}/$n.tar.gz"`,
     `  echo "Downloading Wisp server ${version} for $a…" >&2`,
-    `  if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time 900 -o "$f" "$u" || fail download "$u"`,
-    `  elif command -v wget >/dev/null 2>&1; then wget -q -T 30 -O "$f" "$u" || fail download "$u"`,
+    `  if command -v curl >/dev/null 2>&1; then curl -fsSL${curlHttps} --connect-timeout 30 --max-time 900 -o "$f" "$u" || fail download "$u"`,
+    `  elif command -v wget >/dev/null 2>&1; then wget -q${wgetHttps} -T 30 -O "$f" "$u" || fail download "$u"`,
     `  else fail no-downloader; fi`,
     `  if command -v sha256sum >/dev/null 2>&1; then s=$(sha256sum "$f"); else s=$(shasum -a 256 "$f") || fail no-sha256; fi`,
     `  [ "\${s%% *}" = "$h" ] || fail checksum`,
@@ -195,6 +208,12 @@ export async function installRemoteServer(
   profile: SshConnectionProfile,
   options: SshInstallOptions,
 ): Promise<InstallOutcome> {
+  if (options.requireServerArchiveHashes && !options.archives) {
+    throw new FatalTransportError(
+      `This Wisp build is missing verified server archive hashes for ${options.version}, so remote installation was refused.`,
+      "install",
+    );
+  }
   const command = options.archives
     ? archiveInstallCommand(options.version, profile.serverPort, options.updateId, options.archives)
     : installCommand(options.version, profile.serverPort, options.updateId);

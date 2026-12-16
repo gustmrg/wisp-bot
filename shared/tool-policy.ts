@@ -19,8 +19,9 @@
  *
  * "save_memory" adds, changes or removes entries in the Wisp's memory, or in
  * the person's, which every Wisp sees. It asks unless autonomous mode
- * is enabled for that Wisp, or the Wisp saves memory without asking; even then
- * a batch that removes an entry asks.
+ * is enabled for that Wisp (for this Wisp's own memory only), or the Wisp
+ * saves memory without asking (for new entries in this Wisp's own memory only);
+ * shared user memory ("About you"), patches, and removals still ask.
  *
  * "schedule_job" creates a job, or changes what one does. It always
  * asks: approving the card authorizes the job's tools for its runs.
@@ -32,6 +33,10 @@
  * "manage_wisp" creates, changes or deletes another Wisp or circle.
  * It always asks: a soul becomes another agent's standing
  * instructions, and deleting a Wisp removes its conversation.
+ *
+ * "consult_wisp" sends a consultation request to another Wisp via ask_wisp.
+ * It always asks and never accepts lasting decisions, preventing silent
+ * lateral privilege escalation to another Wisp's capabilities.
  */
 export type ToolActionCategory =
   | "read"
@@ -45,6 +50,7 @@ export type ToolActionCategory =
   | "schedule_job"
   | "manage_trigger"
   | "manage_wisp"
+  | "consult_wisp"
   | "host_command"
   | "container_command"
   | "browser"
@@ -141,11 +147,13 @@ export interface WispToolPolicy {
   files: Partial<Record<WorkspaceFileCategory, ToolPolicyBehavior>>;
   /**
    * Autonomous mode ("Allow everything"): every action in
-   * ALLOW_EVERYTHING_CATEGORIES runs without asking. Scheduled jobs, Wisp and
-   * circle management, and commands outside a container are never covered.
+   * ALLOW_EVERYTHING_CATEGORIES runs without asking (except calls that send
+   * workspace files, modify shared user memory, or edit skills used by active
+   * jobs). Scheduled jobs, Wisp/circle management, consultations, and commands
+   * outside a container are never covered.
    */
   allowEverything: boolean;
-  /** Adds and changes to memory skip the approval card; removals still ask. */
+  /** New entries in this Wisp's own memory skip the approval card; shared user memory, patches, and removals still ask. */
   memoryWithoutAsking: boolean;
   /**
    * Hosts where browser forms are sent without asking, each added from an

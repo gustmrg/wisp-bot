@@ -74,7 +74,20 @@ describe("plugins that connect to the user's own server", () => {
     ]) {
       expect(parsePluginEndpoint(`http://${host}:8123`)).toMatch(/^http:/);
     }
-    for (const host of ["home.example.com", "8.8.8.8", "172.32.0.1", "100.128.0.1", "[2001:db8::1]"]) {
+    for (const host of [
+      "home.example.com",
+      "8.8.8.8",
+      "172.32.0.1",
+      "100.128.0.1",
+      "[2001:db8::1]",
+      "169.254.169.254",
+      "169.254.170.2",
+      "169.254.1.1",
+      "[fd00:ec2::254]",
+      "metadata.google.internal",
+      "metadata.goog",
+      "100.100.100.200",
+    ]) {
       expect(() => parsePluginEndpoint(`http://${host}:8123`)).toThrow(/Use HTTPS/);
     }
     expect(() => parsePluginEndpoint("https://user:pass@home.example.com")).toThrow(/user name or password/);
@@ -82,6 +95,10 @@ describe("plugins that connect to the user's own server", () => {
     expect(() => parsePluginEndpoint("ftp://homeassistant.local")).toThrow(/server address/);
     expect(isLocalHost("localhost")).toBe(true);
     expect(isLocalHost("1234")).toBe(false);
+    expect(isLocalHost("169.254.169.254")).toBe(false);
+    expect(isLocalHost("169.254.0.1")).toBe(false);
+    expect(isLocalHost("fd00:ec2::254")).toBe(false);
+    expect(isLocalHost("metadata.google.internal")).toBe(false);
   });
 
   it("requires the address with the key, tests and stores them together, and shows the address", async () => {

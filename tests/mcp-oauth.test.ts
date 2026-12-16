@@ -25,12 +25,14 @@ describe("McpOAuthProvider authorization redirect", () => {
   }
 
   it.each([
-    "http://auth.example.com/authorize",
+    "http://auth.example.com/authorize?state=abc",
     "file:///etc/passwd",
     "smb://attacker.example/share",
     "vscode://extension/install",
-    "https://user:pass@auth.example.com/authorize",
-  ])("refuses to open an unsafe server-supplied authorization URL: %s", async (url) => {
+    "https://user:pass@auth.example.com/authorize?state=abc",
+    "https://auth.example.com/authorize",
+    "https://auth.example.com/authorize?state=",
+  ])("refuses to open an unsafe or stateless server-supplied authorization URL: %s", async (url) => {
     const { provider, openExternal } = createProvider();
 
     await expect(provider.redirectToAuthorization(new URL(url))).rejects.toMatchObject({
@@ -166,7 +168,7 @@ describe("McpOAuthProvider callback listener", () => {
       openExternal: vi.fn(async () => undefined),
     });
     provider.setInteractiveSignIn(true);
-    await provider.redirectToAuthorization(new URL("https://auth.example.com/authorize"));
+    await provider.redirectToAuthorization(new URL("https://auth.example.com/authorize?state=abc"));
     const pending = provider.waitForCallback();
 
     provider.releaseCallbackServer();
@@ -243,6 +245,7 @@ describe("McpOAuthProvider sign-in on another computer", () => {
     expect(onManual).toHaveBeenCalledWith("https://auth.example.com/authorize?state=abc");
     expect(provider.manualSignInUrl).toBe("https://auth.example.com/authorize?state=abc");
     expect(() => provider.finishWithRedirect("not an address")).toThrow(/not the address/);
+    expect(() => provider.finishWithRedirect(`${redirect}?code=xyz&state=`)).toThrow(/not the address/);
     expect(() => provider.finishWithRedirect(`${redirect}?code=xyz&state=other`)).toThrow(/could not be verified/);
     expect(() => provider.finishWithRedirect("http://127.0.0.1:1/elsewhere?state=abc")).toThrow(/not the address/);
 
@@ -260,6 +263,9 @@ describe("McpOAuthProvider sign-in on another computer", () => {
     await provider.redirectToAuthorization(new URL("https://auth.example.com/authorize?state=abc"));
     const callback = provider.waitForCallback();
 
+    expect((await fetch(`${redirect}?code=xyz`)).status).toBe(400);
+    expect((await fetch(`${redirect}?code=xyz&state=`)).status).toBe(400);
+    expect((await fetch(`${redirect}?code=xyz&state=wrong`)).status).toBe(400);
     expect((await fetch(`${redirect}?code=xyz&state=abc`)).status).toBe(200);
     expect((await callback).get("code")).toBe("xyz");
   });

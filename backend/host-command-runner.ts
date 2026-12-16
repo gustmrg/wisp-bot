@@ -16,7 +16,24 @@ const DEFAULT_MAX_EXITED_PER_SCOPE = 16;
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const INITIAL_LOG_LINES = 20;
 
-const STRIPPED_ENV_KEYS = new Set(["CLAUDE_CODE_OAUTH_TOKEN", "VITE_DEV_SERVER_URL"]);
+const STRIPPED_ENV_KEYS = new Set([
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "VITE_DEV_SERVER_URL",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "OPENAI_API_KEY",
+  "OPENROUTER_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "LINEAR_API_KEY",
+  "BRAVE_API_KEY",
+  "TAVILY_API_KEY",
+  "EXA_API_KEY",
+  "FIRECRAWL_API_KEY",
+  "DEEPSEEK_API_KEY",
+]);
 const STRIPPED_ENV_PREFIXES = ["WISP_", "ELECTRON_"];
 
 export interface HostExecOptions {
@@ -71,8 +88,8 @@ interface ForegroundCommand {
 
 /**
  * Returns the host environment for Wisp commands: keeps the user's native
- * toolchain, PATH, HOME, SSH agent, and locale while stripping Wisp and
- * Electron internal variables.
+ * toolchain, PATH, HOME, SSH agent, and locale while stripping Wisp,
+ * Electron, and well-known ambient credential/secret variables.
  */
 export function hostCommandEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};

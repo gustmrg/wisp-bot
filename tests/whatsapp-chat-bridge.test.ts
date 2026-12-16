@@ -267,6 +267,32 @@ describe("WhatsAppChatBridge", () => {
     bridge.dispose();
   });
 
+  it("bounds oversized inbound WhatsApp messages to MAX_MESSAGE_LENGTH before enqueueing", async () => {
+    const enqueued: string[] = [];
+    const bridge = new WhatsAppChatBridge({
+      enqueueMessage: async (_conversationId, text) => {
+        enqueued.push(text);
+      },
+      sendText: async () => undefined,
+      sendTyping: async () => undefined,
+      typingRefreshMs: 60_000,
+    });
+
+    await bridge.handleInboundMessage("wisp-1", {
+      messageId: "m-huge",
+      chatId: "5511999991111@s.whatsapp.net",
+      senderId: "5511999991111@s.whatsapp.net",
+      fromMe: false,
+      isGroup: false,
+      text: "x".repeat(40_000),
+      timestampMs: Date.now(),
+    });
+
+    expect(enqueued).toHaveLength(1);
+    expect(enqueued[0]!.length).toBe(32_000);
+    bridge.dispose();
+  });
+
   it("round-trips an authorized WhatsApp DM through createBackendRuntime and returns the Wisp reply", async () => {
     const dataDirectory = await makeTempDir();
     let emitConnection: ((update: WhatsAppConnectionUpdate) => void) | undefined;

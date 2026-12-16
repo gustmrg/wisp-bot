@@ -149,6 +149,38 @@ describe("JobRunner", () => {
     expect(harness.recorded.at(-1)).toHaveProperty("sessionFile");
   });
 
+  it("passes pinned MCP tool fingerprints into the unattended grant when provided", async () => {
+    const grants: UnattendedGrant[] = [];
+    const runner = new JobRunner({
+      sessionFactory: {
+        createJobSession: async () => ({
+          sessionFile: undefined,
+          getActiveToolNames: () => [],
+          prompt: async () => undefined,
+          lastAssistantMessage: () => ({ text: "Done", stopReason: "stop" }),
+          usage: () => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }),
+          dispose: vi.fn(),
+        }),
+      },
+      getContext: () => AGENT_CONTEXT,
+      getSelection: async () => ({ providerId: "provider", modelId: "model" }),
+      runUnattended: (grant, run) => {
+        grants.push(grant);
+        return run();
+      },
+      getToolFingerprints: () => new Map([["mcp_srv_list", "fp-123"]]),
+      now: () => NOW,
+    });
+    await runner.run(JOB, setup(async () => ({ text: "Done" })).context);
+    expect(grants).toEqual([
+      {
+        conversationId: "atlas",
+        approvedTools: new Set(["web_search"]),
+        approvedToolFingerprints: new Map([["mcp_srv_list", "fp-123"]]),
+      },
+    ]);
+  });
+
   it("needs a model", async () => {
     const harness = setup(async () => ({ text: "Done" }));
     const runner = new JobRunner({

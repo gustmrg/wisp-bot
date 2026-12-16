@@ -35,6 +35,8 @@ const OWNER_EVENT: HandlerEvent = { sender: { id: OWNER_PRINCIPAL_ID } };
 const DEFAULT_BODY_LIMIT = 2 * 1024 * 1024;
 // Base64 of the largest accepted recording (25 MiB) plus the JSON around it.
 const AUDIO_BODY_LIMIT = 36 * 1024 * 1024;
+/** Maximum size of a single workspace file upload over HTTP (512 MiB). */
+export const MAX_WORKSPACE_UPLOAD_BYTES = 512 * 1024 * 1024;
 const MAX_EVENT_STREAMS = 64;
 const HEARTBEAT_MS = 20_000;
 // A client this far behind is dropped; it reconnects and replays or resyncs.
@@ -133,7 +135,7 @@ const caller = new AsyncLocalStorage<{ deviceId: string }>();
 
 export function createHttpApi(options: HttpApiOptions): HttpApi {
   const { auth, hub, logger } = options;
-  const streams = new Map<ServerResponse, string>();
+  const streams = new Map<ServerResponse, { deviceId: string; cleanup: (reason?: string) => void }>();
   const hostRequests = new Map<string, { deviceId: string; resolve: (response: HostResponse) => void }>();
   const channelsByOperation = new Map<string, string>();
   for (const [operation, channel] of Object.entries(WISP_IPC_CHANNELS)) {
@@ -148,8 +150,20 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
     version: options.version,
     operations: [...channelsByOperation.keys()].sort(),
   };
+  const failHostRequests = (deviceId: string, message: string): void => {
+    for (const [id, pending] of hostRequests) {
+      if (pending.deviceId !== deviceId) continue;
+      hostRequests.delete(id);
+      pending.resolve({ ok: false, message });
+    }
+  };
   auth.onRevoke((deviceId) => {
-    for (const [response, owner] of streams) if (owner === deviceId) response.end();
+    for (const [response, stream] of [...streams]) {
+      if (stream.deviceId !== deviceId) continue;
+      stream.cleanup("The device was revoked.");
+      response.destroy();
+    }
+    failHostRequests(deviceId, "The device was revoked.");
   });
   let publicOrigin = options.publicOrigin;
   let webRoot = options.webRoot;
@@ -175,11 +189,11 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
 
   const authenticate = (request: IncomingMessage): string => {
     const header = request.headers.authorization;
-    if (header?.startsWith("Bearer ")) return auth.authenticate(header.slice("Bearer ".length));
+    if (header?.startsWith("Bearer ")) return auth.authenticate(header.slice("Bearer ".length), "bearer");
     const token = cookiesOf(request).get(ACCESS_COOKIE);
     if (!token) throw unauthorized();
     if (request.method !== "GET" && request.method !== "HEAD") assertSameOriginRequest(request);
-    return auth.authenticate(token);
+    return auth.authenticate(token, "web");
   };
 
   const setSessionCookies = (
@@ -212,6 +226,9 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
   };
 
   const route = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    if (ownOrigin(request).startsWith("https:")) {
+      response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
     checkCaller(request);
     const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
     const method = request.method ?? "GET";
@@ -233,7 +250,11 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
       const body = asRecord(await readJsonBody(request, DEFAULT_BODY_LIMIT));
       const web = body.mode === "web";
       if (web) assertSameOriginRequest(request);
-      const credentials = auth.pair(boundedString(body.code, 64), boundedString(body.deviceName, 128));
+      const credentials = auth.pair(
+        boundedString(body.code, 64),
+        boundedString(body.deviceName, 128),
+        web ? "web" : "bearer",
+      );
       if (!web) {
         sendJson(response, 200, { ok: true, value: credentials });
         return;
@@ -245,18 +266,20 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
     if (path === "/auth/refresh" && method === "POST") {
       const body = asRecord((await readJsonBody(request, DEFAULT_BODY_LIMIT)) ?? {});
       if (body.refreshToken !== undefined) {
-        sendJson(response, 200, { ok: true, value: auth.refresh(boundedString(body.refreshToken, 128)) });
+        sendJson(response, 200, { ok: true, value: auth.refresh(boundedString(body.refreshToken, 128), "bearer") });
         return;
       }
       assertSameOriginRequest(request);
       const token = cookiesOf(request).get(REFRESH_COOKIE);
       try {
         if (!token) throw unauthorized();
-        const credentials = auth.refresh(token);
+        const credentials = auth.refresh(token, "web");
         setSessionCookies(request, response, credentials);
         sendJson(response, 200, { ok: true, value: webSessionOf(credentials) });
       } catch (error) {
-        setSessionCookies(request, response, undefined);
+        if (error instanceof HttpError && error.status === 401) {
+          setSessionCookies(request, response, undefined);
+        }
         throw error;
       }
       return;
@@ -305,6 +328,10 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
       const size = Number(declared);
       if (declared === undefined || !Number.isSafeInteger(size) || size < 0) {
         throw new HttpError(411, "invalid_request", "An upload must declare its size.");
+      }
+      if (size > MAX_WORKSPACE_UPLOAD_BYTES) {
+        if (!request.complete) response.setHeader("Connection", "close");
+        throw new HttpError(413, "payload_too_large", "The uploaded file is too large.");
       }
       const conversationId = boundedString(searchParams.get("conversationId") ?? undefined, 128);
       const name = boundedString(searchParams.get("name") ?? undefined, 255);
@@ -356,42 +383,44 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
     };
     // The stream is authorized once; only revocation ends it. Access token
     // expiry does not: the client refreshes for its next request instead.
-    streams.set(response, deviceId);
     const subscription = hub.subscribe(cursor, writeEvent);
+    const heartbeat = setInterval(() => write(": keep-alive\n\n"), HEARTBEAT_MS);
+    let cleaned = false;
+    const cleanup = (reason = "The app disconnected."): void => {
+      if (cleaned) return;
+      cleaned = true;
+      clearInterval(heartbeat);
+      subscription.unsubscribe();
+      streams.delete(response);
+      response.off("close", onClose);
+      request.off("close", onClose);
+      // Nothing can answer this device's requests once its last stream is gone.
+      if (![...streams.values()].some((stream) => stream.deviceId === deviceId)) {
+        failHostRequests(deviceId, reason);
+      }
+    };
+    const onClose = (): void => cleanup();
+    streams.set(response, { deviceId, cleanup });
     write("retry: 2000\n\n");
     // Without this, a client has no cursor until the first event, and a drop before then would make it reload.
     if (cursor === undefined) write(`id: ${hub.cursor}\n\n`);
     if (subscription.resync) writeResync();
     for (const event of subscription.replay) writeEvent(event);
-    const heartbeat = setInterval(() => write(": keep-alive\n\n"), HEARTBEAT_MS);
-    const cleanup = (): void => {
-      clearInterval(heartbeat);
-      subscription.unsubscribe();
-      streams.delete(response);
-      // Nothing can answer this device's requests once its last stream is gone.
-      if (![...streams.values()].includes(deviceId)) {
-        for (const [id, pending] of hostRequests) {
-          if (pending.deviceId !== deviceId) continue;
-          hostRequests.delete(id);
-          pending.resolve({ ok: false, message: "The app disconnected." });
-        }
-      }
-    };
-    response.once("close", cleanup);
-    request.once("close", cleanup);
+    response.once("close", onClose);
+    request.once("close", onClose);
   };
 
   return {
     authorizeUpgrade(request) {
       checkCaller(request);
       const header = request.headers.authorization;
-      if (header?.startsWith("Bearer ")) return auth.authenticate(header.slice("Bearer ".length));
+      if (header?.startsWith("Bearer ")) return auth.authenticate(header.slice("Bearer ".length), "bearer");
       const token = cookiesOf(request).get(ACCESS_COOKIE);
       if (!token) throw unauthorized();
       if (request.headers.origin !== ownOrigin(request)) {
         throw new HttpError(403, "forbidden", "This request must come from the Wisp app.");
       }
-      return auth.authenticate(token);
+      return auth.authenticate(token, "web");
     },
     callerDevice() {
       const deviceId = caller.getStore()?.deviceId;
@@ -405,7 +434,7 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
       if (!deviceId || (!requestOptions?.device && !auth.isLocal(deviceId))) {
         throw new WispBackendError("unsupported", unsupported);
       }
-      const targets = [...streams].filter(([, owner]) => owner === deviceId).map(([response]) => response);
+      const targets = [...streams].filter(([, stream]) => stream.deviceId === deviceId).map(([response]) => response);
       if (targets.length === 0) {
         throw new WispBackendError("unavailable", "Wisp is not connected to the app on this computer.", true);
       }
@@ -430,7 +459,7 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
     },
     handle(request, response) {
       route(request, response).catch((error: unknown) => {
-        if (response.headersSent) {
+        if (response.headersSent || response.destroyed) {
           response.destroy();
           return;
         }
@@ -446,7 +475,10 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
       });
     },
     closeStreams() {
-      for (const response of streams.keys()) response.end();
+      for (const [response, stream] of [...streams]) {
+        stream.cleanup();
+        response.end();
+      }
       streams.clear();
     },
     setPublicAccess(access) {

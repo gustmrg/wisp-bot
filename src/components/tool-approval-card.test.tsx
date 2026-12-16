@@ -188,6 +188,32 @@ describe("ToolApprovalCard", () => {
     expect(approvalWispName(chiefChat, {}, { chief: chiefChat.wisp, atlas: atlasWisp })).toBe("Chief");
   });
 
+  it("renders a consultation approval card with message preview and no lasting choices", async () => {
+    const user = userEvent.setup();
+    const onResolve = vi.fn();
+    const request: ToolApprovalRequest = {
+      approvalId: "approval-consult",
+      conversationId: "chief",
+      toolCallId: "tool-consult",
+      toolName: "ask_wisp",
+      category: "consult_wisp",
+      scope: { kind: "wisp", display: "Builder" },
+      summary: "Consult Builder (has access to: commands, project folder)",
+      preview: "Run npm test and summarize failures.",
+      expiresAt: "2026-10-11T12:01:00.000Z",
+    };
+    render(<ToolApprovalCard request={request} wispName="Chief" onResolve={onResolve} />);
+
+    expect(approvalAsk(request)).toBe("wants to consult Builder");
+    expect(screen.getByText("Consult Builder?")).toBeVisible();
+    expect(screen.getByText("Consult Builder (has access to: commands, project folder)")).toBeVisible();
+    expect(screen.getByLabelText("Consultation message")).toHaveTextContent("Run npm test and summarize failures.");
+    expect(screen.queryByRole("button", { name: /Always/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /block/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(onResolve).toHaveBeenCalledWith("allow_once");
+  });
+
   it("asks to confirm deleting a Wisp, as deleting it from its settings does", async () => {
     const user = userEvent.setup();
     const onResolve = vi.fn();

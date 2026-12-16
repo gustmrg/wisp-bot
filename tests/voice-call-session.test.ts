@@ -214,8 +214,10 @@ describe("CallSession", () => {
   it("reports a reply that could not be spoken and keeps listening", async () => {
     const call = createCall({
       tts: {
-        async *stream() {
-          throw new Error("socket hang up");
+        stream() {
+          return {
+            [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new Error("socket hang up")) }),
+          };
         },
       },
     });

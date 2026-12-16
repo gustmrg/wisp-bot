@@ -6,6 +6,8 @@ import type { StructuredLogger } from "./structured-logger.js";
 import type { WhatsAppInboundMessage } from "./whatsapp-transport.js";
 
 const DEFAULT_TYPING_REFRESH_MS = 8_000;
+/** Matches the backend message length limit enforced on client-originated messages. */
+export const MAX_MESSAGE_LENGTH = 32_000;
 
 export interface WhatsAppChatBridgeOptions {
   /** Enqueues an inbound WhatsApp message into the Wisp's real conversation under `requestId`. */
@@ -58,7 +60,9 @@ export class WhatsAppChatBridge {
   /** Accepts an authorized inbound WhatsApp DM and enqueues it for the Wisp. */
   async handleInboundMessage(conversationId: string, message: WhatsAppInboundMessage): Promise<void> {
     if (this.disposed) return;
-    const text = message.text?.trim();
+    const trimmed = message.text?.trim();
+    if (!trimmed) return;
+    const text = boundMessageLength(trimmed);
     if (!text) return;
 
     const requestId = this.createId();
@@ -255,4 +259,12 @@ export class WhatsAppChatBridge {
 
 function chatKey(conversationId: string, chatId: string): string {
   return `${conversationId}\0${chatId}`;
+}
+
+function boundMessageLength(text: string): string {
+  if (text.length <= MAX_MESSAGE_LENGTH) return text;
+  let end = MAX_MESSAGE_LENGTH;
+  const lastCode = text.charCodeAt(end - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) end -= 1;
+  return text.slice(0, end).trimEnd();
 }

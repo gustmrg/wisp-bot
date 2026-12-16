@@ -52,6 +52,8 @@ export const WORKSPACE_SETTINGS_FILE = "workspace-settings.json";
 const MAX_NAME_ATTEMPTS = 100;
 /** Most files a workspace's file list holds, so even a huge checkout stays quick to search. */
 export const MAX_LISTED_WORKSPACE_FILES = 50_000;
+/** Most bytes read from a single `.gitignore` or `.git/info/exclude` file during listing. */
+const MAX_IGNORE_FILE_BYTES = 256 * 1024;
 /** Folders never listed, ignored by Git or not: a repository's history and installed packages. */
 const UNLISTED_DIRECTORIES = new Set([".git", "node_modules"]);
 /** How long a workspace's file list is reused for searches. */
@@ -104,9 +106,16 @@ export async function listWorkspaceFiles(workspaceDirectory: string): Promise<Re
       continue;
     }
     const scopes = [...inherited];
-    const ruleFiles = [".gitignore", ...(entries.some((entry) => entry.name === ".git") ? [".git/info/exclude"] : [])];
+    const hasGitDirectory = entries.some((entry) => entry.name === ".git" && entry.isDirectory());
+    const ruleFiles = [".gitignore"];
+    if (hasGitDirectory) {
+      const gitInfo = await lstat(path.join(directory, ".git", "info")).catch(() => null);
+      if (gitInfo && !gitInfo.isSymbolicLink() && gitInfo.isDirectory()) {
+        ruleFiles.push(".git/info/exclude");
+      }
+    }
     for (const ruleFile of ruleFiles) {
-      const text = await readFile(path.join(directory, ruleFile), "utf8").catch(() => null);
+      const text = await readBoundedRegularFile(path.join(directory, ruleFile), MAX_IGNORE_FILE_BYTES);
       if (text) scopes.push({ folder, rules: ignore().add(text) });
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
@@ -131,6 +140,42 @@ function isIgnored(relative: string, isDirectory: boolean, scopes: ReadonlyArray
     else if (result.unignored) ignored = false;
   }
   return ignored;
+}
+
+/**
+ * Reads at most `maxBytes` of UTF-8 from a regular, non-symlink file so a
+ * symlinked or oversized ignore file cannot escape the workspace or exhaust RAM.
+ */
+async function readBoundedRegularFile(filePath: string, maxBytes: number): Promise<string | null> {
+  const linkInfo = await lstat(filePath).catch(() => null);
+  if (!linkInfo || linkInfo.isSymbolicLink() || !linkInfo.isFile()) return null;
+  let handle;
+  try {
+    handle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch {
+    return null;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) return null;
+    const limit = Math.min(info.size, maxBytes);
+    if (limit <= 0) return "";
+    const buffer = Buffer.allocUnsafe(limit);
+    let offset = 0;
+    while (offset < limit) {
+      const { bytesRead } = await handle.read(buffer, offset, limit - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    return buffer
+      .subarray(0, offset)
+      .toString("utf8")
+      .replace(/\uFFFD$/u, "");
+  } catch {
+    return null;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 }
 
 /**

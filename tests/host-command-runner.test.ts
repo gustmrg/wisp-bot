@@ -47,6 +47,36 @@ describe("hostCommandEnv", () => {
       SSH_AUTH_SOCK: "/tmp/ssh.sock",
     });
   });
+
+  it("strips well-known ambient API keys and cloud secret variables while keeping user toolchain variables", () => {
+    const env = hostCommandEnv({
+      PATH: "/usr/bin",
+      HOME: "/home/wisp",
+      USERPROFILE: "C:\\Users\\wisp",
+      LANG: "en_US.UTF-8",
+      ANTHROPIC_API_KEY: "sk-ant-1",
+      ANTHROPIC_AUTH_TOKEN: "tok-ant",
+      OPENAI_API_KEY: "sk-openai",
+      OPENROUTER_API_KEY: "sk-or",
+      GEMINI_API_KEY: "gem-key",
+      GOOGLE_API_KEY: "goog-key",
+      AWS_SECRET_ACCESS_KEY: "aws-secret",
+      aws_session_token: "aws-session",
+      LINEAR_API_KEY: "lin_api",
+      BRAVE_API_KEY: "brave-key",
+      TAVILY_API_KEY: "tavily-key",
+      EXA_API_KEY: "exa-key",
+      FIRECRAWL_API_KEY: "fc-key",
+      DEEPSEEK_API_KEY: "ds-key",
+    });
+
+    expect(env).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/wisp",
+      USERPROFILE: "C:\\Users\\wisp",
+      LANG: "en_US.UTF-8",
+    });
+  });
 });
 
 describe("HostCommandRunner", () => {

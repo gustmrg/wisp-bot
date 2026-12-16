@@ -57,6 +57,7 @@ async function setup(options: { webRoot?: boolean; publicOrigin?: string } = {})
   const webRoot = path.join(root, "web");
   await mkdir(path.join(webRoot, "assets"), { recursive: true });
   await writeFile(path.join(webRoot, "index.html"), "<!doctype html><title>Wisp</title>");
+  await writeFile(path.join(webRoot, "favicon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'></svg>");
   await writeFile(path.join(webRoot, "sw.js"), "self.addEventListener('fetch', () => {});");
   await writeFile(path.join(webRoot, "assets", "main-abc123.js"), "console.log('app');");
   await writeFile(path.join(root, "secret.txt"), "outside the web root");
@@ -92,7 +93,12 @@ describe("browser app", () => {
     expect(index.body).toContain("<title>Wisp</title>");
     expect(index.headers["content-security-policy"]).toContain("connect-src 'self'");
     expect(index.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(index.headers["x-frame-options"]).toBe("DENY");
     expect(index.headers["cache-control"]).toBe("no-cache");
+    const svg = await send(server, { path: "/favicon.svg" });
+    expect(svg.status).toBe(200);
+    expect(svg.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+    expect(svg.headers["x-frame-options"]).toBe("DENY");
     expect((await send(server, { path: "/chats/atlas" })).body).toContain("<title>Wisp</title>");
     for (const outside of ["/../secret.txt", "/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt"]) {
       expect((await send(server, { path: outside })).body, outside).not.toContain("outside the web root");
@@ -201,6 +207,9 @@ describe("browser app", () => {
     expect(await refused(call({}))).toBe(401);
     expect(await refused(call({ Cookie: jar }))).toBe(403);
     expect(await refused(call({ Cookie: jar, Origin: "https://attacker.example" }))).toBe(403);
+    // A browser's token only works as its cookie, never as a bearer token.
+    const accessToken = /wisp_access=([^;]+)/.exec(jar)?.[1] ?? "";
+    expect(await refused(call({ Authorization: `Bearer ${accessToken}` }))).toBe(401);
     // The call opens, then ends because the conversation is no Wisp's.
     const socket = call({ Cookie: jar, Origin: origin });
     const ended = await new Promise<{ type: string; reason?: string }>((resolve) =>
@@ -219,6 +228,9 @@ describe("browser app", () => {
       body: { code: await code(), deviceName: "Phone", mode: "web" },
     });
     expect(paired.status).toBe(200);
+    expect(paired.headers["strict-transport-security"]).toBe("max-age=31536000; includeSubDomains");
     expect((paired.headers["set-cookie"] as string[]).every((cookie) => cookie.includes("Secure"))).toBe(true);
+    const webIndex = await send(server, { path: "/", headers: { Host: "wisp.example.ts.net" } });
+    expect(webIndex.headers["strict-transport-security"]).toBe("max-age=31536000; includeSubDomains");
   });
 });

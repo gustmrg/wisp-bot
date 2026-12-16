@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 describe("Linear polling trigger (linear_issue_updated)", () => {
-  const trigger = linear.triggers?.find((t) => t.id === "linear_issue_updated")!;
+  const trigger = (linear.triggers ?? []).find((t) => t.id === "linear_issue_updated")!;
 
   it("summarizes config without exposing secrets", () => {
     expect(trigger.summarizeConfig({ assignee: "me", teamId: "team-1" })).toBe("Assigned to me · Team team-1");

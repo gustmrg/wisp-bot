@@ -24,7 +24,7 @@ export async function startAdminSocket(dataDirectory: string, handle: AdminHandl
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const server = createServer((request, response) => {
+  const server = createServer({ headersTimeout: 15_000, requestTimeout: 0 }, (request, response) => {
     void (async () => {
       if (request.method !== "POST" || request.url !== "/admin") {
         throw new HttpError(404, "not_found", "Unknown administrative request.");
@@ -38,6 +38,10 @@ export async function startAdminSocket(dataDirectory: string, handle: AdminHandl
       };
       sendJson(response, 200, { ok: true, value: (await handle(command)) ?? {} });
     })().catch((error: unknown) => {
+      if (response.headersSent || response.destroyed) {
+        response.destroy();
+        return;
+      }
       sendError(
         response,
         error instanceof HttpError ? error : new HttpError(500, "internal_error", "The administrative command failed."),
@@ -51,7 +55,12 @@ export async function startAdminSocket(dataDirectory: string, handle: AdminHandl
       resolve();
     });
   });
-  await chmod(socketPath, 0o600);
+  try {
+    await chmod(socketPath, 0o600);
+  } catch (error) {
+    server.close();
+    throw error;
+  }
   return server;
 }
 

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { BROWSER_IDLE_MS, BROWSER_SCREENSHOTS_DIRECTORY, type ContainerRuntimeStatus } from "../shared/execution.js";
 import { CREDENTIAL_FIELD_KINDS, type CredentialFieldKind, type ToolActionCategory } from "../shared/tool-policy.js";
 import { WispBackendError } from "./backend-error.js";
+import { assertAllowedBrowserUrl } from "./browser-driver.js";
 import { readExecutionSettings, type ExecutionSettings, type ExecutionWisp } from "./execution-service.js";
 import { BROWSER_PROFILE_DIRECTORY, type BrowserProcess, type HostBrowserManager } from "./host-browser-manager.js";
 import {
@@ -182,6 +183,23 @@ export function purchaseAction(
   return undefined;
 }
 
+/** Whether the page or target element changed between the pre-approval check and execution. */
+function elementChanged(before: ElementInfo, after: ElementInfo): boolean {
+  if ((before.url ?? "") !== (after.url ?? "")) return true;
+  if (before.kind !== after.kind || before.label !== after.label) return true;
+  if (Boolean(before.form) !== Boolean(after.form)) return true;
+  if (before.form && after.form) {
+    if (
+      before.form.method !== after.form.method ||
+      before.form.password !== after.form.password ||
+      (before.form.action ?? "") !== (after.form.action ?? "")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** A form sent with GET without a password only asks for a page, like a search; anything else may change something. */
 function sendsData(form: ElementInfo["form"]): boolean {
   return !form || form.method !== "get" || form.password;
@@ -201,7 +219,10 @@ class BrowserSession {
   private holds = 0;
   ended = false;
 
-  constructor(private readonly onIdle: () => void) {}
+  constructor(
+    private readonly onIdle: () => void,
+    readonly allowLocalNetwork: boolean,
+  ) {}
 
   /** Keeps the browser from closing as unused until `waiting` settles. */
   async keepOpen<T>(waiting: Promise<T>): Promise<T> {
@@ -345,6 +366,7 @@ export class BrowserService implements IntegrationToolSource {
         BROWSER_TOOL,
         runtime.name,
         settings.browserPersistentProfile ? "persistent-profile" : "ephemeral-profile",
+        settings.localNetwork ? "local-network" : "public-network",
       ]),
     };
   }
@@ -376,13 +398,16 @@ export class BrowserService implements IntegrationToolSource {
     }
     const existing = this.sessions.get(wisp.storageId);
     if (existing) {
-      return existing.then((session) => {
-        if (!session.ended) return session;
-        if (this.sessions.get(wisp.storageId) === existing) this.sessions.delete(wisp.storageId);
+      return existing.then(async (session) => {
+        if (!session.ended && session.allowLocalNetwork === settings.localNetwork) return session;
+        if (this.sessions.get(wisp.storageId) === existing) {
+          if (!session.ended) await this.close(wisp.storageId);
+          else this.sessions.delete(wisp.storageId);
+        }
         return this.session(wisp, settings, signal);
       });
     }
-    const session = new BrowserSession(() => void this.close(wisp.storageId));
+    const session = new BrowserSession(() => void this.close(wisp.storageId), settings.localNetwork);
     const started = this.options.manager
       .startBrowser(
         {
@@ -391,6 +416,7 @@ export class BrowserService implements IntegrationToolSource {
           ...(settings.browserPersistentProfile
             ? { profileDirectory: path.join(wisp.configDirectory, BROWSER_PROFILE_DIRECTORY) }
             : {}),
+          ...(settings.localNetwork ? { allowLocalNetwork: true } : {}),
         },
         { onStdout: (data) => session.receive(data) },
         signal,
@@ -440,7 +466,7 @@ export class BrowserService implements IntegrationToolSource {
           });
           throw new WispBackendError("tool_blocked", PURCHASE_REFUSAL);
         };
-        const request = parseBrowserParams(params);
+        const request = parseBrowserParams(params, settings.localNetwork);
         const session = () => this.session(wisp, settings, signal);
         if (request.action === "sign_in") {
           const browser = await session();
@@ -488,7 +514,10 @@ export class BrowserService implements IntegrationToolSource {
               "Passwords are typed only with action=sign_in, where the user fills them in on a card you never see.",
             );
           }
-          const sensitive = request.action === "select" ? undefined : sensitiveAction(request, info);
+          const sensitive =
+            request.action === "select"
+              ? undefined
+              : sensitiveAction(request, info, { persistentProfile: settings.browserPersistentProfile });
           await authorize(
             sensitive ? "browser_submit" : "browser",
             sensitive ??
@@ -497,6 +526,17 @@ export class BrowserService implements IntegrationToolSource {
                 : `${request.action === "click" ? "Click" : "Type in a field"} on ${host || "a page"}`),
             host,
           );
+          if (sensitive) {
+            const rechecked = await (await session()).request<ElementInfo>(
+              { action: "describe", ref: request.ref },
+              signal,
+            );
+            if (elementChanged(info, rechecked)) {
+              throw new Error(
+                "The page or element changed while waiting for approval. Take a new snapshot and try again.",
+              );
+            }
+          }
         } else {
           const host = request.action === "open" ? hostOf(request.url) : "";
           if (request.action === "open" && isCheckoutAddress(request.url)) {
@@ -554,22 +594,14 @@ type BrowserRequest =
 const REF_MESSAGE = "Give the ref of an element from the latest snapshot, such as e12.";
 
 /** The schema checks each field; this checks which fields the action needs. */
-function parseBrowserParams(params: BrowserParams): BrowserRequest {
+function parseBrowserParams(params: BrowserParams, allowLocalNetwork = false): BrowserRequest {
   const ref = () => {
     if (params.ref === undefined) throw new Error(REF_MESSAGE);
     return params.ref;
   };
   switch (params.action) {
     case "open": {
-      let url: URL;
-      try {
-        url = new URL(params.url ?? "");
-      } catch {
-        throw new Error("Give the full address of the page to open, starting with https://.");
-      }
-      if (url.protocol !== "https:" && url.protocol !== "http:") {
-        throw new Error("Only http and https addresses can be opened.");
-      }
+      const url = assertAllowedBrowserUrl(params.url ?? "", { allowLocalNetwork });
       return { action: "open", url: url.href };
     }
     case "snapshot":
@@ -623,16 +655,22 @@ const BROWSER_SUMMARIES: Record<
 /**
  * What the user must approve before a click or typing, or undefined when it
  * only reads or navigates: a form sent with POST, or with a password, sends
- * what was typed. Ordinary buttons (tabs, menus, banners) run without asking.
+ * what was typed. Ordinary buttons (tabs, menus, banners) run without asking
+ * in ephemeral sessions, while persistent profiles also ask before clicking
+ * non-link buttons that could trigger authenticated actions.
  */
 export function sensitiveAction(
   request: { action: "click" } | { action: "type"; submit: boolean },
   info: ElementInfo,
+  options?: { persistentProfile?: boolean },
 ): string | undefined {
   const host = hostOf(info.url) || "a page";
   const label = info.label ? `“${info.label}”` : "";
   if (request.action === "click") {
     if (info.kind === "submit" && sendsData(info.form)) return `Send a form with ${label || "its button"} on ${host}`;
+    if (options?.persistentProfile && info.kind === "button") {
+      return `Click ${label || "a button"} on ${host}`;
+    }
     return undefined;
   }
   if (request.submit && sendsData(info.form)) return `Type in ${label || "a field"} and send it on ${host}`;

@@ -17,6 +17,7 @@ import {
 } from "../shared/plugins.js";
 import { getToolMetadata } from "../shared/tool-catalog.js";
 import { WispBackendError } from "./backend-error.js";
+import { classifyBrowserHost } from "./browser-driver.js";
 
 export function pluginRecord(value: unknown, keys?: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalidPluginRequest();
@@ -72,19 +73,26 @@ const LOCAL_SUFFIXES = [".local", ".lan", ".home", ".internal", ".home.arpa", ".
 
 /** Hosts on this network or a tailnet, where HTTP does not cross the internet. */
 export function isLocalHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
+  if (!host) return false;
+  // Never treat cloud metadata endpoints (e.g. 169.254.169.254, fd00:ec2::254, metadata.google.internal) as local.
+  if (classifyBrowserHost(host) === "metadata") return false;
   if (host === "localhost" || LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
   // A single-label name, such as "homeassistant", only resolves on the local network.
   if (/^[a-z0-9-]+$/.test(host) && !/^\d+$/.test(host)) return true;
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    const [a, b, c, d] = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+    // Exclude link-local 169.254.0.0/16 (used by cloud metadata services).
     return (
       a === 10 ||
       a === 127 ||
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
-      (a === 169 && b === 254) ||
       // Tailscale and other carrier-grade NAT addresses.
       (a === 100 && b >= 64 && b <= 127)
     );

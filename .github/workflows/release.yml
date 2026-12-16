@@ -82,7 +82,7 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
+      - run: npm run build:all
       - run: npm run audit:prod
       - run: npm sbom --omit=dev --sbom-format=cyclonedx > wisp-bot-sbom.cdx.json
       - uses: actions/upload-artifact@v7
@@ -181,7 +181,7 @@ jobs:
       - run: npm ci
       - run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
       # Choosing the C library of optional dependencies (--libc) needs npm 11.
-      - run: npm install --global npm@^11.5.1
+      - run: npm install --global npm@11.5.1
       - run: npm run package:server
       - run: node scripts/package-server-archive.mjs --arch ${{ matrix.arch }}
       - name: Check the archive without Node.js
@@ -234,6 +234,9 @@ jobs:
   release:
     needs: [version, verify, package, server-archive]
     runs-on: ubuntu-latest
+    # Recommended: store RELEASE_DEPLOY_KEY in a dedicated GitHub Environment
+    # (for example, `environment: release`) restricted to `main` with required
+    # reviewers once configured in repository settings.
     permissions:
       contents: write
     steps:
@@ -248,7 +251,15 @@ jobs:
       - name: Commit and tag the version
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          PREVIEW_BRANCH: ${{ inputs.preview_branch }}
         run: |
+          # Defense in depth: re-verify branch and preview intent before pushing.
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            if [[ "$VERSION" != *-* || "$PREVIEW_BRANCH" != true ]]; then
+              echo "::error::Refusing to release v$VERSION from $GITHUB_REF without preview_branch=true."
+              exit 1
+            fi
+          fi
           npm version "$VERSION" --no-git-tag-version --allow-same-version
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -260,6 +271,10 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             git push origin "refs/tags/v$VERSION"
           else
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "::error::Refusing to push non-beta release v$VERSION to main from $GITHUB_REF."
+              exit 1
+            fi
             # Atomic, so main and the tag move together or not at all. A push to
             # main during the run makes this fail rather than overwrite it.
             git push --atomic origin "HEAD:refs/heads/main" "refs/tags/v$VERSION"

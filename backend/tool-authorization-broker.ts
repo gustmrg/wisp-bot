@@ -64,12 +64,20 @@ export interface ToolAuthorizationRequest {
       | "wisp";
     value: string;
   };
-  /** Content the user must see to decide; only sent for skill and memory changes. */
+  /** Content the user must see to decide; sent for skill, memory, and consultation approvals. */
   preview?: string;
   /** The fields a sign-in card asks for; only sent for browser_credential, through requestCredential. */
   credential?: { fields: ReadonlyArray<CredentialFieldKind> };
-  /** A memory change that removes an entry, which always asks unless autonomous mode covers it. */
+  /** A memory change that removes an entry. */
   removesMemory?: boolean;
+  /** A memory change that targets shared user memory ("About you") or patches/removes existing entries. */
+  modifiesSharedOrExistingMemory?: boolean;
+  /** Set when an integration call sends workspace files (e.g. wisp-file:); never auto-approved unattended or under Allow everything. */
+  sendsWorkspaceFiles?: boolean;
+  /** When true, autonomous mode ("Allow everything") cannot auto-approve this action (e.g. modifying a skill used by an active job). */
+  requiresApproval?: boolean;
+  /** Current definition fingerprint for dynamic MCP tools, verified against job-pinned fingerprints during unattended runs. */
+  toolFingerprint?: string;
   /** The job the user must see to decide; only sent for job approvals. */
   job?: JobApprovalDetails;
   /** The polling trigger the user must see to decide; only sent for trigger approvals. */
@@ -117,6 +125,8 @@ const NO_WISP_POLICIES: WispToolPolicySource = {
 export interface UnattendedGrant {
   conversationId: string;
   approvedTools: ReadonlySet<string>;
+  /** Pinned MCP tool fingerprints (tool alias -> fingerprint) captured when the job was approved. */
+  approvedToolFingerprints?: ReadonlyMap<string, string>;
 }
 
 interface PendingApproval {
@@ -274,11 +284,20 @@ export class ToolAuthorizationBroker {
         behavior === "ask" &&
         effectiveAction.category === "save_memory" &&
         wisp.memoryWithoutAsking &&
-        !effectiveAction.removesMemory
-      )
+        !effectiveAction.removesMemory &&
+        !effectiveAction.modifiesSharedOrExistingMemory &&
+        effectiveAction.scope.value === "This Wisp"
+      ) {
         behavior = "allow";
+      }
       // Unattended job runs use only the tools approved with the job, never autonomous mode.
-      everything = !unattended && behavior === "ask" && allowsEverything(wisp, effectiveAction.category);
+      // Calls sending workspace files, altering job-referenced skills, or touching shared user memory always ask.
+      const blocksAllowEverything =
+        Boolean(effectiveAction.sendsWorkspaceFiles) ||
+        Boolean(effectiveAction.requiresApproval) ||
+        (effectiveAction.category === "save_memory" && effectiveAction.scope.value.startsWith("About you"));
+      everything =
+        !unattended && !blocksAllowEverything && behavior === "ask" && allowsEverything(wisp, effectiveAction.category);
     }
     if (everything) {
       this.auditDecision(actionId, effectiveAction, behavior, "allow_everything", "user", "allowed");
@@ -293,27 +312,34 @@ export class ToolAuthorizationBroker {
       return Promise.reject(new WispBackendError("tool_blocked", "This tool action is blocked by policy."));
     }
     if (unattended) {
-      // Skill, memory, job and Wisp changes are reviewed one by one, so no grant covers them.
+      // Skill, memory, job, Wisp management/consultation changes and workspace file exfiltration
+      // are reviewed interactively, so no unattended grant ever covers them.
+      const pinnedFingerprint = unattended.approvedToolFingerprints?.get(effectiveAction.toolName);
+      const fingerprintMatches =
+        pinnedFingerprint === undefined || effectiveAction.toolFingerprint === pinnedFingerprint;
       const approved =
         unattended.conversationId === effectiveAction.conversationId &&
+        !effectiveAction.sendsWorkspaceFiles &&
         effectiveAction.category !== "save_skill" &&
         effectiveAction.category !== "save_memory" &&
         effectiveAction.category !== "schedule_job" &&
         effectiveAction.category !== "manage_trigger" &&
         effectiveAction.category !== "manage_wisp" &&
         effectiveAction.category !== "browser_credential" &&
-        unattended.approvedTools.has(effectiveAction.toolName);
+        effectiveAction.category !== "consult_wisp" &&
+        unattended.approvedTools.has(effectiveAction.toolName) &&
+        fingerprintMatches;
       if (approved) {
         this.auditDecision(actionId, effectiveAction, behavior, "allow", "user", "allowed");
         return Promise.resolve(undefined);
       }
       this.auditDecision(actionId, effectiveAction, behavior, "block", "system", "blocked");
-      return Promise.reject(
-        new WispBackendError(
-          "tool_blocked",
-          "No one is present to approve this action, and it was not approved with the job.",
-        ),
-      );
+      const reason = effectiveAction.sendsWorkspaceFiles
+        ? "Unattended runs cannot send workspace files without interactive approval."
+        : !fingerprintMatches
+          ? "This tool's definition changed since the job was approved."
+          : "No one is present to approve this action, and it was not approved with the job.";
+      return Promise.reject(new WispBackendError("tool_blocked", reason));
     }
     const integrationTool =
       (effectiveAction.category === "integration_call" || effectiveAction.category === "external_write") &&
@@ -326,13 +352,15 @@ export class ToolAuthorizationBroker {
       return Promise.resolve(undefined);
     }
     const offerSite = site && allowedSites.length < MAX_BROWSER_SUBMIT_SITES ? site : undefined;
-    if (integrationTool && effectiveAction.alwaysAllowed) {
+    if (integrationTool && effectiveAction.alwaysAllowed && !effectiveAction.sendsWorkspaceFiles) {
       // The user's earlier "Always allow" for this tool or integration and Wisp answers the prompt.
       this.auditDecision(actionId, effectiveAction, behavior, "allow_always", "user", "allowed");
       return Promise.resolve(undefined);
     }
-    const rememberApproval = integrationTool ? effectiveAction.rememberApproval : undefined;
-    const rememberIntegration = integrationTool ? effectiveAction.rememberIntegration : undefined;
+    const rememberApproval =
+      integrationTool && !effectiveAction.sendsWorkspaceFiles ? effectiveAction.rememberApproval : undefined;
+    const rememberIntegration =
+      integrationTool && !effectiveAction.sendsWorkspaceFiles ? effectiveAction.rememberIntegration : undefined;
     const windowId = this.selectWindowId();
     if (windowId === null) {
       this.auditDecision(actionId, effectiveAction, behavior, "block", "system", "blocked");
@@ -631,7 +659,7 @@ export function evaluateToolPolicy(
   if (category === "save_memory") {
     return scopeKind === "memory" ? "ask" : "block";
   }
-  if (category === "manage_wisp") {
+  if (category === "manage_wisp" || category === "consult_wisp") {
     return scopeKind === "wisp" ? "ask" : "block";
   }
   return "block";

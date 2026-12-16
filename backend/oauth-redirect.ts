@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import { WispBackendError } from "./backend-error.js";
@@ -133,6 +134,12 @@ export class OAuthRedirectReceiver {
     }
     const url = authorizationUrl.toString();
     const state = authorizationUrl.searchParams.get("state") ?? "";
+    if (!state) {
+      throw new WispBackendError(
+        "invalid_configuration",
+        "The sign-in server returned an authorization URL without a state parameter.",
+      );
+    }
     this.state = state;
     const browser = this.browser;
     if (browser.kind === "relay") {
@@ -182,7 +189,7 @@ export class OAuthRedirectReceiver {
     } catch {
       throw new WispBackendError("invalid_request", "That is not the address the sign-in sent you to.");
     }
-    if (url.pathname !== CALLBACK_PATH || !url.searchParams.has("state")) {
+    if (url.pathname !== CALLBACK_PATH || !url.searchParams.get("state")) {
       throw new WispBackendError("invalid_request", "That is not the address the sign-in sent you to.");
     }
     const failure = this.resolve(url.searchParams);
@@ -258,11 +265,22 @@ export class OAuthRedirectReceiver {
   private resolve(params: URLSearchParams): string | undefined {
     const pending = this.pending;
     if (!pending) return "This sign-in is no longer active.";
-    if (this.state && params.get("state") !== this.state) return "The sign-in response could not be verified.";
+    const expected = this.state;
+    const received = params.get("state");
+    if (!expected || !received || !statesEqual(expected, received)) {
+      return "The sign-in response could not be verified.";
+    }
     clearTimeout(pending.timer);
     this.pending = undefined;
     this.manualUrl = undefined;
     pending.resolve(params);
     return undefined;
   }
+}
+
+/** Constant-time equality over SHA-256 digests so state checks never fail open or leak length. */
+function statesEqual(expected: string, received: string): boolean {
+  const a = createHash("sha256").update(expected, "utf8").digest();
+  const b = createHash("sha256").update(received, "utf8").digest();
+  return timingSafeEqual(a, b);
 }

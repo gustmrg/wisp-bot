@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import {
@@ -22,15 +23,59 @@ const NOT_READY_TTL_MS = 5_000;
 
 export { claudeCodeUnavailableMessage };
 
-/** The first `claude` on PATH, as an absolute path, or undefined. */
-export async function findClaudeCode(searchPath = process.env.PATH ?? ""): Promise<string | undefined> {
-  for (const directory of searchPath.split(path.delimiter).filter(Boolean)) {
-    const candidate = path.join(directory, process.platform === "win32" ? "claude.exe" : "claude");
-    try {
-      await access(candidate, constants.X_OK);
-      return candidate;
-    } catch {
-      // Not here.
+export interface FindClaudeCodeOptions {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  homedir?: string;
+  access?: (file: string, mode?: number) => Promise<void>;
+}
+
+/**
+ * The first `claude` on PATH (or standard user/system install directories that
+ * GUI launchers often omit from PATH), as an absolute path, or undefined.
+ */
+export async function findClaudeCode(
+  searchPath?: string,
+  options: FindClaudeCodeOptions = {},
+): Promise<string | undefined> {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const check = options.access ?? access;
+  const isWin = platform === "win32";
+  const pathImpl = isWin ? path.win32 : path.posix;
+  const delimiter = isWin ? ";" : ":";
+  const envPath =
+    searchPath ??
+    env.PATH ??
+    (isWin ? Object.entries(env).find(([key]) => key.toLowerCase() === "path")?.[1] : undefined) ??
+    "";
+  const home = options.homedir ?? (isWin ? env.USERPROFILE || os.homedir() : env.HOME || os.homedir());
+  const appData = isWin
+    ? (env.APPDATA ?? Object.entries(env).find(([key]) => key.toLowerCase() === "appdata")?.[1])
+    : undefined;
+  const fallbackDirectories = isWin
+    ? [...(home ? [pathImpl.join(home, ".local", "bin")] : []), ...(appData ? [pathImpl.join(appData, "npm")] : [])]
+    : [...(home ? [pathImpl.join(home, ".local", "bin")] : []), "/opt/homebrew/bin", "/usr/local/bin"];
+  const directories: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of [...envPath.split(delimiter), ...fallbackDirectories]) {
+    const directory = raw.trim();
+    if (!directory) continue;
+    const key = isWin ? directory.toLowerCase() : directory;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    directories.push(directory);
+  }
+  const binaries = isWin ? ["claude.exe", "claude.cmd"] : ["claude"];
+  for (const directory of directories) {
+    for (const binary of binaries) {
+      const candidate = pathImpl.join(directory, binary);
+      try {
+        await check(candidate, constants.X_OK);
+        return candidate;
+      } catch {
+        // Not here.
+      }
     }
   }
   return undefined;

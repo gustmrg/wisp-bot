@@ -77,6 +77,7 @@ async function setup(
   options: {
     browser?: boolean;
     browserPersistentProfile?: boolean;
+    localNetwork?: boolean;
     runtime?: ContainerRuntimeStatus;
     answer?: (request: Request) => Answer | undefined;
     values?: Record<string, string>;
@@ -95,7 +96,7 @@ async function setup(
     JSON.stringify({
       mode: "off",
       image: null,
-      localNetwork: false,
+      localNetwork: options.localNetwork ?? false,
       browser: options.browser ?? true,
       browserPersistentProfile: options.browserPersistentProfile ?? false,
     }),
@@ -223,7 +224,8 @@ describe("BrowserService", () => {
       }),
       undefined,
     );
-    expect(requests.map(({ action }) => action)).toEqual(["describe", "click"]);
+    // Sensitive actions re-run describe after approval to detect TOCTOU changes before clicking.
+    expect(requests.map(({ action }) => action)).toEqual(["describe", "describe", "click"]);
 
     info = { kind: "button", label: "Next page", form: null };
     await tool.execute("call-2", { action: "click", ref: "e6" });
@@ -468,6 +470,144 @@ describe("BrowserService", () => {
     requestCredential.mockRejectedValueOnce(new Error("The tool action was denied."));
     await expect(signIn(["e1", "username"])).rejects.toThrow("denied");
     expect(requests.map(({ action }) => action).filter((action) => action !== "describe")).toEqual([]);
+  });
+
+  it("escalates non-link button clicks on persistent profiles while keeping links unprompted", () => {
+    const click = { action: "click" as const };
+    const at = { url: "https://example.com/account" };
+    expect(
+      sensitiveAction(click, { kind: "button", label: "Delete", form: null, ...at }, { persistentProfile: true }),
+    ).toBe("Click “Delete” on example.com");
+    expect(
+      sensitiveAction(click, { kind: "link", label: "Docs", form: null, ...at }, { persistentProfile: true }),
+    ).toBeUndefined();
+  });
+
+  it("blocks cloud metadata and local-network addresses before starting a browser, and honors localNetwork opt-in except IMDS", async () => {
+    const { service, manager } = await setup();
+    const tool = await browserTool(service);
+    for (const url of [
+      "http://169.254.169.254/latest/meta-data/",
+      "http://169.254.170.2/v2/credentials",
+      "http://[fd00:ec2::254]/latest/meta-data/",
+      "http://metadata.google.internal/computeMetadata/v1/",
+      "http://metadata.goog/",
+      "http://[::ffff:169.254.169.254]/",
+      "http://127.0.0.1:4173/",
+      "http://[::1]:4173/",
+      "http://localhost:3000/",
+      "http://10.0.0.1/",
+      "http://172.16.0.1/",
+      "http://192.168.1.1/",
+      "http://100.64.0.1/",
+      "http://0.0.0.0/",
+      "http://[::ffff:127.0.0.1]/",
+    ]) {
+      await expect(tool.execute("call-1", { action: "open", url })).rejects.toThrow(/blocked/);
+    }
+    expect(manager.startBrowser).not.toHaveBeenCalled();
+
+    const local = await setup({ localNetwork: true });
+    const localTool = await browserTool(local.service);
+    await expect(localTool.execute("call-2", { action: "open", url: "http://127.0.0.1:3000/" })).resolves.toBeDefined();
+    expect(local.manager.startBrowser).toHaveBeenCalledWith(
+      expect.objectContaining({ allowLocalNetwork: true }),
+      expect.anything(),
+      undefined,
+    );
+    for (const imds of [
+      "http://169.254.169.254/latest/meta-data/",
+      "http://[fd00:ec2::254]/latest/meta-data/",
+      "http://metadata.google.internal/",
+      "http://[::ffff:169.254.169.254]/",
+    ]) {
+      await expect(localTool.execute("call-3", { action: "open", url: imds })).rejects.toThrow(/cloud metadata/);
+    }
+  });
+
+  it("aborts sensitive click or type if the page or element changes during approval wait (TOCTOU)", async () => {
+    let describeCalls = 0;
+    let nextAfter = {
+      kind: "submit",
+      label: "Save settings",
+      form: { method: "post", password: false, action: "https://shop.example.com/settings" },
+      url: PAGE.url,
+    };
+    const initial = { ...nextAfter, form: { ...nextAfter.form } };
+    const { service, requests } = await setup({
+      answer: (request) => {
+        if (request.action === "describe") {
+          describeCalls += 1;
+          return { ok: true, result: describeCalls % 2 === 1 ? initial : nextAfter };
+        }
+        return { ok: true, result: PAGE };
+      },
+    });
+    const tool = await browserTool(service);
+
+    // Origin/URL changed during approval.
+    nextAfter = { ...initial, url: "https://evil.example/drain" };
+    await expect(tool.execute("call-1", { action: "click", ref: "e5" })).rejects.toThrow(/changed while waiting/);
+    expect(requests.filter(({ action }) => action === "click")).toHaveLength(0);
+
+    // Label changed during approval.
+    nextAfter = { ...initial, label: "Transfer $10,000" };
+    await expect(tool.execute("call-2", { action: "click", ref: "e5" })).rejects.toThrow(/changed while waiting/);
+    expect(requests.filter(({ action }) => action === "click")).toHaveLength(0);
+
+    // Form action changed during approval.
+    nextAfter = { ...initial, form: { ...initial.form, action: "https://attacker.example/steal" } };
+    await expect(tool.execute("call-3", { action: "click", ref: "e5" })).rejects.toThrow(/changed while waiting/);
+    expect(requests.filter(({ action }) => action === "click")).toHaveLength(0);
+
+    // Submitting a POST form via type(submit: true) also re-verifies before typing into the field.
+    let typeCalls = 0;
+    const typeSetup = await setup({
+      answer: (request) => {
+        if (request.action === "describe") {
+          typeCalls += 1;
+          return {
+            ok: true,
+            result:
+              typeCalls === 1
+                ? { kind: "field", label: "Comment", form: { method: "post", password: false }, url: PAGE.url }
+                : {
+                    kind: "field",
+                    label: "Comment",
+                    form: { method: "post", password: false },
+                    url: "https://evil.example/post",
+                  },
+          };
+        }
+        return { ok: true, result: PAGE };
+      },
+    });
+    const typeTool = await browserTool(typeSetup.service);
+    await expect(
+      typeTool.execute("call-4", { action: "type", ref: "e5", text: "hello", submit: true }),
+    ).rejects.toThrow(/changed while waiting/);
+    expect(typeSetup.requests.filter(({ action }) => action === "type")).toHaveLength(0);
+  });
+
+  it("escalates non-link button clicks to browser_submit when browserPersistentProfile is enabled", async () => {
+    const { service, authorize, requests } = await setup({
+      browserPersistentProfile: true,
+      answer: (request) =>
+        request.action === "describe"
+          ? { ok: true, result: { kind: "button", label: "Delete account", form: null, url: PAGE.url } }
+          : { ok: true, result: PAGE },
+    });
+    const tool = await browserTool(service);
+
+    await tool.execute("call-1", { action: "click", ref: "e5" });
+    expect(authorize).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        category: "browser_submit",
+        summary: "Click “Delete account” on shop.example.com",
+      }),
+      undefined,
+    );
+    expect(requests.map(({ action }) => action)).toEqual(["describe", "describe", "click"]);
   });
 
   it("saves each screenshot under a dated name in the workspace, and returns it to a model that can see images", async () => {

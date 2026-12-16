@@ -780,6 +780,7 @@ async function installPackage(
     if (result.code !== 0) throw new Error(explainInstallFailure(spec, result));
     const version = await installedVersion(staging);
     if (!version) throw new Error(`Installing ${spec} left an incomplete package. Run the setup again.`);
+    await pruneUnusedClaudeSdkBinaries(staging);
     for (const name of ["node_modules", "package.json", "package-lock.json"]) {
       if (!(await exists(path.join(staging, name)))) continue;
       const target = path.join(installDir, name);
@@ -791,6 +792,20 @@ async function installPackage(
     return version;
   } finally {
     await rm(staging, { recursive: true, force: true });
+  }
+}
+
+/** Claude Code Wisps run the person's own `claude`; remove unused SDK platform binary packages. */
+export async function pruneUnusedClaudeSdkBinaries(installRoot: string): Promise<void> {
+  const packageDir = path.join(installRoot, "node_modules", ...WISP_SERVER_PACKAGE.split("/"));
+  const roots = [path.join(installRoot, "node_modules"), path.join(packageDir, "node_modules")];
+  for (const modulesDir of roots) {
+    const scopeDir = path.join(modulesDir, "@anthropic-ai");
+    for (const entry of await readdir(scopeDir).catch(() => [])) {
+      if (/^claude-agent-sdk-/.test(entry)) {
+        await rm(path.join(scopeDir, entry), { recursive: true, force: true });
+      }
+    }
   }
 }
 

@@ -52,7 +52,11 @@ function approvalAsk(request: ToolApprovalRequest): string {
     case "save_memory":
       return "wants to change its memory";
     case "schedule_job":
-      return "wants to schedule a job";
+      return request.toolName === "cancel_job"
+        ? "wants to cancel a job"
+        : request.toolName === "update_job"
+          ? "wants to change a job"
+          : "wants to schedule a job";
     case "manage_trigger":
       return "wants to set up an automation trigger";
     case "manage_wisp":
@@ -64,6 +68,8 @@ function approvalAsk(request: ToolApprovalRequest): string {
         : request.wisp?.action === "update"
           ? "wants to change a Wisp"
           : "wants to create a Wisp";
+    case "consult_wisp":
+      return `wants to consult ${request.scope.display}`;
     case "host_command":
     case "container_command":
     case "shell":
@@ -82,8 +88,8 @@ function approvalAsk(request: ToolApprovalRequest): string {
 }
 
 /**
- * Jobs, skills, memory and Wisp changes are read in full before they are approved, and a sign-in
- * is filled in, so they have no one-tap answer.
+ * Jobs, skills, memory, Wisp changes, and consultations are read in full before they are approved,
+ * and a sign-in is filled in, so they have no one-tap answer.
  */
 function needsReview(request: ToolApprovalRequest): boolean {
   return (
@@ -92,7 +98,8 @@ function needsReview(request: ToolApprovalRequest): boolean {
     request.category === "save_memory" ||
     request.category === "schedule_job" ||
     request.category === "manage_trigger" ||
-    request.category === "manage_wisp"
+    request.category === "manage_wisp" ||
+    request.category === "consult_wisp"
   );
 }
 
@@ -275,6 +282,7 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
   // Held only while the card is open, and sent once to the server.
   const [values, setValues] = useState<CredentialValues>({});
   const credentialComplete = credential?.fields.every((field) => Boolean(values[field])) ?? false;
+  const consult = request.category === "consult_wisp" && request.scope.kind === "wisp";
   const fileCategory = !integration && isWorkspaceFileCategory(request.category) ? request.category : null;
   const alwaysAllowTool = integration && request.alwaysAllowTool === true;
   const alwaysAllowIntegration = integration && request.alwaysAllowIntegration === true;
@@ -303,23 +311,27 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
                       : "Approve new Wisp?"
                 : credential
                   ? `Sign in on ${request.scope.display}?`
-                  : job
-                    ? "Approve job?"
-                    : trigger
-                      ? "Approve trigger?"
-                      : skill
-                        ? "Approve skill?"
-                        : memory
-                          ? "Save to memory?"
-                          : integration
-                            ? "Approve integration change?"
-                            : request.category === "shell" ||
-                                request.category === "host_command" ||
-                                request.category === "container_command"
-                              ? "Approve command?"
-                              : request.category === "browser" || request.category === "browser_submit"
-                                ? "Approve browser action?"
-                                : "Approve file change?"}
+                  : consult
+                    ? `Consult ${request.scope.display}?`
+                    : job
+                      ? request.toolName === "cancel_job"
+                        ? `Cancel ${job.title}?`
+                        : "Approve job?"
+                      : trigger
+                        ? "Approve trigger?"
+                        : skill
+                          ? "Approve skill?"
+                          : memory
+                            ? "Save to memory?"
+                            : integration
+                              ? "Approve integration change?"
+                              : request.category === "shell" ||
+                                  request.category === "host_command" ||
+                                  request.category === "container_command"
+                                ? "Approve command?"
+                                : request.category === "browser" || request.category === "browser_submit"
+                                  ? "Approve browser action?"
+                                  : "Approve file change?"}
             </strong>
             {Number.isNaN(remaining) ? null : (
               <time
@@ -380,10 +392,10 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
               </FieldGroup>
             </form>
           ) : null}
-          {(skill || memory) && request.preview ? (
+          {(skill || memory || consult) && request.preview ? (
             <pre
               className="my-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background/60 p-2 font-mono text-xs text-foreground"
-              aria-label={memory ? "Memory changes" : "Skill instructions"}
+              aria-label={consult ? "Consultation message" : memory ? "Memory changes" : "Skill instructions"}
             >
               {request.preview}
             </pre>
@@ -411,16 +423,28 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
               ) : (
                 <>The new Wisp gets its own conversation. You can edit or delete it in its settings.</>
               )
-            ) : job ? (
+            ) : consult ? (
               <>
-                {wispName} will run this job in the background with no one present, using only these tools, and send you
-                its results here. You can pause or delete it in Settings → Jobs.
+                {wispName} wants to send this request to {request.scope.display}, which runs with its own permissions
+                and workspace.
               </>
             ) : trigger ? (
               <>
                 {wispName} will check this plugin deterministically without calling a model until a new event arrives,
                 then run in the background using only these tools. You can pause or delete it in Settings → Automations.
               </>
+            ) : job ? (
+              request.toolName === "cancel_job" ? (
+                <>
+                  {wispName} wants to permanently delete this scheduled job and its run history. This action cannot be
+                  undone.
+                </>
+              ) : (
+                <>
+                  {wispName} will run this job in the background with no one present, using only these tools, and send
+                  you its results here. You can pause or delete it in Settings → Jobs.
+                </>
+              )
             ) : memory ? (
               <>
                 Memory is part of every request

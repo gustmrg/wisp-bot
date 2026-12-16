@@ -1,0 +1,12 @@
+# Enforce LF line endings across platforms so formatting checks and shell scripts stay consistent on Windows.
+* text=auto eol=lf
+
+*.sh text eol=lf
+
+# Binary assets
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.pdf binary
+*.tar.gz binary
