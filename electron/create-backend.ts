@@ -1,4 +1,5 @@
 import type { IpcMainInvokeEvent } from "electron";
+import WebSocket from "ws";
 
 import { WISP_IPC_CHANNELS } from "../shared/contracts.js";
 import { WispBackendError } from "../backend/backend-error.js";
@@ -11,10 +12,12 @@ import {
 } from "../backend/handlers/guarded-handlers.js";
 import { RUNTIME_OPERATIONS } from "../backend/handlers/register-runtime-handlers.js";
 import type { StructuredLogger } from "../backend/structured-logger.js";
+import { type CallSocket, createCallClient } from "../client/call-link.js";
 import type { RemoteTransport } from "../client/remote-session.js";
 import type { SshConnectionProfile } from "../shared/connections.js";
 import type { ConversationStateView } from "../shared/conversations.js";
 import type { HostRequest, HostResponse } from "../shared/remote-protocol.js";
+import { isCallAudio, parseCallClientMessage, parseStartCallRequest } from "../shared/voice-call.js";
 import type { LaunchAtLoginService } from "./backend/launch-at-login-service.js";
 import type { UpdateService } from "./backend/update-service.js";
 import { ConnectionManager } from "./connections/connection-manager.js";
@@ -213,6 +216,12 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
   const authorize = (event: HandlerEvent): boolean => authorizeSender(event as IpcMainInvokeEvent);
   const sshTestController = new AbortController();
   let testingSsh = false;
+  // Calls go straight to the active server, so its key and the audio never pass through this process's backend.
+  const calls = createCallClient({
+    target: (request) => manager.callSocket(request),
+    connect: (url, headers) => new WebSocket(url, { headers }) as unknown as CallSocket,
+    onUpdate: (update) => broadcast(WISP_IPC_CHANNELS.callUpdate, update),
+  });
   const handlers = [
     registerLaunchAtLoginHandlers(ipcMain, host.launchAtLoginService, authorize),
     registerUpdateHandlers(ipcMain, host.updateService, authorize, host.openReleasesPage),
@@ -275,6 +284,32 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
       [WISP_IPC_CHANNELS.saveRemoteAccess, (payload) => remoteAccess.save(payload)],
       [WISP_IPC_CHANNELS.pairRemoteDevice, () => remoteAccess.pair()],
       [WISP_IPC_CHANNELS.revokeRemoteDevice, (payload) => remoteAccess.revoke(payload)],
+      [
+        WISP_IPC_CHANNELS.startCall,
+        async (payload) => {
+          const request = parseStartCallRequest(payload);
+          if (!request) throw new WispBackendError("invalid_request", "The call request is invalid.");
+          const started = await calls.start(request);
+          if (!started.ok) {
+            throw new WispBackendError(started.error.code, started.error.message, started.error.retryable);
+          }
+          return started.value;
+        },
+      ],
+      [
+        WISP_IPC_CHANNELS.sendCallAudio,
+        (payload) => {
+          if (isCallAudio(payload)) calls.sendAudio(payload);
+        },
+      ],
+      [
+        WISP_IPC_CHANNELS.sendCallMessage,
+        (payload) => {
+          const message = parseCallClientMessage(payload);
+          if (message) calls.sendMessage(message);
+        },
+      ],
+      [WISP_IPC_CHANNELS.endCall, () => calls.end()],
     ]),
   ];
   try {
@@ -297,6 +332,7 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
       disposed = true;
       // Stop accepting renderer requests before the backend winds down.
       for (const registration of handlers) registration.dispose();
+      calls.end();
       unsubscribeUpdateState();
       stopWatchingWake?.();
       sshTestController.abort();

@@ -17,7 +17,7 @@ function view(configured: ReadonlyArray<string>, voiceOnly: ReadonlyArray<string
   return {
     secureStorageAvailable: true,
     providers: [status("groq", "Groq"), status("openai", "OpenAI"), status("mistral", "Mistral")],
-    calls: { credentialConfigured: false },
+    calls: { credentialConfigured: configured.includes("elevenlabs") },
   } as VoiceSettingsView;
 }
 
@@ -35,12 +35,22 @@ function renderSection(
     saved = saved.filter((id) => id !== providerId);
     return { ok: true as const, value: view(saved, voiceOnly) };
   });
+  const saveCallCredential = vi.fn(async (_request: { apiKey: string }) => {
+    saved = [...saved, "elevenlabs"];
+    return { ok: true as const, value: view(saved, voiceOnly) };
+  });
+  const removeCallCredential = vi.fn(async () => {
+    saved = saved.filter((id) => id !== "elevenlabs");
+    return { ok: true as const, value: view(saved, voiceOnly) };
+  });
   Object.defineProperty(window, "wisp", {
     configurable: true,
     value: {
       getVoiceSettings: vi.fn(async () => ({ ok: true as const, value: view(saved, voiceOnly) })),
       saveVoiceCredential,
       removeVoiceCredential,
+      saveCallCredential,
+      removeCallCredential,
     },
   });
   const onPreferencesChange = vi.fn();
@@ -53,10 +63,33 @@ function renderSection(
       onOpenProviders={onOpenProviders}
     />,
   );
-  return { onPreferencesChange, onOpenProviders, saveVoiceCredential, removeVoiceCredential };
+  return {
+    onPreferencesChange,
+    onOpenProviders,
+    saveVoiceCredential,
+    removeVoiceCredential,
+    saveCallCredential,
+    removeCallCredential,
+  };
 }
 
 describe("VoiceSettingsSection", () => {
+  it("saves and removes the ElevenLabs key for calls", async () => {
+    const user = userEvent.setup();
+    const { saveCallCredential, removeCallCredential } = renderSection();
+
+    await user.type(await screen.findByLabelText("ElevenLabs API key"), "eleven-key");
+    await user.click(screen.getByRole("button", { name: "Save ElevenLabs key" }));
+
+    expect(saveCallCredential).toHaveBeenCalledWith({ apiKey: "eleven-key" });
+    expect(await screen.findByText("ElevenLabs key saved.")).toBeInTheDocument();
+    expect(screen.getByText(/Call a Wisp with the phone button/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Remove key" }).at(-1)!);
+    await user.click(screen.getAllByRole("button", { name: "Remove key" }).at(-1)!);
+    expect(removeCallCredential).toHaveBeenCalled();
+    expect(await screen.findByText(/Add an ElevenLabs key to call your Wisps/)).toBeInTheDocument();
+  });
+
   it("leaves auto-send off by default and turns it on", async () => {
     const user = userEvent.setup();
     const { onPreferencesChange } = renderSection();

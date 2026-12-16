@@ -95,6 +95,7 @@ import type {
 } from "./execution.js";
 import type { ImportSkillRequest, SkillRequest, SkillView } from "./skills.js";
 import type { DeleteWispTemplateRequest, SaveWispTemplateRequest, WispTemplateEntry } from "./wisp-template.js";
+import type { CallClientMessage, CallUpdate, StartCallRequest } from "./voice-call.js";
 import type {
   ResolveToolApprovalRequest,
   SaveWispToolPolicyRequest,
@@ -268,6 +269,11 @@ export const WISP_IPC_CHANNELS = {
   transcribeAudio: "wisp:voice:transcribe",
   saveCallCredential: "wisp:voice:save-call-credential",
   removeCallCredential: "wisp:voice:remove-call-credential",
+  startCall: "wisp:call:start",
+  sendCallAudio: "wisp:call:audio",
+  sendCallMessage: "wisp:call:message",
+  endCall: "wisp:call:end",
+  callUpdate: "wisp:call:update",
   getConnections: "wisp:connections:get",
   saveConnection: "wisp:connections:save",
   testSshConnection: "wisp:connections:test-ssh",
@@ -1184,6 +1190,17 @@ export interface WispApi {
   /** Saves the ElevenLabs key voice calls use; it is kept apart from every other key. */
   saveCallCredential(request: SaveCallCredentialRequest): Promise<BackendResult<VoiceSettingsView>>;
   removeCallCredential(): Promise<BackendResult<VoiceSettingsView>>;
+  /**
+   * Calls a Wisp on the active server, ending a call this app already has.
+   * Resolves once the call is connecting; what follows arrives on
+   * `subscribeToCall`, until an `ended` update.
+   */
+  startCall(request: StartCallRequest): Promise<BackendResult<Record<string, never>>>;
+  /** Microphone audio for the call: 16 kHz 16-bit PCM. */
+  sendCallAudio(pcm: Uint8Array): void;
+  sendCallMessage(message: CallClientMessage): void;
+  endCall(): void;
+  subscribeToCall(listener: (update: CallUpdate) => void): () => void;
   getConnections(): Promise<BackendResult<ConnectionsView>>;
   testSshConnection(request: SaveConnectionRequest): Promise<BackendResult<{ message: string }>>;
   saveConnection(request: SaveConnectionRequest): Promise<BackendResult<ConnectionsView>>;

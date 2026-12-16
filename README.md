@@ -171,6 +171,9 @@ backups, and the browser app.
   track per-Wisp token and cost reports. See
   [application settings](docs/application-settings.md) and
   [token usage](docs/token-usage.md).
+- **Voice calls** — talk with a Wisp out loud, with ElevenLabs transcription
+  and speech, while it keeps its tools and memory. See
+  [voice calls](docs/application-settings.md#voice-calls).
 
 ## Documentation
 

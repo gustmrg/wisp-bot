@@ -36,6 +36,7 @@ const PUSH_CHANNELS = new Set<string>([
   WISP_IPC_CHANNELS.connectionsChanged,
   WISP_IPC_CHANNELS.connectionEvent,
   WISP_IPC_CHANNELS.openNotificationTarget,
+  WISP_IPC_CHANNELS.callUpdate,
 ]);
 
 const encryption: EncryptionService = {

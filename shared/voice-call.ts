@@ -1,4 +1,5 @@
 import type { BackendError } from "./contracts.js";
+import { isVoiceLanguage } from "./voice.js";
 
 /**
  * A voice call with one Wisp. The client streams microphone audio and plays
@@ -65,4 +66,24 @@ export function parseCallClientMessage(value: unknown): CallClientMessage | unde
     return { type: "playback", generation: message.generation as number, state: message.state };
   }
   return undefined;
+}
+
+export interface StartCallRequest {
+  conversationId: string;
+  language: string;
+}
+
+/** What a client's call hears: the call's events, and the Wisp's speech with its generation read off. */
+export type CallUpdate = CallServerEvent | { type: "audio"; generation: number; pcm: Uint8Array };
+
+export function parseStartCallRequest(value: unknown): StartCallRequest | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { conversationId, language } = value as Record<string, unknown>;
+  if (typeof conversationId !== "string" || !conversationId || conversationId.length > 128) return undefined;
+  return isVoiceLanguage(language) ? { conversationId, language } : undefined;
+}
+
+/** Microphone audio a client may send: whole 16-bit samples, at most a second of them. */
+export function isCallAudio(value: unknown): value is Uint8Array {
+  return value instanceof Uint8Array && value.length % 2 === 0 && value.length <= MAX_CALL_INPUT_FRAME_BYTES;
 }

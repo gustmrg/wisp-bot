@@ -17,6 +17,7 @@ import {
   type WorkspaceView,
 } from "../shared/workspace.js";
 import { RemoteClient, RemoteError, type CredentialStore } from "./remote-client.js";
+import type { StartCallRequest } from "../shared/voice-call.js";
 
 /** A path to the server, such as an SSH tunnel or a direct HTTPS origin. */
 export interface RemoteTransport {
@@ -289,6 +290,19 @@ export class RemoteSession {
     // Measuring the workspace again can take long on a large one; what was added is known.
     const added = attached.reduce((sum, file) => sum + file.size, 0);
     return { ok: true, value: { files: attached, workspace: { ...before.value, usedBytes: usedBytes + added } } };
+  }
+
+  /** Where to open a call on this server; see `RemoteClient.callSocket`. */
+  async callSocket(
+    request: StartCallRequest,
+  ): Promise<BackendResult<{ url: string; headers: Record<string, string> }>> {
+    const client = this.client;
+    if (!client || !this.connected) return this.unavailable();
+    try {
+      return { ok: true, value: await client.callSocket(request) };
+    } catch (error) {
+      return this.failureOf(error, "This server cannot take calls. Update it to call a Wisp.");
+    }
   }
 
   /** The result for a request the server never answered with an operation result. */

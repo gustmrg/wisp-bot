@@ -759,7 +759,7 @@ The API mirrors the desktop bridge, so a client implements it mechanically:
   overall time limit so large files can finish over slow links; a connection
   that sends nothing for two minutes is closed.
 - `GET /api/v1/call?conversationId=<id>&language=<code or auto>` upgrades to
-  a WebSocket for a voice call with
+  a WebSocket for a [voice call](application-settings.md#voice-calls) with
   that conversation's Wisp. The client sends microphone audio as binary
   frames (16 kHz mono 16-bit PCM) and JSON messages about playback; the server
   sends the call's state and captions as JSON, and the Wisp's speech as binary

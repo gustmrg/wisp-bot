@@ -322,8 +322,103 @@ function VoiceSettingsSection({
             {saved ? <p className="m-0 text-xs text-dim">{provider.name} key saved.</p> : null}
           </div>
         </div>
+        <CallSettings view={view} onViewChange={setView} />
       </div>
     </section>
+  );
+}
+
+/**
+ * The ElevenLabs key voice calls use for transcription and speech. It stays
+ * on the server; calls start from the phone button in a Wisp's conversation.
+ */
+function CallSettings({
+  view,
+  onViewChange,
+}: {
+  view: VoiceSettingsView | null;
+  onViewChange: (view: VoiceSettingsView) => void;
+}) {
+  const api = useWispApi();
+  const [apiKey, setApiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
+  const configured = view?.calls.credentialConfigured ?? false;
+
+  async function change(action: () => ReturnType<typeof api.removeCallCredential>, done: string): Promise<void> {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const result = await action();
+      if (!result.ok) {
+        setMessage({ text: result.error.message, failed: true });
+        return;
+      }
+      onViewChange(result.value);
+      setApiKey("");
+      setMessage({ text: done, failed: false });
+      notifyProviderCredentialsChanged();
+    } catch {
+      setMessage({ text: "Could not change the ElevenLabs key.", failed: true });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsGroup label="Calls">
+      <SettingsCard>
+        <div className="flex flex-col gap-3 px-3.5 py-3.5">
+          <div className="flex flex-wrap items-start gap-3">
+            <SettingsRowCopy>
+              <SettingsRowTitle htmlFor="call-api-key">ElevenLabs API key</SettingsRowTitle>
+              <SettingsRowDescription>
+                {configured
+                  ? "Call a Wisp with the phone button in its conversation. ElevenLabs hears the call and speaks the Wisp's replies."
+                  : "Add an ElevenLabs key to call your Wisps. ElevenLabs hears the call and speaks the Wisp's replies."}
+              </SettingsRowDescription>
+            </SettingsRowCopy>
+            {configured ? (
+              <ConfirmAction
+                label="Remove key"
+                confirmLabel="Remove key"
+                variant="ghost"
+                className="shrink-0"
+                disabled={saving}
+                description="Calls stop working until you enter a new key."
+                onConfirm={() => void change(() => api.removeCallCredential(), "ElevenLabs key removed.")}
+              />
+            ) : null}
+          </div>
+          <div className="flex gap-2">
+            <SecretInput
+              id="call-api-key"
+              autoComplete="new-password"
+              value={apiKey}
+              disabled={view ? !view.secureStorageAvailable : true}
+              placeholder={configured ? "Saved — enter a replacement" : "Enter API key"}
+              onChange={(event) => {
+                setApiKey(event.currentTarget.value);
+                setMessage(null);
+              }}
+            />
+            <Button
+              type="button"
+              aria-label="Save ElevenLabs key"
+              disabled={saving || !apiKey.trim()}
+              onClick={() => void change(() => api.saveCallCredential({ apiKey }), "ElevenLabs key saved.")}
+            >
+              {saving ? "Saving…" : "Save key"}
+            </Button>
+          </div>
+          {message ? (
+            <p aria-live="polite" className={message.failed ? "m-0 text-xs text-destructive" : "m-0 text-xs text-dim"}>
+              {message.text}
+            </p>
+          ) : null}
+        </div>
+      </SettingsCard>
+    </SettingsGroup>
   );
 }
 

@@ -6,6 +6,7 @@ import type {
   SystemNotificationTarget,
   WispApi,
 } from "../shared/contracts.js";
+import type { CallUpdate } from "../shared/voice-call.js";
 
 // Sandboxed preload scripts cannot require application modules at runtime.
 // Keep this allowlist local and let the shared WispApi type enforce its shape.
@@ -156,6 +157,11 @@ const WISP_IPC_CHANNELS = {
   transcribeAudio: "wisp:voice:transcribe",
   saveCallCredential: "wisp:voice:save-call-credential",
   removeCallCredential: "wisp:voice:remove-call-credential",
+  startCall: "wisp:call:start",
+  sendCallAudio: "wisp:call:audio",
+  sendCallMessage: "wisp:call:message",
+  endCall: "wisp:call:end",
+  callUpdate: "wisp:call:update",
   getConnections: "wisp:connections:get",
   saveConnection: "wisp:connections:save",
   testSshConnection: "wisp:connections:test-ssh",
@@ -388,6 +394,15 @@ const wispApi: WispApi = {
   transcribeAudio: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.transcribeAudio, request),
   saveCallCredential: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveCallCredential, request),
   removeCallCredential: () => ipcRenderer.invoke(WISP_IPC_CHANNELS.removeCallCredential),
+  startCall: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.startCall, request),
+  sendCallAudio: (pcm) => void ipcRenderer.invoke(WISP_IPC_CHANNELS.sendCallAudio, pcm),
+  sendCallMessage: (message) => void ipcRenderer.invoke(WISP_IPC_CHANNELS.sendCallMessage, message),
+  endCall: () => void ipcRenderer.invoke(WISP_IPC_CHANNELS.endCall),
+  subscribeToCall: (listener) => {
+    const handleUpdate = (_event: Electron.IpcRendererEvent, update: CallUpdate): void => listener(update);
+    ipcRenderer.on(WISP_IPC_CHANNELS.callUpdate, handleUpdate);
+    return () => ipcRenderer.removeListener(WISP_IPC_CHANNELS.callUpdate, handleUpdate);
+  },
   getConnections: () => ipcRenderer.invoke(WISP_IPC_CHANNELS.getConnections),
   testSshConnection: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.testSshConnection, request),
   saveConnection: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveConnection, request),
