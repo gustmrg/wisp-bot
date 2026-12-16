@@ -207,6 +207,9 @@ describe("browser app", () => {
     expect(await refused(call({}))).toBe(401);
     expect(await refused(call({ Cookie: jar }))).toBe(403);
     expect(await refused(call({ Cookie: jar, Origin: "https://attacker.example" }))).toBe(403);
+    // A browser's token only works as its cookie, never as a bearer token.
+    const accessToken = /wisp_access=([^;]+)/.exec(jar)?.[1] ?? "";
+    expect(await refused(call({ Authorization: `Bearer ${accessToken}` }))).toBe(401);
     // The call opens, then ends because the conversation is no Wisp's.
     const socket = call({ Cookie: jar, Origin: origin });
     const ended = await new Promise<{ type: string; reason?: string }>((resolve) =>

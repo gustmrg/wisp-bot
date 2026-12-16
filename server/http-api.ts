@@ -414,13 +414,13 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
     authorizeUpgrade(request) {
       checkCaller(request);
       const header = request.headers.authorization;
-      if (header?.startsWith("Bearer ")) return auth.authenticate(header.slice("Bearer ".length));
+      if (header?.startsWith("Bearer ")) return auth.authenticate(header.slice("Bearer ".length), "bearer");
       const token = cookiesOf(request).get(ACCESS_COOKIE);
       if (!token) throw unauthorized();
       if (request.headers.origin !== ownOrigin(request)) {
         throw new HttpError(403, "forbidden", "This request must come from the Wisp app.");
       }
-      return auth.authenticate(token);
+      return auth.authenticate(token, "web");
     },
     callerDevice() {
       const deviceId = caller.getStore()?.deviceId;
