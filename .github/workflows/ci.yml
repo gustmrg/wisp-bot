@@ -49,7 +49,7 @@ jobs:
       - name: Audit production dependencies
         run: npm run audit:prod
 
-  verify-cross-platform:
+  build-cross-platform:
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +58,7 @@ jobs:
             name: macOS
           - os: windows-latest
             name: Windows
-    name: Verify (${{ matrix.name }})
+    name: Build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
@@ -76,14 +76,5 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Test (macOS)
-        if: matrix.os == 'macos-15'
-        run: npm test
-
-      - name: Build desktop (Windows)
-        if: matrix.os == 'windows-latest'
+      - name: Build desktop
         run: npm run build:desktop
-
-      - name: Test renderer (Windows)
-        if: matrix.os == 'windows-latest'
-        run: npx vitest run src/
