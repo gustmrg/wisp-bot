@@ -69,6 +69,7 @@ async function desktop(
   options: {
     choose?: boolean;
     fakeAskpass?: boolean;
+    startSshAskpass?: () => Promise<never>;
     openSshTunnel?: (
       profile: SshConnectionProfile,
       signal: AbortSignal,
@@ -126,15 +127,17 @@ async function desktop(
           wakeCallback = undefined;
         };
       }),
-    ...(options.fakeAskpass
-      ? {
-          startSshAskpass: async () =>
-            ({
-              register: () => ({ env: {}, dispose: () => undefined }),
-              close: async () => undefined,
-            }) as never,
-        }
-      : {}),
+    ...(options.startSshAskpass
+      ? { startSshAskpass: options.startSshAskpass }
+      : options.fakeAskpass
+        ? {
+            startSshAskpass: async () =>
+              ({
+                register: () => ({ env: {}, dispose: () => undefined }),
+                close: async () => undefined,
+              }) as never,
+          }
+        : {}),
     ...(options.openSshTunnel ? { openSshTunnel: options.openSshTunnel } : {}),
   });
   let disposed = false;
@@ -487,5 +490,141 @@ describe("multi-environment session pool", () => {
       await vi.waitFor(async () => expect((await app.view()).status.phase).toBe("local"), { timeout: 2_000 });
       await app.dispose();
     }
+  });
+
+  it("starts SshAskpass lazily on first interactive SSH operation and disposes cleanly", async () => {
+    const { server } = await startServer();
+    const closeAskpass = vi.fn(async () => undefined);
+    const startSshAskpass = vi.fn(
+      async () =>
+        ({
+          register: () => ({ env: {}, dispose: () => undefined }),
+          close: closeAskpass,
+        }) as never,
+    );
+
+    // Local-only startup and disposal never starts SshAskpass.
+    const localOnly = await desktop(undefined, undefined, { startSshAskpass });
+    await vi.waitFor(async () => expect((await localOnly.view()).status.phase).toBe("local"), { timeout: 8_000 });
+    expect(startSshAskpass).not.toHaveBeenCalled();
+    await localOnly.dispose();
+    expect(startSshAskpass).not.toHaveBeenCalled();
+    expect(closeAskpass).not.toHaveBeenCalled();
+
+    // First interactive SSH activation starts SshAskpass once and closes it on dispose.
+    const withSsh = await desktop(undefined, undefined, {
+      startSshAskpass,
+      openSshTunnel: async (_profile, _signal, interaction) => {
+        expect(interaction).toBeDefined();
+        return {
+          baseUrl: server.url,
+          closed: new Promise(() => undefined),
+          close: () => undefined,
+          requestPairingCode: () => pairCode(server),
+        };
+      },
+    });
+    await vi.waitFor(async () => expect((await withSsh.view()).status.phase).toBe("local"), { timeout: 8_000 });
+    expect(startSshAskpass).not.toHaveBeenCalled();
+
+    const saved = await withSsh.invoke<ConnectionsView>(WISP_IPC_CHANNELS.saveConnection, {
+      kind: "ssh",
+      name: "Lab",
+      host: "test-host.invalid",
+      serverPort: server.port,
+    });
+    const ssh = saved.profiles.find((profile) => profile.kind === "ssh")!;
+    await withSsh.invoke(WISP_IPC_CHANNELS.activateConnection, { id: ssh.id });
+    await vi.waitFor(async () => expect((await withSsh.view()).status.phase).toBe("connected"), { timeout: 8_000 });
+    expect(startSshAskpass).toHaveBeenCalledTimes(1);
+
+    await withSsh.dispose();
+    expect(closeAskpass).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters assistant_text_delta from connectionEvent while preserving agentEvent and status events", async () => {
+    const { server } = await startServer();
+    const app = await desktop();
+    await vi.waitFor(async () => expect((await app.view()).status.phase).toBe("local"), { timeout: 8_000 });
+    await app.invoke(WISP_IPC_CHANNELS.saveAiSettings, {
+      selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
+      apiKey: "test-key",
+    });
+    await app.invoke(WISP_IPC_CHANNELS.initializeConversations);
+    await app.invoke(WISP_IPC_CHANNELS.createWisp, {
+      wisp: makeWisp("local-wisp", "Local"),
+      notifyOnUpdatesEnabled: true,
+    });
+
+    // Single-environment setup: no connectionEvent duplication at all.
+    const singleBefore = app.broadcasts.length;
+    await app.invoke(WISP_IPC_CHANNELS.sendMessage, {
+      conversationId: "local-wisp",
+      requestId: "single-r1",
+      text: "Hello single",
+    });
+    await vi.waitFor(
+      () => {
+        const activeEvents = app.broadcasts
+          .slice(singleBefore)
+          .filter(([channel]) => channel === WISP_IPC_CHANNELS.agentEvent)
+          .map(([, payload]) => payload as { type?: string });
+        expect(activeEvents.some((event) => event.type === "assistant_text_delta")).toBe(true);
+        expect(activeEvents.some((event) => event.type === "assistant_message_completed")).toBe(true);
+      },
+      { timeout: 8_000 },
+    );
+    expect(
+      app.broadcasts.slice(singleBefore).filter(([channel]) => channel === WISP_IPC_CHANNELS.connectionEvent),
+    ).toEqual([]);
+
+    // Multi-environment setup: active agentEvent still gets deltas, connectionEvent skips deltas but keeps status/completion.
+    await app.invoke(WISP_IPC_CHANNELS.saveConnection, {
+      kind: "url",
+      name: "Second server",
+      url: server.url,
+    });
+    const multiBefore = app.broadcasts.length;
+    await app.invoke(WISP_IPC_CHANNELS.sendMessage, {
+      conversationId: "local-wisp",
+      requestId: "multi-r1",
+      text: "Hello multi",
+    });
+    await vi.waitFor(
+      () => {
+        const activeEvents = app.broadcasts
+          .slice(multiBefore)
+          .filter(([channel]) => channel === WISP_IPC_CHANNELS.agentEvent)
+          .map(([, payload]) => payload as { type?: string });
+        expect(activeEvents.some((event) => event.type === "assistant_text_delta")).toBe(true);
+        expect(activeEvents.some((event) => event.type === "assistant_message_completed")).toBe(true);
+      },
+      { timeout: 8_000 },
+    );
+    const scoped = app.broadcasts
+      .slice(multiBefore)
+      .filter(([channel]) => channel === WISP_IPC_CHANNELS.connectionEvent)
+      .map(([, payload]) => payload as ConnectionEventMessage);
+    expect(
+      scoped.some(
+        (event) => event.type === "agentEvent" && (event.payload as { type?: string }).type === "assistant_text_delta",
+      ),
+    ).toBe(false);
+    expect(
+      scoped.some(
+        (event) =>
+          event.connectionId === "local" &&
+          event.type === "agentEvent" &&
+          (event.payload as { type?: string }).type === "conversation_status",
+      ),
+    ).toBe(true);
+    expect(
+      scoped.some(
+        (event) =>
+          event.connectionId === "local" &&
+          event.type === "agentEvent" &&
+          (event.payload as { type?: string }).type === "assistant_message_completed",
+      ),
+    ).toBe(true);
   });
 });

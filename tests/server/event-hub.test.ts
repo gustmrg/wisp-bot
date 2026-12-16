@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EventHub, type HubEvent } from "../../server/event-hub.js";
+import { EventHub, formatSseFrame, type HubEvent } from "../../server/event-hub.js";
 
 const delta = (id: string) => ({ chat: { id } }) as never;
 
@@ -106,5 +106,63 @@ describe("EventHub", () => {
     sub.unsubscribe();
     one.publish("conversationChanged", delta("d"));
     expect(seen).toEqual([`${one.bootId}:3`]);
+  });
+
+  it("lazily encodes each SSE frame once across multiple subscribers and replay", () => {
+    const hub = new EventHub();
+    const startCursor = hub.cursor;
+    let serializations = 0;
+    const payload = {
+      chat: { id: "a" },
+      toJSON() {
+        serializations += 1;
+        return { chat: { id: "a" } };
+      },
+    };
+
+    // Publishing with no subscribers does not serialize until a frame is needed.
+    hub.publish("conversationChanged", payload as never);
+    expect(serializations).toBe(0);
+
+    const liveFrames: string[][] = [[], [], []];
+    for (const frames of liveFrames) {
+      hub.subscribe(undefined, (event) => frames.push(formatSseFrame(event)));
+    }
+    let liveSerializations = 0;
+    const livePayload = {
+      chat: { id: "b" },
+      toJSON() {
+        liveSerializations += 1;
+        return { chat: { id: "b" } };
+      },
+    };
+    hub.publish("conversationChanged", livePayload as never);
+    expect(liveSerializations).toBe(1);
+    const expectedLive = `id: ${hub.bootId}:2\nevent: conversationChanged\ndata: {"chat":{"id":"b"}}\n\n`;
+    expect(liveFrames).toEqual([[expectedLive], [expectedLive], [expectedLive]]);
+
+    // Replaying both events serializes the first event once and reuses the cached frame for the second.
+    const replaySub = hub.subscribe(startCursor, () => undefined);
+    expect(replaySub.resync).toBe(false);
+    expect(replaySub.replay.map((event) => formatSseFrame(event))).toEqual([
+      `id: ${hub.bootId}:1\nevent: conversationChanged\ndata: {"chat":{"id":"a"}}\n\n`,
+      expectedLive,
+    ]);
+    expect(serializations).toBe(1);
+    expect(liveSerializations).toBe(1);
+  });
+
+  it("buffers 15,000 events by default before requiring a resync", () => {
+    const hub = new EventHub();
+    const initial = hub.cursor;
+    for (let index = 0; index < 15_000; index++) {
+      hub.publish("conversationChanged", delta(`e${index}`));
+    }
+    const full = hub.subscribe(initial, () => undefined);
+    expect(full.resync).toBe(false);
+    expect(full.replay.length).toBe(15_000);
+
+    hub.publish("conversationChanged", delta("overflow"));
+    expect(hub.subscribe(initial, () => undefined)).toMatchObject({ resync: true, replay: [] });
   });
 });

@@ -2,10 +2,10 @@ import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationRepository } from "../backend/conversation-repository.js";
-import { buildSnippet, MESSAGE_SEARCH_LIMIT, quotePhrase } from "../backend/message-search.js";
+import { buildSnippet, MESSAGE_SEARCH_LIMIT, MessageSearchWorker, quotePhrase } from "../backend/message-search.js";
 import type { Chat, Message } from "../shared/conversations.js";
 import { messageSearchText } from "../shared/message-search.js";
 import { seedConversations } from "./helpers/seed-conversations.js";
@@ -99,6 +99,53 @@ describe("message search", () => {
     }
     expect((await repository.searchMessages("cats OR dogs")).map(({ messageId }) => messageId)).toEqual(["a"]);
     expect(await repository.searchMessages("cats dogs")).toEqual([]);
+  });
+
+  it("evicts an idle search worker after idleTimeoutMs and respawns transparently", async () => {
+    const dataDirectory = await mkdtemp(path.join(os.tmpdir(), "wisp-search-idle-"));
+    const repository = new ConversationRepository({ dataDirectory });
+    repositories.push(repository);
+    await repository.load();
+    await seedConversations(repository, {
+      one: chat("one", [
+        { id: "first", type: "incoming", text: "Alpha status report" },
+        { id: "second", type: "incoming", text: "Beta status report" },
+      ]),
+    });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const worker = new MessageSearchWorker(path.join(dataDirectory, "conversations.sqlite"), {
+      idleTimeoutMs: 1_000,
+    });
+    try {
+      expect(worker.isActive).toBe(false);
+      const firstHits = await worker.search("status");
+      expect(firstHits.map(({ conversationId, messageId }) => ({ conversationId, messageId }))).toEqual([
+        { conversationId: "one", messageId: "second" },
+        { conversationId: "one", messageId: "first" },
+      ]);
+      expect(JSON.parse(firstHits[0]!.body)).toMatchObject({ id: "second", text: "Beta status report" });
+      expect(worker.isActive).toBe(true);
+
+      // Activity before the idle timeout resets the countdown.
+      vi.advanceTimersByTime(600);
+      expect(worker.isActive).toBe(true);
+      await worker.search("Alpha");
+      vi.advanceTimersByTime(600);
+      expect(worker.isActive).toBe(true);
+
+      // Crossing the full idle window terminates the worker thread cleanly.
+      vi.advanceTimersByTime(400);
+      expect(worker.isActive).toBe(false);
+
+      // The next search transparently spawns a fresh worker and returns identical results.
+      const respawnedHits = await worker.search("status");
+      expect(worker.isActive).toBe(true);
+      expect(respawnedHits).toEqual(firstHits);
+    } finally {
+      await worker.dispose();
+      vi.useRealTimers();
+    }
   });
 });
 

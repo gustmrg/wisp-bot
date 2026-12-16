@@ -17,32 +17,106 @@ const BLINK_KEYFRAMES: Keyframe[] = [
   { transform: "scaleY(1)" },
 ];
 
+interface BlinkEntry {
+  nextAt: number;
+  blink: () => void;
+}
+
+const entries = new Set<BlinkEntry>();
+let sharedTimer: ReturnType<typeof setTimeout> | undefined;
+let listeningVisibility = false;
+
+function clearScheduled(): void {
+  if (sharedTimer !== undefined) {
+    clearTimeout(sharedTimer);
+    sharedTimer = undefined;
+  }
+}
+
+function scheduleNext(): void {
+  clearScheduled();
+  if (entries.size === 0 || (typeof document !== "undefined" && document.hidden)) return;
+  const now = Date.now();
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const entry of entries) {
+    if (entry.nextAt < earliest) earliest = entry.nextAt;
+  }
+  sharedTimer = setTimeout(runDue, Math.max(0, earliest - now));
+}
+
+function runDue(): void {
+  sharedTimer = undefined;
+  if (entries.size === 0 || (typeof document !== "undefined" && document.hidden)) return;
+  const now = Date.now();
+  // CSS reduced-motion rules do not reach animations started from script.
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const entry of entries) {
+    if (entry.nextAt <= now) {
+      const periods = Math.floor((now - entry.nextAt) / BLINK_PERIOD_MS) + 1;
+      entry.nextAt += periods * BLINK_PERIOD_MS;
+      if (!reducedMotion) entry.blink();
+    }
+  }
+  scheduleNext();
+}
+
+function handleVisibilityChange(): void {
+  if (typeof document === "undefined") return;
+  if (document.hidden) {
+    clearScheduled();
+    return;
+  }
+  const now = Date.now();
+  for (const entry of entries) {
+    if (entry.nextAt <= now) {
+      const periods = Math.floor((now - entry.nextAt) / BLINK_PERIOD_MS) + 1;
+      entry.nextAt += periods * BLINK_PERIOD_MS;
+    }
+  }
+  scheduleNext();
+}
+
+function subscribeBlink(entry: BlinkEntry): () => void {
+  entries.add(entry);
+  if (!listeningVisibility && typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    listeningVisibility = true;
+  }
+  scheduleNext();
+  return () => {
+    entries.delete(entry);
+    if (entries.size === 0) {
+      clearScheduled();
+      if (listeningVisibility && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        listeningVisibility = false;
+      }
+    } else {
+      scheduleNext();
+    }
+  };
+}
+
 /**
  * Blinks a Wisp's eyes every few seconds. An endless CSS animation made Chromium
  * recalculate styles and layout on every frame even between blinks, so the idle
- * app never stopped working. A timer starts a short animation only when one is due.
+ * app never stopped working. A single shared scheduler starts a short animation
+ * only when one is due, and pauses while the document is hidden.
  */
 export function useWispBlink(eyesRef: RefObject<SVGGElement | null>, seed: string) {
   useEffect(() => {
     const eyes = eyesRef.current;
     if (!eyes?.closest(BLINKING_WISP) || typeof eyes.animate !== "function") return;
 
-    function blink() {
-      // CSS reduced-motion rules do not reach animations started from script.
-      if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      eyes?.animate(BLINK_KEYFRAMES, BLINK_DURATION_MS);
-    }
-
-    let interval: ReturnType<typeof setInterval> | undefined;
     const firstDelay = (BLINK_START_MS - (hashSeed(seed) % BLINK_PERIOD_MS) + BLINK_PERIOD_MS) % BLINK_PERIOD_MS;
-    const first = setTimeout(() => {
-      blink();
-      interval = setInterval(blink, BLINK_PERIOD_MS);
-    }, firstDelay);
-
-    return () => {
-      clearTimeout(first);
-      clearInterval(interval);
-    };
+    return subscribeBlink({
+      nextAt: Date.now() + firstDelay,
+      blink: () => {
+        eyes.animate(BLINK_KEYFRAMES, BLINK_DURATION_MS);
+      },
+    });
   }, [eyesRef, seed]);
 }

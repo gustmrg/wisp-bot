@@ -74,4 +74,29 @@ describe("TranscriptionCache", () => {
     expect(names).toContain("old.json");
     await expect(cache.get(key)).resolves.toBe("keep");
   });
+
+  it("maintains an in-memory index across repeated writes and refreshes entry recency on reads", async () => {
+    const directory = await cacheDirectory();
+    let now = Date.parse("2026-10-01T00:00:00Z");
+    const cache = new TranscriptionCache(directory, () => now);
+    const firstKey = { ...key, page: 1 };
+    const secondKey = { ...key, page: 2 };
+    const thirdKey = { ...key, page: 3 };
+
+    await cache.set(firstKey, "first");
+    now += 10 * 86_400_000;
+    await cache.set(secondKey, "second");
+
+    // Reading firstKey refreshes its age in the in-memory index too.
+    now += 15 * 86_400_000;
+    await expect(cache.get(firstKey)).resolves.toBe("first");
+
+    // 25 days later: secondKey is 40 days old (expired), firstKey is 25 days old (kept).
+    now += 25 * 86_400_000;
+    await cache.set(thirdKey, "third");
+
+    await expect(cache.get(firstKey)).resolves.toBe("first");
+    await expect(cache.get(secondKey)).resolves.toBeNull();
+    await expect(cache.get(thirdKey)).resolves.toBe("third");
+  });
 });

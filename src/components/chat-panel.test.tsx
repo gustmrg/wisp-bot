@@ -250,6 +250,25 @@ describe("ChatPanel transcript", () => {
     expect(scroller.scrollTop).toBe(bottomOf(11));
   });
 
+  it("does not force offsetTop layout reads when only streaming tail text grows", () => {
+    const offsetTopSpy = vi.spyOn(HTMLElement.prototype, "offsetTop", "get");
+    const held = messages(0, 10);
+    const { show } = renderPanel(
+      transcript([...held, { id: "reply", type: "incoming", text: "H", status: "streaming" }]),
+      { status: "working" },
+    );
+    offsetTopSpy.mockClear();
+
+    show(transcript([...held, { id: "reply", type: "incoming", text: "Hello", status: "streaming" }]), {
+      status: "working",
+    });
+    show(transcript([...held, { id: "reply", type: "incoming", text: "Hello world", status: "streaming" }]), {
+      status: "working",
+    });
+
+    expect(offsetTopSpy).not.toHaveBeenCalled();
+  });
+
   it("offers a way to the newest messages once the reader scrolls up, and back down hides it", () => {
     const { scroller } = renderPanel(transcript(messages(0, 10)));
     expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();

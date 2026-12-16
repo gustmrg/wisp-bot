@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { BackendResult } from "../../shared/contracts";
 import type { MessageQueueView, QueuedMessage } from "../../shared/message-queue";
@@ -60,5 +60,5 @@ export function useMessageQueue(): MessageQueueController {
     [run],
   );
 
-  return { available, messages, update, cancel };
+  return useMemo(() => ({ available, messages, update, cancel }), [available, messages, update, cancel]);
 }

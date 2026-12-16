@@ -46,23 +46,28 @@ export async function readServerSentEvents(
       if (done) break;
       onActivity();
       buffer += decoder.decode(value, { stream: true });
-      let newline = buffer.search(/\r?\n/);
-      while (newline >= 0) {
-        const line = buffer.slice(0, newline);
-        buffer = buffer.slice(buffer[newline] === "\r" ? newline + 2 : newline + 1);
-        newline = buffer.search(/\r?\n/);
+      let offset = 0;
+      for (;;) {
+        const newline = buffer.indexOf("\n", offset);
+        if (newline < 0) break;
+        const lineEnd = newline > offset && buffer.charCodeAt(newline - 1) === 13 ? newline - 1 : newline;
+        const line = buffer.slice(offset, lineEnd);
+        offset = newline + 1;
         if (line === "") {
           dispatch();
           continue;
         }
-        if (line.startsWith(":")) continue;
+        if (line.charCodeAt(0) === 58) continue;
         const separator = line.indexOf(":");
         const name = separator < 0 ? line : line.slice(0, separator);
-        const value = separator < 0 ? "" : line.slice(separator + 1).replace(/^ /, "");
-        if (name === "id") fields.id = value;
-        else if (name === "event") fields.event = value;
-        else if (name === "data") fields.data.push(value);
+        const valueStart = separator + 1;
+        const fieldValue =
+          separator < 0 ? "" : line.charCodeAt(valueStart) === 32 ? line.slice(valueStart + 1) : line.slice(valueStart);
+        if (name === "id") fields.id = fieldValue;
+        else if (name === "event") fields.event = fieldValue;
+        else if (name === "data") fields.data.push(fieldValue);
       }
+      if (offset > 0) buffer = offset === buffer.length ? "" : buffer.slice(offset);
     }
   } finally {
     signal?.removeEventListener("abort", onAbort);

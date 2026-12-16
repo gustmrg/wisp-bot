@@ -534,9 +534,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     }
     options.onAgentEvent(event);
   };
+  const toolAuditStore = new ToolAuditStore(path.join(dataDirectory, "tool-audit.jsonl"));
   const toolAuthorizationBroker = new ToolAuthorizationBroker((event) => agentRegistry?.publishExternalEvent(event), {
     selectWindowId: options.selectApprovalWindowId,
-    audit: new ToolAuditStore(path.join(dataDirectory, "tool-audit.jsonl")),
+    audit: toolAuditStore,
     wispPolicies: new WispToolPolicyStore((wispId) => conversationRepository.getAgentContext(wispId).configDirectory),
   });
   const conversationRepository = new ConversationRepository({ dataDirectory, userName: options.userName });
@@ -758,10 +759,11 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         messageQueue?.refresh();
         // A deleted Wisp's container goes with it.
         void executionService.reconcile().catch(() => undefined);
-        // And so do its WhatsApp session and recorded runtime events.
+        // And so do its WhatsApp session, recorded runtime events, and pooled MCP transports.
         const activeIds = new Set(Object.keys(conversationRepository.readChats()));
         void whatsappService.reconcile(activeIds).catch(() => undefined);
         void runtimeEvents.reconcile(activeIds).catch(() => undefined);
+        void mcpService.reconcile(conversationRepository.listWispStorageIds()).catch(() => undefined);
       },
       // A member that left a circle takes its container there with it.
       onCircleMembersLeft: () => void executionService.reconcile().catch(() => undefined),
@@ -1042,8 +1044,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       await whatsappService.dispose().catch(() => undefined);
       toolAuthorizationBroker.dispose();
       await registry.disposeAll();
+      await toolAuditStore.flush().catch(() => undefined);
+      await runtimeEvents.dispose().catch(() => undefined);
       // After the agents, whose last turns mark their workspaces changed.
-      await storage.flush();
+      await storage.dispose();
       // After the agents, so no command or browser starts once they are stopped.
       await hostCommandRunner.dispose().catch(() => undefined);
       await browserService.dispose().catch(() => undefined);

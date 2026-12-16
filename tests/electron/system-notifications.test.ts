@@ -321,6 +321,30 @@ describe("SystemNotifier", () => {
     await notifier.idle();
     expect(host.loadState).toHaveBeenCalledTimes(3);
   });
+
+  it("tracks wispsChanged updates and avoids redundant loadState calls on refresh", async () => {
+    const { host, notifier, reply, settle } = await setup();
+    expect(host.loadState).toHaveBeenCalledTimes(1);
+
+    // Refreshing when the current connection is already loaded skips a duplicate loadState RPC.
+    await notifier.refresh();
+    expect(host.loadState).toHaveBeenCalledTimes(1);
+
+    // Pushing wispsChanged registers a new Wisp so notifying about it needs no extra loadState call.
+    const nextState = state();
+    notifier.handlePush(WISP_IPC_CHANNELS.wispsChanged, {
+      wisps: {
+        ...nextState.wisps,
+        nova: { id: "nova", name: "Nova", role: "New", soul: "", appearance: DEFAULT_WISP_APPEARANCE },
+      },
+      chats: { ...nextState.chats, nova: wispChat("nova") },
+      statuses: { atlas: "idle", muted: "idle", circle: "idle", nova: "idle" },
+    });
+    await reply("nova", "Hello from Nova");
+    await settle();
+    expect(host.loadState).toHaveBeenCalledTimes(1);
+    expect(host.show).toHaveBeenCalledWith(expect.objectContaining({ title: "Nova", body: "Hello from Nova" }));
+  });
 });
 
 describe("notificationBody", () => {

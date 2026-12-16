@@ -8,7 +8,7 @@ import type { ScheduledMessage } from "../shared/scheduled-messages.js";
 import type { Trigger, TriggerEventRecord, TriggerEventStatus, TriggerRun } from "../shared/triggers.js";
 import { backUpBeforeUpgrade, IntactDatabaseError } from "./sqlite-backup.js";
 import { renamedSessionFile } from "./storage-layout.js";
-import type { ConversationRecord, WispRecord, WorkspaceRecords } from "./workspace-actions.js";
+import type { ConversationRecord, ParticipantSession, WispRecord, WorkspaceRecords } from "./workspace-actions.js";
 
 // The layout this build writes, and the oldest layout reader that can still
 // read and write a database it produced. Additive changes (new tables, indexes,
@@ -41,7 +41,9 @@ import type { ConversationRecord, WispRecord, WorkspaceRecords } from "./workspa
 // alone, and a job they create runs without memory.
 // Versions 16 to 18 add tables of their own: who answers in a circle, a
 // conversation's project directory, and triggers with their events and runs.
-const STORE_VERSION = 18;
+// Version 19 adds a partial index for queued outgoing messages and guards the
+// FTS5 update trigger so metadata-only message updates skip reindexing.
+const STORE_VERSION = 19;
 const MIN_READER_VERSION = 12;
 /** The first layout whose job runs name their session files under the runtime-neutral folders. */
 const WISP_FOLDERS_VERSION = 12;
@@ -74,6 +76,15 @@ function searchTextOf(body: string): string {
   END, '')`;
 }
 
+const MESSAGE_SEARCH_UPDATE_TRIGGER = `
+  CREATE TRIGGER IF NOT EXISTS message_search_update AFTER UPDATE OF body ON messages
+  WHEN (${searchTextOf("old.body")}) IS NOT (${searchTextOf("new.body")})
+  BEGIN
+    DELETE FROM message_search WHERE rowid = old.seq;
+    INSERT INTO message_search (rowid, text) VALUES (new.seq, ${searchTextOf("new.body")});
+  END;
+`;
+
 // Trigram tokens give substring matching, case- and accent-insensitively, for
 // queries of 3 or more characters. The table is contentless (the text already
 // lives in the message rows) and keyed by the message row's seq.
@@ -84,10 +95,7 @@ const SEARCH_SCHEMA = `
   CREATE TRIGGER IF NOT EXISTS message_search_insert AFTER INSERT ON messages BEGIN
     INSERT INTO message_search (rowid, text) VALUES (new.seq, ${searchTextOf("new.body")});
   END;
-  CREATE TRIGGER IF NOT EXISTS message_search_update AFTER UPDATE OF body ON messages BEGIN
-    DELETE FROM message_search WHERE rowid = old.seq;
-    INSERT INTO message_search (rowid, text) VALUES (new.seq, ${searchTextOf("new.body")});
-  END;
+  ${MESSAGE_SEARCH_UPDATE_TRIGGER}
   CREATE TRIGGER IF NOT EXISTS message_search_delete AFTER DELETE ON messages BEGIN
     DELETE FROM message_search WHERE rowid = old.seq;
   END;
@@ -101,6 +109,12 @@ const MESSAGE_COLUMNS = [
   "created_at TEXT GENERATED ALWAYS AS (json_extract(body, '$.createdAt')) VIRTUAL",
   "author_id TEXT GENERATED ALWAYS AS (json_extract(body, '$.authorId')) VIRTUAL",
 ];
+
+const MESSAGES_QUEUED_OUTGOING_INDEX = `
+  CREATE INDEX IF NOT EXISTS messages_queued_outgoing
+    ON messages (seq)
+    WHERE type = 'outgoing' AND json_extract(body, '$.status') = 'queued';
+`;
 
 const MESSAGES_SCHEMA = `
   CREATE TABLE IF NOT EXISTS messages (
@@ -676,11 +690,15 @@ function queuedMessageOf(row: Row): unknown {
  */
 export class ConversationStore {
   private readonly statements = new Map<string, StatementSync>();
+  private versionsWritten: boolean;
 
   private constructor(
     private readonly db: DatabaseSync,
     private jsonRecords: boolean,
-  ) {}
+    versionsWritten = false,
+  ) {
+    this.versionsWritten = versionsWritten;
+  }
 
   /**
    * Opens or creates the database. An older layout is upgraded in place as
@@ -698,10 +716,19 @@ export class ConversationStore {
         PRAGMA synchronous = NORMAL;
         PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
+        PRAGMA temp_store = MEMORY;
+        PRAGMA cache_size = -16384;
+        PRAGMA journal_size_limit = 67108864;
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
       `);
+      try {
+        db.exec("PRAGMA mmap_size = 67108864");
+      } catch {
+        // Ignore when the platform or SQLite build does not support memory-mapped I/O.
+      }
       const version = db.prepare("SELECT value FROM meta WHERE key = 'store_version'").get()?.value;
-      const minReader = db.prepare("SELECT value FROM meta WHERE key = 'min_reader_version'").get()?.value ?? version;
+      const minReaderRow = db.prepare("SELECT value FROM meta WHERE key = 'min_reader_version'").get()?.value;
+      const minReader = minReaderRow ?? version;
       if (Number(minReader) > STORE_VERSION) {
         throw new IntactDatabaseError(
           "too_new",
@@ -722,6 +749,7 @@ export class ConversationStore {
       const jsonRecords = version !== undefined && Number(version) < COLUMN_RECORDS_VERSION;
       if (!jsonRecords) db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}`);
       db.exec(`${MESSAGES_SCHEMA}${SEARCH_SCHEMA}`);
+      if (!jsonRecords) db.exec(MESSAGES_QUEUED_OUTGOING_INDEX);
       const store = new ConversationStore(db, jsonRecords);
       if (Number(version) < 2) store.upgradeFromVersion1();
       if (!jsonRecords) {
@@ -735,7 +763,15 @@ export class ConversationStore {
         store.addJobMemory();
         if (version !== undefined) store.renameJobRunSessionFiles(Number(version) < WISP_FOLDERS_VERSION);
         if (version !== undefined && Number(version) < AUTHOR_NAMES_VERSION) store.nameMessageAuthors();
+        if (version !== undefined && Number(version) < 19) store.upgradeSearchTriggerAndQueuedIndex();
       }
+      const currentVersion = store.getMeta("store_version");
+      const currentMinReader = store.getMeta("min_reader_version");
+      store.versionsWritten =
+        currentVersion !== undefined &&
+        Number(currentVersion) >= STORE_VERSION &&
+        currentMinReader !== undefined &&
+        Number(currentMinReader) >= MIN_READER_VERSION;
       return store;
     } catch (error) {
       db.close();
@@ -829,10 +865,12 @@ export class ConversationStore {
   /** Runs `write` atomically; any exception rolls back every statement in it. */
   transaction(write: () => void): void {
     this.db.exec("BEGIN IMMEDIATE");
+    const wroteVersions = !this.versionsWritten;
     try {
-      this.raiseVersions();
+      if (wroteVersions) this.raiseVersions();
       write();
       this.db.exec("COMMIT");
+      if (wroteVersions) this.versionsWritten = true;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
@@ -858,6 +896,8 @@ export class ConversationStore {
         this.db.exec(JSON_RECORD_TABLES.map((table) => `DROP TABLE IF EXISTS ${table};`).join("\n"));
         this.db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}`);
         for (const column of MESSAGE_COLUMNS) this.db.exec(`ALTER TABLE messages ADD COLUMN ${column}`);
+        this.db.exec(MESSAGES_QUEUED_OUTGOING_INDEX);
+        this.db.exec(`DROP TRIGGER IF EXISTS message_search_update; ${MESSAGE_SEARCH_UPDATE_TRIGGER}`);
         for (const record of Object.values(records.wisps)) this.putWisp(record);
         for (const record of Object.values(records.conversations)) this.putConversation(record);
         this.db.exec("DELETE FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations)");
@@ -978,18 +1018,21 @@ export class ConversationStore {
     this.statement("DELETE FROM circle_members WHERE conversation_id = ?").run(chat.id);
     const member = this.statement("INSERT INTO circle_members (conversation_id, wisp_id, position) VALUES (?, ?, ?)");
     circle?.memberIds.forEach((wispId, position) => member.run(chat.id, wispId, position));
-    this.statement("DELETE FROM circle_responders WHERE conversation_id = ?").run(chat.id);
     if (circle?.responder) {
-      this.statement("INSERT INTO circle_responders (conversation_id, responder) VALUES (?, ?)").run(
-        chat.id,
-        circle.responder,
-      );
+      this.statement(
+        `INSERT INTO circle_responders (conversation_id, responder) VALUES (?, ?)
+        ON CONFLICT (conversation_id) DO UPDATE SET responder = excluded.responder`,
+      ).run(chat.id, circle.responder);
+    } else {
+      this.statement("DELETE FROM circle_responders WHERE conversation_id = ?").run(chat.id);
     }
-    this.statement("DELETE FROM conversation_project_directories WHERE conversation_id = ?").run(chat.id);
     if (record.projectDirectory) {
       this.statement(
-        "INSERT INTO conversation_project_directories (conversation_id, project_directory) VALUES (?, ?)",
+        `INSERT INTO conversation_project_directories (conversation_id, project_directory) VALUES (?, ?)
+        ON CONFLICT (conversation_id) DO UPDATE SET project_directory = excluded.project_directory`,
       ).run(chat.id, record.projectDirectory);
+    } else {
+      this.statement("DELETE FROM conversation_project_directories WHERE conversation_id = ?").run(chat.id);
     }
     this.statement("DELETE FROM participant_sessions WHERE conversation_id = ?").run(chat.id);
     const session = this.statement(
@@ -997,6 +1040,57 @@ export class ConversationStore {
     );
     for (const [wispId, { sessionId, piSessionId, piSessionFile }] of Object.entries(record.sessions)) {
       session.run(chat.id, wispId, sessionId, piSessionId, piSessionFile);
+    }
+  }
+
+  /** Updates only the conversation row's metadata without rewriting its child relation tables. */
+  updateConversationSummary(record: ConversationRecord): void {
+    const { chat } = record;
+    const circle = chat.kind === "circle" ? chat : undefined;
+    this.statement(
+      `UPDATE conversations SET
+        name = ?, label = ?, description = ?, notify_on_updates_enabled = ?,
+        preview = ?, unread = ?, unread_count = ?, pinned = ?,
+        last_activity_at = ?, updated_at = ?
+      WHERE id = ?`,
+    ).run(
+      circle?.name ?? null,
+      circle?.label ?? null,
+      circle?.description ?? null,
+      chat.notifyOnUpdatesEnabled ? 1 : 0,
+      chat.preview,
+      chat.unread === undefined ? null : chat.unread ? 1 : 0,
+      chat.unreadCount ?? null,
+      chat.pinned ? 1 : 0,
+      chat.lastActivityAt ?? null,
+      record.updatedAt,
+      chat.id,
+    );
+  }
+
+  /** Updates a single participant's session and bumps the conversation's `updated_at` timestamp. */
+  putParticipantSession(conversationId: string, wispId: string, session: ParticipantSession, updatedAt: string): void {
+    this.statement("UPDATE conversations SET updated_at = ? WHERE id = ?").run(updatedAt, conversationId);
+    this.statement(
+      `INSERT INTO participant_sessions (conversation_id, wisp_id, session_id, pi_session_id, pi_session_file)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (conversation_id, wisp_id) DO UPDATE SET
+        session_id = excluded.session_id,
+        pi_session_id = excluded.pi_session_id,
+        pi_session_file = excluded.pi_session_file`,
+    ).run(conversationId, wispId, session.sessionId, session.piSessionId, session.piSessionFile);
+  }
+
+  /** Sets or clears a conversation's bound project directory and bumps its `updated_at` timestamp. */
+  putConversationProjectDirectory(conversationId: string, projectDirectory: string | null, updatedAt: string): void {
+    this.statement("UPDATE conversations SET updated_at = ? WHERE id = ?").run(updatedAt, conversationId);
+    if (projectDirectory) {
+      this.statement(
+        `INSERT INTO conversation_project_directories (conversation_id, project_directory) VALUES (?, ?)
+        ON CONFLICT (conversation_id) DO UPDATE SET project_directory = excluded.project_directory`,
+      ).run(conversationId, projectDirectory);
+    } else {
+      this.statement("DELETE FROM conversation_project_directories WHERE conversation_id = ?").run(conversationId);
     }
   }
 
@@ -1012,10 +1106,9 @@ export class ConversationStore {
 
   /** The person's messages that were handed to a Wisp and never answered, oldest first. */
   readQueuedOutgoingMessages(): Array<{ conversationId: string; messageId: string }> {
-    return this.db
-      .prepare(
-        "SELECT conversation_id, id FROM messages WHERE type = 'outgoing' AND json_extract(body, '$.status') = 'queued' ORDER BY seq",
-      )
+    return this.statement(
+      "SELECT conversation_id, id FROM messages WHERE type = 'outgoing' AND json_extract(body, '$.status') = 'queued' ORDER BY seq",
+    )
       .all()
       .map((row) => ({ conversationId: String(row.conversation_id), messageId: String(row.id) }));
   }
@@ -1027,9 +1120,37 @@ export class ConversationStore {
 
   /** Raw scheduled message records, soonest first; validated by the repository. */
   readScheduledMessages(): unknown[] {
-    const order = "ORDER BY next_run_at, seq";
-    if (this.jsonRecords) return this.readJsonRows("scheduled_messages", order);
-    return this.db.prepare(`SELECT * FROM scheduled_messages ${order}`).all().map(scheduledMessageOf);
+    if (this.jsonRecords) return this.readJsonRows("scheduled_messages", "ORDER BY next_run_at, seq");
+    return this.statement("SELECT * FROM scheduled_messages ORDER BY next_run_at, seq").all().map(scheduledMessageOf);
+  }
+
+  getScheduledMessage(id: string): unknown {
+    const row = this.statement("SELECT * FROM scheduled_messages WHERE id = ?").get(id);
+    return row ? scheduledMessageOf(row) : undefined;
+  }
+
+  readScheduledMessagesForConversation(conversationId: string): unknown[] {
+    return this.statement("SELECT * FROM scheduled_messages WHERE conversation_id = ? ORDER BY next_run_at, seq")
+      .all(conversationId)
+      .map(scheduledMessageOf);
+  }
+
+  countScheduledMessagesForConversation(conversationId: string): number {
+    const row = this.statement("SELECT COUNT(*) AS count FROM scheduled_messages WHERE conversation_id = ?").get(
+      conversationId,
+    );
+    return Number(row?.count ?? 0);
+  }
+
+  readNextScheduledMessageRunAt(): string | null {
+    const row = this.statement("SELECT MIN(next_run_at) AS next_run_at FROM scheduled_messages").get();
+    return typeof row?.next_run_at === "string" ? row.next_run_at : null;
+  }
+
+  readDueScheduledMessages(upTo: string): unknown[] {
+    return this.statement("SELECT * FROM scheduled_messages WHERE next_run_at <= ? ORDER BY next_run_at, seq")
+      .all(upTo)
+      .map(scheduledMessageOf);
   }
 
   putScheduledMessage(message: ScheduledMessage): void {
@@ -1062,7 +1183,35 @@ export class ConversationStore {
   /** Raw queued message records, oldest first; validated by the repository. */
   readQueuedMessages(): unknown[] {
     if (this.jsonRecords) return this.readJsonRows("queued_messages", "ORDER BY seq");
-    return this.db.prepare("SELECT * FROM queued_messages ORDER BY seq").all().map(queuedMessageOf);
+    return this.statement("SELECT * FROM queued_messages ORDER BY seq").all().map(queuedMessageOf);
+  }
+
+  getQueuedMessage(id: string): unknown {
+    const row = this.statement("SELECT * FROM queued_messages WHERE id = ?").get(id);
+    return row ? queuedMessageOf(row) : undefined;
+  }
+
+  getQueuedMessageForConversation(conversationId: string, id?: string): unknown {
+    const row =
+      id === undefined
+        ? this.statement("SELECT * FROM queued_messages WHERE conversation_id = ? ORDER BY seq LIMIT 1").get(
+            conversationId,
+          )
+        : this.statement("SELECT * FROM queued_messages WHERE conversation_id = ? AND id = ?").get(conversationId, id);
+    return row ? queuedMessageOf(row) : undefined;
+  }
+
+  readQueuedMessagesForConversation(conversationId: string): unknown[] {
+    return this.statement("SELECT * FROM queued_messages WHERE conversation_id = ? ORDER BY seq")
+      .all(conversationId)
+      .map(queuedMessageOf);
+  }
+
+  countQueuedMessagesForConversation(conversationId: string): number {
+    const row = this.statement("SELECT COUNT(*) AS count FROM queued_messages WHERE conversation_id = ?").get(
+      conversationId,
+    );
+    return Number(row?.count ?? 0);
   }
 
   putQueuedMessage(message: QueuedMessage): void {
@@ -1091,7 +1240,38 @@ export class ConversationStore {
   /** Raw job records, soonest next run first and ended jobs last; validated by the repository. */
   readJobs(): unknown[] {
     if (this.jsonRecords) return [];
-    return this.db.prepare("SELECT * FROM jobs ORDER BY next_run_at IS NULL, next_run_at, seq").all().map(jobOf);
+    return this.statement("SELECT * FROM jobs ORDER BY next_run_at IS NULL, next_run_at, seq").all().map(jobOf);
+  }
+
+  getJob(id: string): unknown {
+    const row = this.statement("SELECT * FROM jobs WHERE id = ?").get(id);
+    return row ? jobOf(row) : undefined;
+  }
+
+  readJobsForConversation(conversationId: string): unknown[] {
+    return this.statement("SELECT * FROM jobs WHERE conversation_id = ? ORDER BY next_run_at IS NULL, next_run_at, seq")
+      .all(conversationId)
+      .map(jobOf);
+  }
+
+  countJobsForConversation(conversationId: string): number {
+    const row = this.statement("SELECT COUNT(*) AS count FROM jobs WHERE conversation_id = ?").get(conversationId);
+    return Number(row?.count ?? 0);
+  }
+
+  readNextJobRunAt(): string | null {
+    const row = this.statement(
+      "SELECT MIN(next_run_at) AS next_run_at FROM jobs WHERE paused IS NULL AND next_run_at IS NOT NULL",
+    ).get();
+    return typeof row?.next_run_at === "string" ? row.next_run_at : null;
+  }
+
+  readDueJobs(upTo: string): unknown[] {
+    return this.statement(
+      "SELECT * FROM jobs WHERE paused IS NULL AND next_run_at IS NOT NULL AND next_run_at <= ? ORDER BY next_run_at, seq",
+    )
+      .all(upTo)
+      .map(jobOf);
   }
 
   putJob(job: Job): void {
@@ -1585,6 +1765,23 @@ export class ConversationStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db.exec(NAME_MESSAGE_AUTHORS);
+      this.raiseVersions();
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** Upgrade 18 -> 19: ensure the partial queued-message index exists and guard FTS5 updates. */
+  private upgradeSearchTriggerAndQueuedIndex(): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec(`
+        ${MESSAGES_QUEUED_OUTGOING_INDEX}
+        DROP TRIGGER IF EXISTS message_search_update;
+        ${MESSAGE_SEARCH_UPDATE_TRIGGER}
+      `);
       this.raiseVersions();
       this.db.exec("COMMIT");
     } catch (error) {

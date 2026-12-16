@@ -158,6 +158,33 @@ describe("RuntimeEventLog", () => {
       conversations: ["one"],
     });
   });
+
+  it("releases in-memory logs when recording stops, compacts rings past 2*maxEvents, and flushes on dispose", async () => {
+    const { log, directory } = await createLog({ maxEvents: 3, flushIntervalMs: 60_000 });
+    await log.setRecording("one", true);
+    for (let index = 1; index <= 10; index += 1) log.record("one", "pi", { type: `event-${index}` });
+
+    // Buffered writes flush on dispose() even with a long flush interval.
+    await log.dispose();
+    expect(await lines(path.join(directory, "one.jsonl"))).toHaveLength(10);
+
+    const view = await log.read("one");
+    expect(view.events.map(({ sequence }) => sequence)).toEqual([8, 9, 10]);
+    expect(view.dropped).toBe(true);
+
+    const internalLogs = (log as unknown as { logs: Map<string, unknown> }).logs;
+    expect(internalLogs.has("one")).toBe(true);
+
+    // Turning recording off flushes to disk and releases the in-memory event array.
+    const stopped = await log.setRecording("one", false);
+    expect(stopped.recording).toBe(false);
+    expect(stopped.events.map(({ sequence }) => sequence)).toEqual([8, 9, 10]);
+    expect(internalLogs.has("one")).toBe(false);
+
+    // Subsequent reads while stopped serve from disk without retaining memory.
+    expect((await log.read("one", 8)).events.map(({ sequence }) => sequence)).toEqual([9, 10]);
+    expect(internalLogs.has("one")).toBe(false);
+  });
 });
 
 function log3(log: RuntimeEventLog) {

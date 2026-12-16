@@ -236,12 +236,19 @@ export class ConversationService {
     }
     if (event.type === "conversation_status" && event.status !== "working") {
       this.runningTurns.delete(event.conversationId);
+      this.chosenMembers.delete(event.conversationId);
     }
     if (event.type === "circle_turn_started") {
-      const chosen = this.chosenMembers.get(event.conversationId) ?? new Set<string>();
-      if (event.chosenAutomatically) chosen.add(event.wispId);
-      else chosen.delete(event.wispId);
-      this.chosenMembers.set(event.conversationId, chosen);
+      if (event.chosenAutomatically) {
+        const chosen = this.chosenMembers.get(event.conversationId) ?? new Set<string>();
+        chosen.add(event.wispId);
+        this.chosenMembers.set(event.conversationId, chosen);
+      } else {
+        this.clearChosenMember(event.conversationId, event.wispId);
+      }
+    }
+    if (event.type === "circle_turn_ended" && !this.runningTurns.get(event.conversationId)?.has(event.wispId)) {
+      this.clearChosenMember(event.conversationId, event.wispId);
     }
     if (event.type === "assistant_message_started") {
       this.persistOutgoingStatus(event.conversationId, event.requestId, "complete");
@@ -466,6 +473,13 @@ export class ConversationService {
     return wispId && this.chosenMembers.get(conversationId)?.has(wispId) ? { chosenAutomatically: true } : {};
   }
 
+  private clearChosenMember(conversationId: string, wispId: string): void {
+    const chosen = this.chosenMembers.get(conversationId);
+    if (!chosen) return;
+    chosen.delete(wispId);
+    if (chosen.size === 0) this.chosenMembers.delete(conversationId);
+  }
+
   /** Replies in a Wisp's own conversation are the Wisp's; in a circle, the member's the event names. */
   private authorOf(conversationId: string, wispId?: string): { authorId?: string; authorName?: string } {
     const chat = this.repository.readChat(conversationId);
@@ -559,6 +573,9 @@ export class ConversationService {
       await this.repository.deleteWisp(wispId);
       this.liveMessages.delete(wispId);
       this.work.delete(wispId);
+      this.runningTurns.delete(wispId);
+      this.chosenMembers.delete(wispId);
+      for (const circleId of circles) this.clearChosenMember(circleId, wispId);
     } catch (error) {
       await this.registry.create(context).catch(() => undefined);
       throw error;
@@ -677,46 +694,52 @@ export class ConversationService {
    */
   async deliverNextQueued(conversationId: string, onTaken: () => void): Promise<QueuedMessage | undefined> {
     // In a circle, a message can pass one that waits for a member who is busy.
-    const findNext = async () =>
-      (await this.repository.listQueuedMessages()).find(
+    const listCandidates = async () =>
+      (await this.repository.listQueuedMessages()).filter(
         (queued) => queued.conversationId === conversationId && this.registry.canTake(conversationId, queued.text),
       );
-    let next = await findNext();
-    if (!next) return undefined;
+    let candidates = await listCandidates();
+    if (!candidates.length) return undefined;
     // The turn renews the context too, so a renewal that fails here is retried there and fails the request.
     await this.registry.renewContextIfDue(conversationId).catch((error) => {
       this.logger?.warn("context_renewal_failed", { conversationId, code: sanitizeBackendError(error).code });
     });
-    for (; next; next = await findNext()) {
-      const taken = await this.repository.takeQueuedMessage(
-        conversationId,
-        (queued) => ({
-          id: queued.id,
-          type: "outgoing",
+    const tried = new Set<string>();
+    while (candidates.length > 0) {
+      for (const next of candidates) {
+        tried.add(next.id);
+        const taken = await this.repository.takeQueuedMessage(
+          conversationId,
+          (queued) => ({
+            id: queued.id,
+            type: "outgoing",
+            text: queued.text,
+            createdAt: new Date().toISOString(),
+            status: "queued",
+            ...(queued.scheduled ? { scheduled: queued.scheduled } : {}),
+          }),
+          next.id,
+        );
+        // The selected message can be canceled during renewal or before the take.
+        if (!taken) continue;
+        const { queued } = taken;
+        this.publish(conversationId, changesOf(taken.change));
+        onTaken();
+        const request = {
+          conversationId,
+          requestId: queued.id,
           text: queued.text,
-          createdAt: new Date().toISOString(),
-          status: "queued",
           ...(queued.scheduled ? { scheduled: queued.scheduled } : {}),
-        }),
-        next.id,
-      );
-      // The selected message can be canceled during renewal or before the take.
-      if (!taken) continue;
-      const { queued } = taken;
-      this.publish(conversationId, changesOf(taken.change));
-      onTaken();
-      const request = {
-        conversationId,
-        requestId: queued.id,
-        text: queued.text,
-        ...(queued.scheduled ? { scheduled: queued.scheduled } : {}),
-      };
-      try {
-        await this.registry.dispatch(request);
-      } catch (error) {
-        this.persistRequestFailure(conversationId, queued.id, sanitizeBackendError(error));
+        };
+        try {
+          await this.registry.dispatch(request);
+        } catch (error) {
+          this.persistRequestFailure(conversationId, queued.id, sanitizeBackendError(error));
+        }
+        return queued;
       }
-      return queued;
+      // Re-check once in case another message arrived while all earlier candidates were canceled.
+      candidates = (await listCandidates()).filter((queued) => !tried.has(queued.id));
     }
     return undefined;
   }
@@ -898,6 +921,8 @@ export class ConversationService {
     }
     this.liveMessages.delete(conversationId);
     this.work.delete(conversationId);
+    this.runningTurns.delete(conversationId);
+    this.chosenMembers.delete(conversationId);
     afterDeleted?.();
     this.onConversationsRemoved();
     if (circle) this.publishWisps();

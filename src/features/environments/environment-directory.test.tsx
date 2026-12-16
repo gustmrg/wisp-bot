@@ -2,10 +2,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActiveConnectionContext } from "@/features/connections/active-connection";
+import { createConversationRuntime } from "@/lib/conversation-stream";
 import { testWisp } from "@/test/chat-fixtures";
 import type { ConnectionEventMessage, ConnectionPhase, ConnectionsView } from "../../../shared/connections";
 import type { ConversationStateView, WispsView } from "../../../shared/conversations";
-import { EnvironmentDirectoryProvider, useEnvironmentDirectory } from "./environment-directory";
+import { applyDirectoryEvent, EnvironmentDirectoryProvider, useEnvironmentDirectory } from "./environment-directory";
 
 function state(id: string, name: string): ConversationStateView {
   return {
@@ -118,5 +119,149 @@ describe("EnvironmentDirectoryProvider", () => {
     renderDirectory(single);
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
     expect(invokeConnectionOperation).not.toHaveBeenCalled();
+  });
+
+  it("ignores streaming message deltas and never accumulates runtime messages", async () => {
+    let renders = 0;
+    function CountingProbe() {
+      renders += 1;
+      const { environments } = useEnvironmentDirectory();
+      return (
+        <ul>
+          {environments.map((entry) => (
+            <li key={entry.profile.id}>
+              {`${entry.profile.id}:${entry.statuses.nova ?? entry.statuses.atlas}:${entry.activity.nova ?? ""}`}
+            </li>
+          ))}
+        </ul>
+      );
+    }
+
+    render(
+      <ActiveConnectionContext.Provider value={view("connected")}>
+        <EnvironmentDirectoryProvider>
+          <CountingProbe />
+        </EnvironmentDirectoryProvider>
+      </ActiveConnectionContext.Provider>,
+    );
+
+    expect(await screen.findByText("local:idle:")).toBeVisible();
+    expect(await screen.findByText("home:idle:")).toBeVisible();
+    const rendersAfterLoad = renders;
+
+    act(() => {
+      for (const listener of listeners) {
+        listener({
+          connectionId: "home",
+          type: "agentEvent",
+          payload: {
+            sequence: 1,
+            type: "assistant_message_started",
+            conversationId: "nova",
+            requestId: "req-1",
+            messageId: "msg-1",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        });
+        for (let i = 2; i <= 50; i += 1) {
+          listener({
+            connectionId: "home",
+            type: "agentEvent",
+            payload: {
+              sequence: i,
+              type: "assistant_text_delta",
+              conversationId: "nova",
+              requestId: "req-1",
+              messageId: "msg-1",
+              delta: "chunk ",
+            },
+          });
+        }
+        listener({
+          connectionId: "home",
+          type: "agentEvent",
+          payload: {
+            sequence: 51,
+            type: "assistant_message_completed",
+            conversationId: "nova",
+            requestId: "req-1",
+            messageId: "msg-1",
+          },
+        });
+      }
+    });
+
+    expect(renders).toBe(rendersAfterLoad);
+
+    act(() => {
+      for (const listener of listeners) {
+        listener({
+          connectionId: "home",
+          type: "agentEvent",
+          payload: {
+            sequence: 52,
+            type: "conversation_status",
+            conversationId: "nova",
+            status: "working",
+          },
+        });
+        listener({
+          connectionId: "home",
+          type: "agentEvent",
+          payload: {
+            sequence: 53,
+            type: "turn_item",
+            conversationId: "nova",
+            requestId: "req-1",
+            groupId: "req-1:work",
+            item: {
+              id: "item-1",
+              kind: "tool",
+              toolName: "read_file",
+              label: "Reading files…",
+              status: "running",
+              startedAt: "2026-01-01T00:00:01.000Z",
+            },
+          },
+        });
+      }
+    });
+
+    expect(screen.getByText("home:working:Reading files…")).toBeVisible();
+
+    const base = {
+      loading: false,
+      error: null,
+      chats: { nova: { id: "nova", kind: "wisp" as const, wispId: "nova", notifyOnUpdatesEnabled: true, preview: "" } },
+      wisps: { nova: testWisp("nova", { name: "Nova" }) },
+      runtime: createConversationRuntime(0, { nova: "idle" }),
+    };
+    const afterDelta = applyDirectoryEvent(base, "agentEvent", {
+      sequence: 1,
+      type: "assistant_text_delta",
+      conversationId: "nova",
+      requestId: "req-1",
+      messageId: "msg-1",
+      delta: "hello",
+    });
+    expect(afterDelta).toBe(base);
+
+    const afterWork = applyDirectoryEvent(base, "agentEvent", {
+      sequence: 2,
+      type: "turn_item",
+      conversationId: "nova",
+      requestId: "req-1",
+      groupId: "req-1:work",
+      item: {
+        id: "item-1",
+        kind: "tool",
+        toolName: "read_file",
+        label: "Reading files…",
+        status: "running",
+        startedAt: "2026-01-01T00:00:01.000Z",
+      },
+    });
+    expect(afterWork.runtime.activity.nova).toBe("Reading files…");
+    expect(afterWork.runtime.messages).toEqual({});
   });
 });

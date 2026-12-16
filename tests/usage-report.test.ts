@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,7 +10,9 @@ import type { Chat, CircleChat } from "../shared/conversations.js";
 import { seedConversations } from "./helpers/seed-conversations.js";
 
 const directories: string[] = [];
+const repositories: ConversationRepository[] = [];
 afterEach(async () => {
+  await Promise.all(repositories.splice(0).map((repository) => repository.close().catch(() => undefined)));
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 function chat(id: string): Chat {
@@ -46,6 +48,7 @@ async function setup() {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-usage-"));
   directories.push(directory);
   const repository = new ConversationRepository({ dataDirectory: directory });
+  repositories.push(repository);
   await seedConversations(repository, { first: chat("first"), second: chat("second") });
   const pricing = new ModelPricingService({
     cacheFilePath: path.join(directory, "pricing.json"),
@@ -86,6 +89,7 @@ describe("usage history", () => {
     expect(all.pricingUpdatedAt).not.toBeNull();
     expect((await service.getUsageReport({ period: "7d" })).totals.totalTokens).toBe(2700);
     const restored = new ConversationRepository({ dataDirectory: directory });
+    repositories.push(restored);
     await restored.load();
     const restoredService = new SessionReportService(restored, pricing);
     expect((await restoredService.getUsageReport({ period: "all" })).totals).toEqual(all.totals);
@@ -298,5 +302,36 @@ describe("usage history", () => {
       sessionFile: path.join(context.sessionDirectory, "missing.jsonl"),
     });
     expect(await service.getSessionReport("first")).toBeNull();
+  });
+
+  it("skips files older than a bounded report period and caches parsed usage entries until files change", async () => {
+    const { repository, service } = await setup();
+    const first = repository.getAgentContext("first");
+    const recent = new Date(Date.now() - 1_000).toISOString();
+    const currentFile = path.join(first.sessionDirectory, "current.jsonl");
+    const staleFile = path.join(first.sessionDirectory, "stale-old.jsonl");
+    await writeFile(currentFile, `${JSON.stringify(entry(recent))}\n`);
+    // Invalid JSON in a file whose mtime is 40 days ago: skipped on 7d/30d, read on all.
+    await writeFile(staleFile, "{corrupt-old-session");
+    const fortyDaysAgo = new Date(Date.now() - 40 * 86_400_000);
+    await utimes(staleFile, fortyDaysAgo, fortyDaysAgo);
+
+    const week = await service.getUsageReport({ period: "7d" });
+    expect(week.incomplete).toBe(false);
+    expect(week.totals.totalTokens).toBe(1350);
+
+    // Repeated 7d call hits the per-file cache and returns identical totals.
+    const weekCached = await service.getUsageReport({ period: "7d" });
+    expect(weekCached.totals).toEqual(week.totals);
+
+    // Updating the file changes size/mtime and invalidates the cached usage entry.
+    await writeFile(currentFile, `${JSON.stringify(entry(recent))}\n${JSON.stringify(entry(recent))}\n`);
+    const weekUpdated = await service.getUsageReport({ period: "7d" });
+    expect(weekUpdated.totals.totalTokens).toBe(2700);
+
+    // Unbounded period still inspects the 40-day-old file and reports incomplete.
+    const all = await service.getUsageReport({ period: "all" });
+    expect(all.incomplete).toBe(true);
+    expect(all.totals.totalTokens).toBe(2700);
   });
 });

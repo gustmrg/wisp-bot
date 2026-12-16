@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -143,5 +143,38 @@ describe("HostCommandRunner", () => {
     await runner.reconcile(new Set(["scope-a"]));
     expect(runner.list("scope-cap")).toEqual([]);
     expect(runner.list("scope-a")).toHaveLength(2);
+  });
+
+  it("prunes exited background processes and deletes their temp log files by count and retention window", async () => {
+    const cwd = await tempDir("wisp-host-prune-");
+    let now = 1_000_000;
+    const runner = createRunner({
+      initialWaitMs: 150,
+      maxExitedPerScope: 2,
+      exitedRetentionMs: 60_000,
+      now: () => now,
+    });
+
+    const first = await runner.start("scope-prune", cwd, nodeCommand('console.log("one")'));
+    await runner.wait("scope-prune", first.id, 5, 5);
+    now += 1_000;
+    const second = await runner.start("scope-prune", cwd, nodeCommand('console.log("two")'));
+    await runner.wait("scope-prune", second.id, 5, 5);
+    now += 1_000;
+    const third = await runner.start("scope-prune", cwd, nodeCommand('console.log("three")'));
+    await runner.wait("scope-prune", third.id, 5, 5);
+
+    // At most 2 exited processes are retained; the oldest (`first`) and its log file are removed.
+    const logRoot = await (runner as unknown as { logRootPromise: Promise<string> }).logRootPromise;
+    await expect(runner.log("scope-prune", first.id, 5)).resolves.toBeNull();
+    expect(runner.list("scope-prune").map(({ id }) => id)).toEqual([second.id, third.id]);
+    expect(await readdir(logRoot)).not.toContain(`${first.id}.log`);
+    expect(await runner.log("scope-prune", third.id, 5)).toBe("three");
+
+    // Advancing past exitedRetentionMs prunes the remaining exited processes and their log files.
+    now += 61_000;
+    expect(await runner.log("scope-prune", second.id, 5)).toBeNull();
+    expect(runner.list("scope-prune")).toEqual([]);
+    expect(await readdir(logRoot)).toEqual([]);
   });
 });
