@@ -1,4 +1,5 @@
 import type { IpcMainInvokeEvent } from "electron";
+import WebSocket from "ws";
 
 import { WISP_IPC_CHANNELS } from "../shared/contracts.js";
 import { WispBackendError } from "../backend/backend-error.js";
@@ -11,10 +12,12 @@ import {
 } from "../backend/handlers/guarded-handlers.js";
 import { RUNTIME_OPERATIONS } from "../backend/handlers/register-runtime-handlers.js";
 import type { StructuredLogger } from "../backend/structured-logger.js";
+import { type CallSocket, createCallClient } from "../client/call-link.js";
 import type { RemoteTransport } from "../client/remote-session.js";
 import type { SshConnectionProfile } from "../shared/connections.js";
 import type { ConversationStateView } from "../shared/conversations.js";
 import type { HostRequest, HostResponse } from "../shared/remote-protocol.js";
+import { isCallAudio, parseCallClientMessage, parseStartCallRequest } from "../shared/voice-call.js";
 import type { LaunchAtLoginService } from "./backend/launch-at-login-service.js";
 import type { UpdateService } from "./backend/update-service.js";
 import { ConnectionManager } from "./connections/connection-manager.js";
@@ -134,14 +137,29 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
   const { ipcMain, authorizeSender, broadcast } = host;
   const store = new ConnectionStore(host.connectionsDirectory, host.encryption);
   await store.load();
-  const askpass = await host.startSshAskpass?.().catch((error: Error) => {
-    host.logger.warn("ssh_askpass_unavailable", { message: error.message });
-    return undefined;
-  });
-  const interaction: SshInteraction | undefined = askpass && {
-    askpass,
-    ask: (prompt, signal) => manager.askSsh(prompt, signal),
-    logger: host.logger,
+  let askpassPromise: Promise<SshAskpass | undefined> | undefined;
+  let disposed = false;
+  /** Starts the SSH askpass helper lazily on the first interactive SSH operation. */
+  const getSshInteraction = async (): Promise<SshInteraction | undefined> => {
+    if (disposed || !host.startSshAskpass) return undefined;
+    askpassPromise ??= host.startSshAskpass().catch((error: Error) => {
+      host.logger.warn("ssh_askpass_unavailable", { message: error.message });
+      return undefined;
+    });
+    const askpass = await askpassPromise;
+    if (disposed || !askpass) return undefined;
+    return {
+      askpass,
+      ask: (prompt, signal) => manager.askSsh(prompt, signal),
+      logger: host.logger,
+    };
+  };
+  const closeAskpass = async (): Promise<void> => {
+    disposed = true;
+    const pending = askpassPromise;
+    if (!pending) return;
+    const askpass = await pending;
+    await askpass?.close();
   };
   // Receives OAuth redirects here for a server on another computer.
   const oauthRelay = new OAuthRedirectRelay({ openExternal: host.hostActions.openExternal });
@@ -169,11 +187,13 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
     onHostRequest: (request) => runHostAction(host.hostActions, oauthRelay, request),
     selectFiles: () => host.hostActions.selectFiles(),
     onSessionClosed: () => oauthRelay.closeAll(),
-    openSshTunnel: (profile, signal, onServerPort, options) =>
-      openTunnel(profile, signal, options?.interactive === false ? undefined : interaction, onServerPort),
-    installServer: (profile, onProgress, signal, updateId) =>
-      install(profile, onProgress, signal, interaction, updateId),
-    readServerUpdate: (profile, updateId) => readUpdate(profile, updateId, interaction),
+    openSshTunnel: async (profile, signal, onServerPort, options) => {
+      const sshInteraction = options?.interactive === false ? undefined : await getSshInteraction();
+      return openTunnel(profile, signal, sshInteraction, onServerPort);
+    },
+    installServer: async (profile, onProgress, signal, updateId) =>
+      install(profile, onProgress, signal, await getSshInteraction(), updateId),
+    readServerUpdate: async (profile, updateId) => readUpdate(profile, updateId, await getSshInteraction()),
     appVersion: host.appVersion,
     deviceName: host.deviceName,
     broadcast,
@@ -196,6 +216,12 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
   const authorize = (event: HandlerEvent): boolean => authorizeSender(event as IpcMainInvokeEvent);
   const sshTestController = new AbortController();
   let testingSsh = false;
+  // Calls go straight to the active server, so its key and the audio never pass through this process's backend.
+  const calls = createCallClient({
+    target: (request) => manager.callSocket(request),
+    connect: (url, headers) => new WebSocket(url, { headers }) as unknown as CallSocket,
+    onUpdate: (update) => broadcast(WISP_IPC_CHANNELS.callUpdate, update),
+  });
   const handlers = [
     registerLaunchAtLoginHandlers(ipcMain, host.launchAtLoginService, authorize),
     registerUpdateHandlers(ipcMain, host.updateService, authorize, host.openReleasesPage),
@@ -258,6 +284,32 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
       [WISP_IPC_CHANNELS.saveRemoteAccess, (payload) => remoteAccess.save(payload)],
       [WISP_IPC_CHANNELS.pairRemoteDevice, () => remoteAccess.pair()],
       [WISP_IPC_CHANNELS.revokeRemoteDevice, (payload) => remoteAccess.revoke(payload)],
+      [
+        WISP_IPC_CHANNELS.startCall,
+        async (payload) => {
+          const request = parseStartCallRequest(payload);
+          if (!request) throw new WispBackendError("invalid_request", "The call request is invalid.");
+          const started = await calls.start(request);
+          if (!started.ok) {
+            throw new WispBackendError(started.error.code, started.error.message, started.error.retryable);
+          }
+          return started.value;
+        },
+      ],
+      [
+        WISP_IPC_CHANNELS.sendCallAudio,
+        (payload) => {
+          if (isCallAudio(payload)) calls.sendAudio(payload);
+        },
+      ],
+      [
+        WISP_IPC_CHANNELS.sendCallMessage,
+        (payload) => {
+          const message = parseCallClientMessage(payload);
+          if (message) calls.sendMessage(message);
+        },
+      ],
+      [WISP_IPC_CHANNELS.endCall, () => calls.end()],
     ]),
   ];
   try {
@@ -265,7 +317,7 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
   } catch (error) {
     for (const registration of handlers) registration.dispose();
     unsubscribeUpdateState();
-    await askpass?.close();
+    await closeAskpass();
     throw error;
   }
   const stopWatchingWake = host.watchWake?.(() => manager.checkConnection());
@@ -277,14 +329,16 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
       return result.ok ? (result.value as ConversationStateView) : undefined;
     },
     dispose: async () => {
+      disposed = true;
       // Stop accepting renderer requests before the backend winds down.
       for (const registration of handlers) registration.dispose();
+      calls.end();
       unsubscribeUpdateState();
       stopWatchingWake?.();
       sshTestController.abort();
       await manager.dispose();
       oauthRelay.closeAll();
-      await askpass?.close();
+      await closeAskpass();
     },
   };
 }

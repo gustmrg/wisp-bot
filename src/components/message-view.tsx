@@ -6,6 +6,7 @@ import {
   CircleStopIcon,
   CopyIcon,
   LifeBuoyIcon,
+  MicIcon,
   ZapIcon,
 } from "lucide-react";
 
@@ -287,12 +288,19 @@ const MessageView = memo(function MessageView({
       message.status === "cancelled" ||
       message.status === "failed" ||
       message.scheduled ||
+      message.voice ||
       message.job ||
       message.trigger ||
       message.chosenAutomatically ||
       message.fallbackModel ? (
         <div className={cn("mt-1 flex items-center gap-2 text-2xs text-faint", outgoing && "mr-1")}>
           {message.scheduled ? <ScheduledBadge scheduledAt={message.scheduled.scheduledAt} /> : null}
+          {message.voice ? (
+            <span className="inline-flex items-center gap-1" title="Said in a voice call">
+              <MicIcon aria-hidden="true" className="size-3 flex-none" />
+              Voice
+            </span>
+          ) : null}
           {message.job ? <JobBadge title={message.job.title} /> : null}
           {message.trigger ? (
             <TriggerBadge title={message.trigger.title} eventTitle={message.trigger.eventTitle} />

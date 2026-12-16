@@ -8,7 +8,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { ArrowDownIcon, ChevronLeftIcon, SettingsIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronLeftIcon, PhoneIcon, SettingsIcon } from "lucide-react";
 
 import type { ChatView, Message, Wisp, WispCollection } from "@/chat-data";
 import type { ManagedConversationStatus } from "../../shared/conversations";
@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { DEFAULT_WISP_APPEARANCE } from "../../shared/wisp-appearance";
 import { isNeutralColor, wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
 import { ChatAvatar, WispAvatar } from "@/components/chat-avatar";
+import { CallPill } from "@/components/call-pill";
 import { ChatComposer, type VoiceInputSettings } from "@/components/chat-composer";
 import { Button } from "@/components/ui/button";
 import { MessageView } from "@/components/message-view";
@@ -33,7 +34,10 @@ import { processStatesOf, type ProcessStates } from "@/components/message-steps"
 import { PendingMessagesBar } from "@/components/pending-messages-bar";
 import type { MessageQueueController } from "@/hooks/use-message-queue";
 import type { ScheduledMessagesController } from "@/hooks/use-scheduled-messages";
+import { useClock } from "@/hooks/use-clock";
 import { useTimeZone } from "@/hooks/use-time-zone";
+import { useCallsAvailable, useVoiceCall } from "@/hooks/use-voice-call";
+import { zonedDayNumber } from "../../shared/time-zone";
 import { ApprovalSummaries } from "@/components/approval-summary";
 import { AllowAllApprovals, ToolApprovalCard, type ApprovalAnswer } from "@/components/tool-approval-card";
 
@@ -260,6 +264,13 @@ function ChatPanel({
   const [unseen, setUnseen] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const shown = useRef<TranscriptView | null>(null);
+  const callsAvailable = useCallsAvailable();
+  const voiceCall = useVoiceCall({ deviceId: voice?.deviceId ?? "default", language: voice?.language ?? "auto" });
+  const onCall = voiceCall.call?.conversationId === chat.id ? voiceCall.call : null;
+  const { end: endCall } = voiceCall;
+  // A call belongs to the conversation on screen: opening another one hangs up.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ends the call when the conversation changes.
+  useEffect(() => endCall, [chat.id, endCall]);
   const mobile = Boolean(onBack);
   const focusChatId = mobile && !hidden ? chat.id : null;
   const messages = transcript?.messages ?? NO_MESSAGES;
@@ -267,18 +278,21 @@ function ChatPanel({
   const leadId = chat.kind === "circle" ? crownedLeadId(chat.memberIds) : undefined;
   // Wisps that replied here but have since left the circle, as a key that changes only when they do.
   // A Wisp's own conversation records its replies' author too, but has no circle to leave.
-  const formerMemberIds = [
-    ...new Set(
-      messages.flatMap((message) =>
-        chat.kind === "circle" &&
-        message.type === "incoming" &&
-        message.authorId &&
-        !members.some(({ id }) => id === message.authorId)
-          ? [message.authorId]
-          : [],
-      ),
-    ),
-  ].join(" ");
+  const formerMemberIds = useMemo(
+    () =>
+      chat.kind !== "circle"
+        ? ""
+        : [
+            ...new Set(
+              messages.flatMap((message) =>
+                message.type === "incoming" && message.authorId && !members.some(({ id }) => id === message.authorId)
+                  ? [message.authorId]
+                  : [],
+              ),
+            ),
+          ].join(" "),
+    [chat.kind, members, messages],
+  );
   // Everyone who took part: replies keep their author, and mentions of a former member stay set apart.
   const participants = useMemo(() => {
     const former = formerMemberIds ? formerMemberIds.split(" ").flatMap((id) => (wisps[id] ? [wisps[id]] : [])) : [];
@@ -300,21 +314,35 @@ function ChatPanel({
   );
   const name = chatName(chat);
   const timeZone = useTimeZone();
+  const clockNow = useClock(60_000);
+  const todayDay = useMemo(() => zonedDayNumber(clockNow, timeZone), [clockNow, timeZone]);
   // A group of steps streams until the reply writes on after it or the turn ends.
-  const visibleMessages =
-    toolCalls === "always"
-      ? messages
-      : messages.filter(
-          (message) =>
-            !(
-              message.type === "incoming" &&
-              message.steps?.length &&
-              !message.text &&
-              (toolCalls === "never" || message.status !== "streaming")
-            ),
-        );
-  const transcriptMessages = withDateDividers(visibleMessages, new Date(), timeZone);
-  const changeRuns = circleChangeRuns(transcriptMessages);
+  const visibleMessages = useMemo(
+    () =>
+      toolCalls === "always"
+        ? messages
+        : messages.filter(
+            (message) =>
+              !(
+                message.type === "incoming" &&
+                message.steps?.length &&
+                !message.text &&
+                (toolCalls === "never" || message.status !== "streaming")
+              ),
+          ),
+    [messages, toolCalls],
+  );
+  const transcriptMessages = useMemo(
+    () => withDateDividers(visibleMessages, todayDay, timeZone),
+    [visibleMessages, todayDay, timeZone],
+  );
+  const changeRuns = useMemo(() => circleChangeRuns(transcriptMessages), [transcriptMessages]);
+  const scheduleMessage = scheduledMessages?.available ? scheduledMessages.schedule : undefined;
+  const handleSchedule = useMemo(
+    () => (scheduleMessage ? (text: string, at: Date) => scheduleMessage(chat.id, text, at) : undefined),
+    [scheduleMessage, chat.id],
+  );
+  const handleNewTopic = useMemo(() => (onNewTopic ? () => onNewTopic(chat.id) : undefined), [onNewTopic, chat.id]);
   // What a message is rendered with stays the same object until it changes, so a reply
   // streaming in renders only itself (see `MessageView`).
   const latestProcessStates = useMemo(() => processStatesOf(messages), [messages]);
@@ -444,8 +472,12 @@ function ChatPanel({
   function loadPageAtEdge(): void {
     const element = transcriptRef.current;
     if (!element || !openKey) return;
-    if (canLoadOlder && element.scrollTop <= PAGE_EDGE_DISTANCE) onLoadOlder();
-    else if (canLoadNewer && element.scrollHeight - element.scrollTop - element.clientHeight <= PAGE_EDGE_DISTANCE) {
+    if (canLoadOlder && element.scrollTop <= PAGE_EDGE_DISTANCE) {
+      if (shown.current) {
+        shown.current.firstMessageTop = messageElement(element, shown.current.firstMessageId)?.offsetTop ?? 0;
+      }
+      onLoadOlder();
+    } else if (canLoadNewer && element.scrollHeight - element.scrollTop - element.clientHeight <= PAGE_EDGE_DISTANCE) {
       onLoadNewer();
     }
   }
@@ -460,7 +492,9 @@ function ChatPanel({
       return;
     }
     const previous = shown.current;
-    if (previous?.openKey !== openKey) {
+    const windowChanged = previous?.openKey !== openKey;
+    const firstMessageChanged = !windowChanged && previous.firstMessageId !== firstMessageId;
+    if (windowChanged) {
       // A window opened, or shown again: go to the message it was opened on, else to the newest.
       const target = messageElement(element, targetMessageId);
       element.scrollTop = target
@@ -470,8 +504,7 @@ function ChatPanel({
       setUnseen(false);
     } else {
       // An older page arrived above: keep the message that was first where it is.
-      const anchor =
-        previous.firstMessageId !== firstMessageId ? messageElement(element, previous.firstMessageId) : null;
+      const anchor = firstMessageChanged ? messageElement(element, previous.firstMessageId) : null;
       if (anchor) element.scrollTop += anchor.offsetTop - previous.firstMessageTop;
       // Only a change at the end of an attached window is a new message; a newer page is not.
       if (attached && previous.attached && previous.endKey !== endKey) {
@@ -483,13 +516,19 @@ function ChatPanel({
         else setUnseen(true);
       }
     }
+    // Only measure the top anchor when the window or first message changed, avoiding
+    // a querySelectorAll + forced synchronous reflow on every streamed text delta.
+    const firstMessageTop =
+      windowChanged || firstMessageChanged
+        ? (messageElement(element, firstMessageId)?.offsetTop ?? 0)
+        : previous.firstMessageTop;
     shown.current = {
       openKey,
       endKey,
       lastMessageId: lastMessage?.id,
       attached,
       firstMessageId,
-      firstMessageTop: messageElement(element, firstMessageId)?.offsetTop ?? 0,
+      firstMessageTop,
     };
     loadPageAtEdge();
   }, [openKey, endKey, attached, firstMessageId]);
@@ -571,6 +610,19 @@ function ChatPanel({
           </div>
         </div>
         <div className="flex flex-none items-center gap-2">
+          {chat.kind === "wisp" && callsAvailable && !onCall ? (
+            <Button
+              className="size-9 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] dark:hover:bg-foreground/[0.1]"
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              aria-label={`Call ${name}`}
+              title={`Call ${name}`}
+              onClick={() => void voiceCall.start(chat.id)}
+            >
+              <PhoneIcon aria-hidden="true" />
+            </Button>
+          ) : null}
           {chat.kind === "wisp" && chat.wisp.memoryOff ? (
             // Says why the Wisp remembers nothing, so it does not look like it forgot.
             <button
@@ -804,27 +856,48 @@ function ChatPanel({
           />
         </div>
       ) : null}
-      <ChatComposer
-        key={chat.id}
-        chat={chat}
-        status={status}
-        error={error}
-        acknowledging={acknowledging}
-        onConfigure={onConfigure}
-        onOpenProviders={onOpenProviders}
-        voice={voice}
-        voiceShortcutEnabled={!hidden}
-        onConfigureVoice={onConfigureVoice}
-        onAbort={onAbort}
-        onSend={onSend}
-        onSchedule={
-          scheduledMessages?.available ? (text, at) => scheduledMessages.schedule(chat.id, text, at) : undefined
-        }
-        onNewTopic={onNewTopic ? () => onNewTopic(chat.id) : undefined}
-        autoFocus={!onBack && !hidden}
-        enterToSend={!onBack}
-        mobile={mobile}
-      />
+      {voiceCall.error && !onCall ? (
+        <div className="chat-composer flex-none px-3">
+          <div
+            role="alert"
+            className="mb-2 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive"
+          >
+            <span className="min-w-0 flex-1">{voiceCall.error}</span>
+            <Button variant="ghost" size="sm" type="button" onClick={voiceCall.dismissError}>
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {onCall ? (
+        <CallPill
+          call={onCall}
+          wispName={name}
+          onInterrupt={voiceCall.interrupt}
+          onToggleMute={voiceCall.toggleMute}
+          onEnd={voiceCall.end}
+        />
+      ) : (
+        <ChatComposer
+          key={chat.id}
+          chat={chat}
+          status={status}
+          error={error}
+          acknowledging={acknowledging}
+          onConfigure={onConfigure}
+          onOpenProviders={onOpenProviders}
+          voice={voice}
+          voiceShortcutEnabled={!hidden}
+          onConfigureVoice={onConfigureVoice}
+          onAbort={onAbort}
+          onSend={onSend}
+          onSchedule={handleSchedule}
+          onNewTopic={handleNewTopic}
+          autoFocus={!onBack && !hidden}
+          enterToSend={!onBack}
+          mobile={mobile}
+        />
+      )}
     </main>
   );
 }

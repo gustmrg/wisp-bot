@@ -3,6 +3,7 @@ import type { TranscriptionService } from "../transcription-service.js";
 import { registerGuardedHandlers, type HandlerRouter, type SenderAuthorizer } from "./guarded-handlers.js";
 import {
   parseRemoveVoiceCredentialRequest,
+  parseSaveCallCredentialRequest,
   parseSaveVoiceCredentialRequest,
   parseTranscribeAudioRequest,
 } from "../validators.js";
@@ -32,5 +33,10 @@ export function registerVoiceHandlers(
       },
     ],
     [WISP_IPC_CHANNELS.transcribeAudio, (payload) => service.transcribe(parseTranscribeAudioRequest(payload))],
+    [
+      WISP_IPC_CHANNELS.saveCallCredential,
+      (payload) => service.saveCallCredential(parseSaveCallCredentialRequest(payload)),
+    ],
+    [WISP_IPC_CHANNELS.removeCallCredential, () => service.removeCallCredential()],
   ]);
 }

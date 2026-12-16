@@ -11,6 +11,8 @@ import {
   WORKSPACE_UPLOAD_PATH,
 } from "../shared/remote-protocol.js";
 import type { WorkspaceAttachment } from "../shared/workspace.js";
+import type { StartCallRequest } from "../shared/voice-call.js";
+import { callSocketUrl } from "./call-link.js";
 import { readServerSentEvents } from "./sse.js";
 
 // Refresh this long before the access token expires rather than waiting for a 401.
@@ -172,6 +174,15 @@ export class RemoteClient {
     // A Blob can be sent again, so the same retry as `authorized` applies.
     if (response.status === 401) response = await attempt(await this.authHeaders(true));
     return (await this.bodyOf(response)) as BackendResult<WorkspaceAttachment>;
+  }
+
+  /**
+   * Where to open a call's WebSocket, and the headers that authenticate it.
+   * A browser cannot set them and sends its cookie instead.
+   */
+  async callSocket(request: StartCallRequest): Promise<{ url: string; headers: Record<string, string> }> {
+    const headers = await this.authHeaders();
+    return { url: callSocketUrl(this.options.baseUrl, request), headers: this.options.cookies ? {} : headers };
   }
 
   /** Answers a server's request to act on this computer's screen. */

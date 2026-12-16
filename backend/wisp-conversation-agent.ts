@@ -12,6 +12,7 @@ import {
   type ConversationAgentListener,
 } from "./conversation-agent.js";
 import { currentTimeNote, scheduledMessageNote } from "./message-schedule.js";
+import { VOICE_CALL_NOTE } from "./voice-call/call-turns.js";
 import type { RuntimeEventLog } from "./runtime-event-log.js";
 import { PiEventTranslator, sanitizeErrorMessage } from "./pi-event-translator.js";
 import { describeProviderError } from "./provider-error.js";
@@ -23,10 +24,15 @@ import {
 } from "./runtime-session.js";
 import { repeatedFailureMessage, ToolLoopGuard, type RepeatedToolFailure } from "./tool-loop-guard.js";
 
+/** An idle runtime session closes after this long without activity; the next use reopens it. */
+const DEFAULT_IDLE_MS = 30 * 60_000;
+
 export interface WispConversationAgentOptions {
   flushDelayMs?: number;
   /** Where the session's raw events go while someone records them (SWE-215). */
   runtimeEvents?: Pick<RuntimeEventLog, "record">;
+  /** How long an idle session stays open before closing; defaults to 30 minutes. */
+  idleMs?: number;
 }
 
 export class WispConversationAgent implements ConversationAgent {
@@ -37,6 +43,8 @@ export class WispConversationAgent implements ConversationAgent {
   private session: RuntimeSession | null = null;
   private unsubscribeSession: (() => void) | null = null;
   private readonly runtimeEvents: Pick<RuntimeEventLog, "record"> | undefined;
+  private readonly idleMs: number;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingModel: RuntimeModel | null = null;
   private appliedSelection: ModelSelection | null = null;
   private pendingSelection: ModelSelection | null = null;
@@ -61,6 +69,7 @@ export class WispConversationAgent implements ConversationAgent {
     this.context = context;
     this.sessionFactory = sessionFactory;
     this.runtimeEvents = options.runtimeEvents;
+    this.idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
     this.translator = new PiEventTranslator(
       context.conversationId,
       (event) => this.emit(event),
@@ -84,6 +93,7 @@ export class WispConversationAgent implements ConversationAgent {
     if (this.sending)
       throw new WispBackendError("invalid_request", "The conversation is already processing a request.");
     this.sending = true;
+    this.clearIdleTimer();
     const cancellation = new AbortController();
     this.sendCancellation = cancellation;
     try {
@@ -102,6 +112,7 @@ export class WispConversationAgent implements ConversationAgent {
       this.sending = false;
       this.sendCancellation = null;
       await this.applyPendingModel();
+      this.scheduleIdleClose();
     }
   }
 
@@ -122,14 +133,19 @@ export class WispConversationAgent implements ConversationAgent {
     return withdrawn;
   }
 
-  /** The text the model reads for a message: the person's words, after a note of when they were sent. */
+  /**
+   * The text the model reads for a message: the person's words, after a note
+   * of when they were sent and, in a voice call, that the reply is spoken.
+   */
   private promptText(request: SendMessageRequest): string {
     const timeZone = this.context.userTimeZone?.();
-    return request.scheduled
-      ? `${scheduledMessageNote(request.scheduled, new Date())}\n\n${request.text}`
+    const notes = request.scheduled
+      ? [scheduledMessageNote(request.scheduled, new Date())]
       : timeZone
-        ? `${currentTimeNote(new Date(), timeZone)}\n\n${request.text}`
-        : request.text;
+        ? [currentTimeNote(new Date(), timeZone)]
+        : [];
+    if (request.voice) notes.push(VOICE_CALL_NOTE);
+    return [...notes, request.text].join("\n\n");
   }
 
   private async promptSession(
@@ -170,10 +186,15 @@ export class WispConversationAgent implements ConversationAgent {
   async rememberJobResult(text: string): Promise<void> {
     this.assertNotDisposed();
     await this.enqueueModelMutation(async () => {
-      const session = await this.openSession();
-      // The registry already waits for turns it knows of; a turn started otherwise ends first.
-      if (!session.isIdle) await session.waitForIdle();
-      await session.appendCustomMessage?.(JOB_RESULT_MESSAGE, text);
+      this.clearIdleTimer();
+      try {
+        const session = await this.openSession();
+        // The registry already waits for turns it knows of; a turn started otherwise ends first.
+        if (!session.isIdle) await session.waitForIdle();
+        await session.appendCustomMessage?.(JOB_RESULT_MESSAGE, text);
+      } finally {
+        this.scheduleIdleClose();
+      }
     });
   }
 
@@ -184,10 +205,15 @@ export class WispConversationAgent implements ConversationAgent {
     if (command.action !== "get" && (this.sending || (this.session && !this.session.isIdle)))
       throw new WispBackendError("invalid_request", "Wait for the Wisp to finish before changing its context.");
     return this.enqueueModelMutation(async () => {
-      const session = await this.openSession();
-      if (!session.manageContext)
-        throw new WispBackendError("configuration_required", "Configure a model before managing context.");
-      return session.manageContext(command);
+      this.clearIdleTimer();
+      try {
+        const session = await this.openSession();
+        if (!session.manageContext)
+          throw new WispBackendError("configuration_required", "Configure a model before managing context.");
+        return await session.manageContext(command);
+      } finally {
+        this.scheduleIdleClose();
+      }
     });
   }
 
@@ -195,8 +221,13 @@ export class WispConversationAgent implements ConversationAgent {
     this.assertNotDisposed();
     if (!this.configured || this.sending) return;
     await this.enqueueModelMutation(async () => {
-      const session = await this.openSession();
-      if (session.isIdle) await session.renewContextIfDue?.();
+      this.clearIdleTimer();
+      try {
+        const session = await this.openSession();
+        if (session.isIdle) await session.renewContextIfDue?.();
+      } finally {
+        this.scheduleIdleClose();
+      }
     });
   }
 
@@ -304,6 +335,7 @@ export class WispConversationAgent implements ConversationAgent {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearIdleTimer();
     await this.modelMutation.catch(() => undefined);
     const session = this.session;
     if (session && !session.isIdle) {
@@ -479,10 +511,34 @@ export class WispConversationAgent implements ConversationAgent {
 
   /** Closes an idle session; the next use opens one. */
   private closeSession(): void {
+    this.clearIdleTimer();
     this.unsubscribeSession?.();
     this.unsubscribeSession = null;
     this.session?.dispose();
     this.session = null;
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer === undefined) return;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+  }
+
+  private scheduleIdleClose(): void {
+    this.clearIdleTimer();
+    if (this.disposed || !this.session || this.sending || !this.session.isIdle) return;
+    if (!Number.isFinite(this.idleMs) || this.idleMs <= 0) return;
+    this.idleTimer = setTimeout(() => this.evictIdleSession(), this.idleMs);
+    this.idleTimer.unref?.();
+  }
+
+  private evictIdleSession(): void {
+    this.idleTimer = undefined;
+    if (this.disposed || !this.session || this.sending || !this.session.isIdle || this.pendingModel) return;
+    void this.enqueueModelMutation(async () => {
+      if (this.disposed || !this.session || this.sending || !this.session.isIdle || this.pendingModel) return;
+      this.closeSession();
+    });
   }
 
   private publishModel(): void {

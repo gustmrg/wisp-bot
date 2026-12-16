@@ -24,7 +24,7 @@ import type { WorkspaceAttachment } from "../shared/workspace.js";
 import type { StructuredLogger } from "../backend/structured-logger.js";
 import type { DeviceAuth } from "./device-auth.js";
 import { boundedString, HttpError, invalidRequest, unauthorized } from "./errors.js";
-import type { EventHub, HubEvent } from "./event-hub.js";
+import { formatSseFrame, type EventHub, type HubEvent } from "./event-hub.js";
 import { readJsonBody, sendError, sendJson } from "./http-util.js";
 import { serveWeb } from "./web-assets.js";
 
@@ -110,6 +110,12 @@ export interface HttpApi {
   ): Promise<HostResponse>;
   /** The device behind the current operation; undefined outside an operation. */
   callerDevice(): { deviceId: string; local: boolean } | undefined;
+  /**
+   * Authenticates a WebSocket upgrade and returns its device. A browser's
+   * cookie session must come from the app's own origin, which a browser always
+   * sends on a WebSocket, so another site cannot open one with the cookies.
+   */
+  authorizeUpgrade(request: IncomingMessage): string;
   /** Number of currently open SSE event streams. */
   activeStreamCount(): number;
   /** Ends every open event stream, e.g. on shutdown. */
@@ -369,8 +375,7 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
       response.write(text);
       if (response.writableLength > MAX_STREAM_BACKLOG_BYTES) response.destroy();
     };
-    const writeEvent = (event: HubEvent): void =>
-      write(`id: ${event.id}\nevent: ${event.type}\ndata: ${encodeRemoteJson(event.payload)}\n\n`);
+    const writeEvent = (event: HubEvent): void => write(formatSseFrame(event));
     const writeResync = (): void => {
       const type: RemoteEventType = "resync";
       // Carries the current cursor so the client resumes from here after reloading.
@@ -406,6 +411,17 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
   };
 
   return {
+    authorizeUpgrade(request) {
+      checkCaller(request);
+      const header = request.headers.authorization;
+      if (header?.startsWith("Bearer ")) return auth.authenticate(header.slice("Bearer ".length));
+      const token = cookiesOf(request).get(ACCESS_COOKIE);
+      if (!token) throw unauthorized();
+      if (request.headers.origin !== ownOrigin(request)) {
+        throw new HttpError(403, "forbidden", "This request must come from the Wisp app.");
+      }
+      return auth.authenticate(token);
+    },
     callerDevice() {
       const deviceId = caller.getStore()?.deviceId;
       return deviceId ? { deviceId, local: auth.isLocal(deviceId) } : undefined;
@@ -431,8 +447,9 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
         hostRequests.delete(id);
       }, timeoutMs);
       const event = { ...request, id } as HostRequest;
+      const frame = `event: hostRequest\ndata: ${encodeRemoteJson(event)}\n\n`;
       for (const response of targets) {
-        if (!response.writableEnded) response.write(`event: hostRequest\ndata: ${encodeRemoteJson(event)}\n\n`);
+        if (!response.writableEnded) response.write(frame);
       }
       try {
         return await answer;

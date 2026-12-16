@@ -882,6 +882,193 @@ describe("ConversationRepository", () => {
     await expect(readFile(path.join(wispProject, "README.md"), "utf8")).resolves.toBe("keep wisp repo");
     await expect(readFile(path.join(circleProject, "README.md"), "utf8")).resolves.toBe("keep circle repo");
   });
+
+  it("keeps circle relations intact without child-table deletes across hot-path mutations", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-hot-path-relations-"));
+    const circleProject = await mkdtemp(path.join(os.tmpdir(), "wisp-hot-path-project-"));
+    const repository = await reload(directory);
+    await seedConversations(repository, { atlas: chat("atlas"), nova: chat("nova") });
+    await repository.create({ ...circle("crew", ["atlas", "nova"]), responder: "auto" });
+    await repository.setProjectDirectory("crew", circleProject);
+    await repository.close();
+
+    // Install audit triggers to detect any DELETE on child relation tables.
+    const audit = new DatabaseSync(path.join(directory, "conversations.sqlite"));
+    audit.exec(`
+      CREATE TABLE relation_deletes (tbl TEXT);
+      CREATE TRIGGER audit_cm_del AFTER DELETE ON circle_members BEGIN INSERT INTO relation_deletes VALUES ('circle_members'); END;
+      CREATE TRIGGER audit_cr_del AFTER DELETE ON circle_responders BEGIN INSERT INTO relation_deletes VALUES ('circle_responders'); END;
+      CREATE TRIGGER audit_pd_del AFTER DELETE ON conversation_project_directories BEGIN INSERT INTO relation_deletes VALUES ('project_directories'); END;
+      CREATE TRIGGER audit_ps_del AFTER DELETE ON participant_sessions BEGIN INSERT INTO relation_deletes VALUES ('participant_sessions'); END;
+    `);
+    audit.close();
+
+    const reopened = await reload(directory);
+    const { sessionDirectory } = reopened.getCircleAgentContext("crew").members[0]!;
+    await reopened.appendMessage("crew", { id: "out-1", type: "outgoing", text: "Hello crew", status: "queued" });
+    await reopened.setOutgoingStatus("crew", "out-1", "complete");
+    await reopened.appendMessage("crew", {
+      id: "prompt-1",
+      type: "prompt",
+      question: "Continue?",
+      options: [{ key: "y", label: "Yes" }],
+    });
+    await reopened.answerPrompt("crew", "prompt-1", "y");
+    await reopened.markRead("crew");
+    await reopened.markUnread("crew");
+    await reopened.update("crew", { kind: "circle", name: "Crew Renamed", pinned: true });
+    await reopened.savePiSessionIdentity(
+      "crew",
+      { sessionId: "pi-atlas-crew", sessionFile: path.join(sessionDirectory, "session.jsonl") },
+      "atlas",
+    );
+    await reopened.close();
+
+    expect(storedRows(directory, "SELECT tbl FROM relation_deletes")).toEqual([]);
+
+    const final = await reload(directory);
+    expect(final.getChats().crew).toMatchObject({
+      name: "Crew Renamed",
+      pinned: true,
+      unread: true,
+      memberIds: ["atlas", "nova"],
+      responder: "auto",
+    });
+    expect(final.getWorkspaceDirectory("crew")).toBe(circleProject);
+    expect(final.getCircleAgentContext("crew").members[0]).toMatchObject({
+      wispId: "atlas",
+      piSessionId: "pi-atlas-crew",
+    });
+    await final.close();
+  });
+
+  it("queries and updates scheduled messages, jobs, and queued messages by point and conversation scope", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-scoped-queries-"));
+    const repository = await reload(directory);
+    await seedConversations(repository, { atlas: chat("atlas"), nova: chat("nova") });
+
+    // Scheduled messages: nextRunAt, due filtering, per-Wisp limit, point change.
+    expect(await repository.getNextScheduledMessageRunAt()).toBeNull();
+    const t1 = "2026-10-11T12:00:00.000Z";
+    const t2 = "2026-10-11T13:00:00.000Z";
+    await repository.addScheduledMessage(
+      {
+        id: "sched-later",
+        conversationId: "atlas",
+        text: "Later",
+        schedule: { kind: "once", at: t2 },
+        timeZone: "UTC",
+        nextRunAt: t2,
+        sentCount: 0,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+      1,
+    );
+    await expect(
+      repository.addScheduledMessage(
+        {
+          id: "sched-over-limit",
+          conversationId: "atlas",
+          text: "Too many",
+          schedule: { kind: "once", at: t2 },
+          timeZone: "UTC",
+          nextRunAt: t2,
+          sentCount: 0,
+          createdAt: t1,
+          updatedAt: t1,
+        },
+        1,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await repository.addScheduledMessage(
+      {
+        id: "sched-sooner",
+        conversationId: "nova",
+        text: "Sooner",
+        schedule: { kind: "once", at: t1 },
+        timeZone: "UTC",
+        nextRunAt: t1,
+        sentCount: 0,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+      1,
+    );
+    expect(await repository.getNextScheduledMessageRunAt()).toBe(t1);
+    expect((await repository.listDueScheduledMessages(t1)).map(({ id }) => id)).toEqual(["sched-sooner"]);
+    expect(await repository.changeScheduledMessage("sched-sooner", () => null)).toMatchObject({ id: "sched-sooner" });
+    expect(await repository.getNextScheduledMessageRunAt()).toBe(t2);
+
+    // Jobs: getJob, getNextJobRunAt (skips paused), listDueJobs, putJobRun on existing vs missing.
+    expect(await repository.getNextJobRunAt()).toBeNull();
+    const baseJob = {
+      conversationId: "atlas",
+      title: "Check",
+      instructions: "Run check",
+      skills: [],
+      tools: [],
+      schedule: { kind: "daily" as const, time: "12:00" },
+      timeZone: "UTC",
+      state: "",
+      runCount: 0,
+      consecutiveFailures: 0,
+      createdAt: t1,
+      updatedAt: t1,
+    };
+    await repository.addJob({ ...baseJob, id: "job-paused", nextRunAt: t1, paused: { reason: "person", at: t1 } }, 2);
+    await repository.addJob({ ...baseJob, id: "job-active", nextRunAt: t2 }, 2);
+    expect(await repository.getJob("job-active")).toMatchObject({ id: "job-active", nextRunAt: t2 });
+    expect(await repository.getJob("missing")).toBeUndefined();
+    expect(await repository.getNextJobRunAt()).toBe(t2);
+    expect(await repository.listDueJobs(t1)).toEqual([]);
+    expect((await repository.listDueJobs(t2)).map(({ id }) => id)).toEqual(["job-active"]);
+    await repository.putJobRun({
+      id: "run-1",
+      jobId: "job-active",
+      conversationId: "atlas",
+      trigger: "on_time",
+      scheduledAt: t2,
+      startedAt: t2,
+    });
+    expect(await repository.listJobRuns("job-active")).toHaveLength(1);
+    await repository.putJobRun({
+      id: "run-orphan",
+      jobId: "missing",
+      conversationId: "atlas",
+      trigger: "on_time",
+      scheduledAt: t2,
+      startedAt: t2,
+    });
+    expect(await repository.listJobRuns("missing")).toEqual([]);
+
+    // Queued messages: per-conversation limit, point edit, take by ID and oldest.
+    await repository.addQueuedMessage({ id: "q1", conversationId: "atlas", text: "First", createdAt: t1 }, 2);
+    await repository.addQueuedMessage({ id: "q2", conversationId: "atlas", text: "Second", createdAt: t2 }, 2);
+    await expect(
+      repository.addQueuedMessage({ id: "q3", conversationId: "atlas", text: "Third", createdAt: t2 }, 2),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await repository.addQueuedMessage({ id: "q-nova", conversationId: "nova", text: "Other", createdAt: t1 }, 2);
+    await repository.changeQueuedMessage("q2", (current) => ({ ...current, text: "Second edited" }));
+    const takenById = await repository.takeQueuedMessage(
+      "atlas",
+      (queued) => ({ id: `msg-${queued.id}`, type: "outgoing", text: queued.text, status: "queued" }),
+      "q2",
+    );
+    expect(takenById?.queued.text).toBe("Second edited");
+    const takenOldest = await repository.takeQueuedMessage("atlas", (queued) => ({
+      id: `msg-${queued.id}`,
+      type: "outgoing",
+      text: queued.text,
+      status: "queued",
+    }));
+    expect(takenOldest?.queued.id).toBe("q1");
+    expect(
+      await repository.takeQueuedMessage("atlas", (queued) => ({ id: queued.id, type: "outgoing", text: queued.text })),
+    ).toBeUndefined();
+    expect((await repository.listQueuedMessages()).map(({ id }) => id)).toEqual(["q-nova"]);
+    await repository.close();
+  });
 });
 
 /** A store as layout 3 wrote it: whole records as JSON. */
@@ -1018,7 +1205,7 @@ describe("ConversationRepository upgrades", () => {
     expect(await upgraded.listScheduledMessages()).toEqual([scheduled]);
     expect(storedRows(directory, "SELECT key, value FROM meta WHERE key LIKE '%version'")).toEqual(
       expect.arrayContaining([
-        { key: "store_version", value: "18" },
+        { key: "store_version", value: "19" },
         { key: "min_reader_version", value: "12" },
       ]),
     );

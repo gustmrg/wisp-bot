@@ -357,6 +357,35 @@ describe("JobScheduler", () => {
     expect(harness.views.at(-1)).toEqual({ jobs: [] });
     await harness.close();
   });
+
+  it("avoids full-table job reads on idle wakeups and point-fetches single jobs", async () => {
+    const harness = await setup();
+    const listSpy = vi.spyOn(harness.repository, "listJobs");
+    const getSpy = vi.spyOn(harness.repository, "getJob");
+    const nextRunSpy = vi.spyOn(harness.repository, "getNextJobRunAt");
+    harness.scheduler.start();
+    await harness.advance(0);
+    expect(nextRunSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).not.toHaveBeenCalled();
+
+    const job = await harness.scheduler.create(DAILY);
+    const listCallsAfterCreate = listSpy.mock.calls.length;
+
+    // Point lookup via getJob does not scan the entire jobs table.
+    expect(await harness.scheduler.getJob(job.id)).toEqual(job);
+    expect(getSpy).toHaveBeenCalledWith(job.id);
+    expect(listSpy).toHaveBeenCalledTimes(listCallsAfterCreate);
+
+    // 59 minutes of 60-second wakeups before 13:00 trigger zero listJobs scans.
+    await harness.advance(59 * MINUTE);
+    expect(listSpy).toHaveBeenCalledTimes(listCallsAfterCreate);
+    expect(harness.runs).toEqual([]);
+
+    // At 13:00, the job fires on time.
+    await harness.advance(MINUTE);
+    await vi.waitFor(() => expect(harness.delivered).toHaveLength(1));
+    await harness.close();
+  });
 });
 
 describe("claiming occurrences", () => {

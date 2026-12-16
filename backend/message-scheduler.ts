@@ -23,7 +23,14 @@ const MAX_TIMER_DELAY_MS = 60_000;
 const PAST_TIME_GRACE_MS = 60_000;
 
 export interface MessageSchedulerOptions {
-  repository: Pick<ConversationRepository, "listScheduledMessages" | "addScheduledMessage" | "changeScheduledMessage">;
+  repository: Pick<
+    ConversationRepository,
+    | "listScheduledMessages"
+    | "getNextScheduledMessageRunAt"
+    | "listDueScheduledMessages"
+    | "addScheduledMessage"
+    | "changeScheduledMessage"
+  >;
   /** Sends a message on the person's behalf; see `ConversationService.sendMessage`. */
   send: (conversationId: string, text: string, scheduled: ScheduledOrigin) => Promise<void>;
   /** Receives every scheduled message after any change, including sends. */
@@ -47,6 +54,8 @@ export class MessageScheduler {
   private readonly now: () => Date;
   private readonly createId: () => string;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Earliest known `nextRunAt` in epoch ms; `null` when none are scheduled, `undefined` until checked. */
+  private nextRunAtMs: number | null | undefined;
   private running: Promise<void> = Promise.resolve();
   private disposed = false;
 
@@ -61,6 +70,7 @@ export class MessageScheduler {
 
   /** Starts watching the clock; overdue messages are sent right after. */
   start(): void {
+    this.nextRunAtMs = undefined;
     this.arm(0);
   }
 
@@ -146,12 +156,17 @@ export class MessageScheduler {
 
   private rearm(messages: ReadonlyArray<ScheduledMessage>): void {
     const soonest = messages[0];
-    if (!soonest) {
+    this.rearmAt(soonest ? Date.parse(soonest.nextRunAt) : null);
+  }
+
+  private rearmAt(nextRunAtMs: number | null): void {
+    this.nextRunAtMs = nextRunAtMs;
+    if (nextRunAtMs === null || Number.isNaN(nextRunAtMs)) {
       if (this.timer !== undefined) clearTimeout(this.timer);
       this.timer = undefined;
       return;
     }
-    this.arm(Date.parse(soonest.nextRunAt) - this.now().getTime());
+    this.arm(nextRunAtMs - this.now().getTime());
   }
 
   private arm(delayMs: number): void {
@@ -170,13 +185,30 @@ export class MessageScheduler {
     if (this.disposed) return;
     try {
       const now = this.now();
+      const nowMs = now.getTime();
+      if (this.nextRunAtMs !== undefined && this.nextRunAtMs !== null && this.nextRunAtMs > nowMs) {
+        this.arm(this.nextRunAtMs - nowMs);
+        return;
+      }
+      if (this.nextRunAtMs === undefined) {
+        const nextRunAt = await this.repository.getNextScheduledMessageRunAt();
+        if (nextRunAt === null) {
+          this.rearmAt(null);
+          return;
+        }
+        const nextMs = Date.parse(nextRunAt);
+        if (nextMs > nowMs) {
+          this.rearmAt(nextMs);
+          return;
+        }
+      }
       let sent = false;
-      for (const message of await this.repository.listScheduledMessages()) {
+      for (const message of await this.repository.listDueScheduledMessages(now.toISOString())) {
         if (this.disposed) return;
-        if (Date.parse(message.nextRunAt) > now.getTime()) break;
+        if (Date.parse(message.nextRunAt) > nowMs) break;
         // Checked again in the write queue: the person may have changed it since the list was read.
         const claimed = await this.repository.changeScheduledMessage(message.id, (current) =>
-          Date.parse(current.nextRunAt) > now.getTime() ? undefined : advance(current, now),
+          Date.parse(current.nextRunAt) > nowMs ? undefined : advance(current, now),
         );
         if (!claimed) continue;
         sent = true;
@@ -185,8 +217,15 @@ export class MessageScheduler {
         );
       }
       if (sent) await this.changed();
-      else this.rearm(await this.repository.listScheduledMessages());
+      else {
+        const nextRunAt = await this.repository.getNextScheduledMessageRunAt();
+        const nextMs = nextRunAt ? Date.parse(nextRunAt) : null;
+        if (nextMs === null) this.rearmAt(null);
+        else if (nextMs > nowMs) this.rearmAt(nextMs);
+        else this.rearm(await this.repository.listScheduledMessages());
+      }
     } catch (error) {
+      this.nextRunAtMs = undefined;
       this.warn("scheduled_messages_run_failed", error);
       this.arm(MAX_TIMER_DELAY_MS);
     }

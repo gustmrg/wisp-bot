@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelSelection, ThinkingLevel } from "../shared/contracts.js";
 import type { ConversationAgentContext } from "../backend/conversation-agent.js";
 import type { RuntimeSessionFactory, RuntimeSession } from "../backend/runtime-session.js";
+import { VOICE_CALL_NOTE } from "../backend/voice-call/call-turns.js";
 import { WispConversationAgent } from "../backend/wisp-conversation-agent.js";
 import type { PiAgentEvent } from "../backend/pi-event-translator.js";
 import { RuntimeEventLog } from "../backend/runtime-event-log.js";
@@ -605,7 +606,7 @@ it("tells the model when a message was scheduled, without changing what the user
   }
 });
 
-it("tells the model the user's local time before each message they send", async () => {
+it("tells the model the user's local time before each message they send, and when it was said in a call", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-07T12:00:00.000Z") });
   try {
     const sessions = new Map<string, MockPiSession>();
@@ -620,14 +621,14 @@ it("tells the model the user's local time before each message they send", async 
     sessions.get("one")?.finishPrompt();
     await first;
     timeZone = "Asia/Tokyo";
-    const second = agent.send({ conversationId: "one", requestId: "r2", text: "And now?" });
+    const second = agent.send({ conversationId: "one", requestId: "r2", text: "And now?", voice: true });
     await vi.waitFor(() => expect(sessions.get("one")?.prompts).toHaveLength(2));
     sessions.get("one")?.finishPrompt();
     await second;
 
     expect(sessions.get("one")?.prompts).toEqual([
       "[Sent on Wed, Oct 7, 2026, 9:00 AM (America/Sao_Paulo)]\n\nWhat day is it?",
-      "[Sent on Wed, Oct 7, 2026, 9:00 PM (Asia/Tokyo)]\n\nAnd now?",
+      `[Sent on Wed, Oct 7, 2026, 9:00 PM (Asia/Tokyo)]\n\n${VOICE_CALL_NOTE}\n\nAnd now?`,
     ]);
   } finally {
     vi.useRealTimers();
@@ -709,5 +710,53 @@ describe("WispConversationAgent runtime events", () => {
       { runtime: "claude-code", type: "stream_event", payload: { type: "stream_event", text: "Hello" } },
     ]);
     await agent.dispose();
+  });
+});
+
+describe("WispConversationAgent idle eviction", () => {
+  it("closes an idle session after idleMs, reopens transparently on next use, and never evicts during an active turn", async () => {
+    vi.useFakeTimers();
+    try {
+      const created: MockPiSession[] = [];
+      const factory: RuntimeSessionFactory = {
+        resolveModel: (model) => ({ provider: model.providerId, id: model.modelId }) as never,
+        create: async (agentContext) => {
+          const session = new MockPiSession(`${agentContext.conversationId}-${created.length}`);
+          created.push(session);
+          return session;
+        },
+        getToolRevision: async () => null,
+      };
+      const agent = new WispConversationAgent(context("one"), factory, { flushDelayMs: 0, idleMs: 60_000 });
+      await agent.start();
+      await agent.applyModel(selection());
+
+      // Turn 1 starts: advancing past idleMs while active must NOT evict the session.
+      const first = agent.send({ conversationId: "one", requestId: "r1", text: "Active turn" });
+      await vi.waitFor(() => expect(created[0]?.isIdle).toBe(false));
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(created[0]?.disposeCount).toBe(0);
+
+      // Once the turn finishes, the idle timer starts and evicts after idleMs.
+      created[0]!.finishPrompt();
+      await first;
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(created[0]?.disposeCount).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.waitFor(() => expect(created[0]?.disposeCount).toBe(1));
+
+      // The next message transparently opens a fresh session.
+      const second = agent.send({ conversationId: "one", requestId: "r2", text: "After idle" });
+      await vi.waitFor(() => expect(created[1]?.prompts).toEqual(["After idle"]));
+      created[1]!.finishPrompt();
+      await second;
+      expect(created).toHaveLength(2);
+      expect(created[1]?.disposeCount).toBe(0);
+
+      await agent.dispose();
+      expect(created[1]?.disposeCount).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

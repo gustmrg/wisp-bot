@@ -194,6 +194,39 @@ describe("MessageScheduler", () => {
     expect((await harness.queue.getView()).messages).toEqual([]);
     await harness.close();
   });
+
+  it("avoids full-table scheduled message reads on idle timer wakeups before a message is due", async () => {
+    const harness = await setup();
+    const listSpy = vi.spyOn(harness.repository, "listScheduledMessages");
+    const nextRunSpy = vi.spyOn(harness.repository, "getNextScheduledMessageRunAt");
+    harness.scheduler.start();
+    await harness.advance(0);
+    // Starting on an empty schedule checks MIN(next_run_at) without scanning the table.
+    expect(nextRunSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).not.toHaveBeenCalled();
+
+    await harness.scheduler.schedule({
+      conversationId: "one",
+      text: "Check in later",
+      schedule: { kind: "once", at: inMinutes(10) },
+      timeZone: "UTC",
+    });
+    const listCallsAfterSchedule = listSpy.mock.calls.length;
+    const nextRunCallsAfterSchedule = nextRunSpy.mock.calls.length;
+
+    // Nine 60-second wakeups while the earliest message is still in the future trigger zero full-table scans.
+    await harness.advance(9 * 60_000);
+    expect(listSpy).toHaveBeenCalledTimes(listCallsAfterSchedule);
+    expect(nextRunSpy).toHaveBeenCalledTimes(nextRunCallsAfterSchedule);
+    expect(await harness.transcript()).toEqual([]);
+
+    // Once due, the message still fires on time.
+    await harness.advance(60_000);
+    await vi.waitFor(async () => {
+      expect((await harness.transcript())[0]).toMatchObject({ type: "outgoing", text: "Check in later" });
+    });
+    await harness.close();
+  });
 });
 
 describe("message schedules", () => {

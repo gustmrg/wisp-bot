@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
 
 import { FileLogSink } from "../../backend/file-log-sink.js";
 import { StructuredLogger } from "../../backend/structured-logger.js";
@@ -13,9 +14,10 @@ import { runCli } from "../../server/cli.js";
 import { MasterKeyEncryption } from "../../server/master-key.js";
 import { createWispServer, type WispServer } from "../../server/wisp-server.js";
 import type { BackendResult } from "../../shared/contracts.js";
-import type { Chat, Wisp } from "../../shared/conversations.js";
+import type { Chat, TextMessage, Wisp } from "../../shared/conversations.js";
 import { decodeRemoteJson, encodeRemoteJson } from "../../shared/remote-codec.js";
 import type { DeviceCredentials, ServerDescriptor, ServerSummary } from "../../shared/remote-protocol.js";
+import type { CallServerEvent } from "../../shared/voice-call.js";
 import { DEFAULT_WISP_APPEARANCE } from "../../shared/wisp-appearance.js";
 
 const silent = new StructuredLogger({ info: () => undefined, warn: () => undefined });
@@ -289,6 +291,51 @@ describe("Wisp server", () => {
       ok: false,
       error: { code: "invalid_request", message: expect.stringMatching(/already been accepted/) },
     });
+  });
+
+  it("calls a Wisp over a WebSocket and keeps what was said in its conversation", async () => {
+    const harness = await start();
+    const credentials = await pair(harness);
+    await setUpWisp(harness.server, credentials);
+    expect(await rpc(harness.server, credentials, "saveCallCredential", { apiKey: "test-key" })).toMatchObject({
+      ok: true,
+      value: { calls: { credentialConfigured: true } },
+    });
+    await rpc(harness.server, credentials, "startConversation", { conversationId: "atlas" });
+
+    const socket = new WebSocket(`${harness.server.url.replace("http", "ws")}/api/v1/call?conversationId=atlas`, {
+      headers: { Authorization: `Bearer ${credentials.accessToken}` },
+    });
+    const events: CallServerEvent[] = [];
+    const frames: Buffer[] = [];
+    socket.on("message", (data, isBinary) => {
+      if (isBinary) frames.push(data as Buffer);
+      else events.push(JSON.parse(String(data)) as CallServerEvent);
+    });
+    await waitUntil(() => events.some((event) => event.type === "state" && event.state === "listening"), "listening");
+    // The fake hears the person after a second of microphone audio.
+    socket.send(new Uint8Array(16_000));
+    socket.send(new Uint8Array(16_000));
+    await waitUntil(
+      () => events.some((event) => event.type === "playback" && event.action === "end"),
+      "the reply to finish",
+    );
+
+    expect(events).toContainEqual({ type: "caption", role: "user", text: "Hello from a fake call.", final: true });
+    expect(events).toContainEqual({ type: "caption", role: "wisp", text: "Fake response to: Hello from a fake call." });
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames[0]!.readUInt32LE(0)).toBe(1);
+    const page = await rpc<{ messages: TextMessage[] }>(harness.server, credentials, "getConversationMessages", {
+      conversationId: "atlas",
+      page: "latest",
+    });
+    expect(page.ok && page.value.messages.find((message) => message.type === "outgoing")).toMatchObject({
+      text: "Hello from a fake call.",
+      voice: true,
+    });
+    const closed = new Promise((resolve) => socket.once("close", resolve));
+    socket.close();
+    await closed;
   });
 
   it("keeps a pin and a conversation marked unread on the server for every device", async () => {

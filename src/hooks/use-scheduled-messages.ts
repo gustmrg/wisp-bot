@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { BackendResult } from "../../shared/contracts";
 import type { ScheduledMessage, ScheduledMessagesView } from "../../shared/scheduled-messages";
@@ -85,5 +85,8 @@ export function useScheduledMessages(timeZone: string): ScheduledMessagesControl
     [run],
   );
 
-  return { available, messages, schedule, update, cancel, sendNow };
+  return useMemo(
+    () => ({ available, messages, schedule, update, cancel, sendNow }),
+    [available, messages, schedule, update, cancel, sendNow],
+  );
 }

@@ -73,4 +73,31 @@ describe("useWispBlink", () => {
     vi.advanceTimersByTime(12000);
     expect(animate).not.toHaveBeenCalled();
   });
+
+  it("shares a single timer across many visible Wisps and pauses while hidden", () => {
+    render(
+      <>
+        <Wisp name="Nova" size="xl" />
+        <Wisp name="Atlas" size="xl" />
+        <Wisp name="Echo" size="xl" />
+        <Wisp name="Orion" size="xl" />
+      </>,
+    );
+
+    expect(vi.getTimerCount()).toBe(1);
+
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.advanceTimersByTime(12000);
+    expect(animate).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(vi.getTimerCount()).toBe(1);
+
+    vi.advanceTimersByTime(6000);
+    expect(animate).toHaveBeenCalledTimes(4);
+  });
 });

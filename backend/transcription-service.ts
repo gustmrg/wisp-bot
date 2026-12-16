@@ -2,6 +2,7 @@ import {
   VOICE_PROVIDERS,
   voiceProvider,
   type RemoveVoiceCredentialRequest,
+  type SaveCallCredentialRequest,
   type SaveVoiceCredentialRequest,
   type TranscribeAudioRequest,
   type TranscriptionResult,
@@ -18,7 +19,14 @@ const FALLBACK_ATTEMPT_TIMEOUT_MS = 30_000;
 
 type VoiceCredentials = Pick<
   ModelService,
-  "getVoiceKey" | "saveVoiceKey" | "removeVoiceKey" | "listVoiceKeys" | "isSecureStorageAvailable"
+  | "getVoiceKey"
+  | "saveVoiceKey"
+  | "removeVoiceKey"
+  | "listVoiceKeys"
+  | "isSecureStorageAvailable"
+  | "getCallKey"
+  | "saveCallKey"
+  | "removeCallKey"
 >;
 
 interface TranscriptionServiceOptions {
@@ -68,7 +76,18 @@ export class TranscriptionService {
           ...(source ? { credentialSource: source } : {}),
         };
       }),
+      calls: { credentialConfigured: (await this.credentials.getCallKey()) !== undefined },
     };
+  }
+
+  async saveCallCredential(request: SaveCallCredentialRequest): Promise<VoiceSettingsView> {
+    await this.credentials.saveCallKey(request.apiKey);
+    return this.getView();
+  }
+
+  async removeCallCredential(): Promise<VoiceSettingsView> {
+    await this.credentials.removeCallKey();
+    return this.getView();
   }
 
   async saveCredential(request: SaveVoiceCredentialRequest): Promise<VoiceSettingsView> {

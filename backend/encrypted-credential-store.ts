@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 
 import type { CreateModelRuntimeOptions } from "@earendil-works/pi-coding-agent" with { "resolution-mode": "import" };
 
@@ -51,14 +51,29 @@ function normalizeCredentials(value: unknown): CredentialMap {
   );
 }
 
+interface CredentialCacheEntry {
+  /** Parsed ciphertext bytes from disk; decrypted on read so plaintext never lingers in memory. */
+  payload: Buffer;
+  mtimeMs: number;
+  size: number;
+}
+
+export interface EncryptedCredentialStoreOptions {
+  readFile?: (filePath: string, encoding: BufferEncoding) => Promise<string>;
+}
+
 export class EncryptedCredentialStore implements CredentialStore {
   private readonly filePath: string;
   private readonly encryption: EncryptionService;
+  private readonly readTextFile: (filePath: string, encoding: BufferEncoding) => Promise<string>;
   private operationChain: Promise<void> = Promise.resolve();
+  /** Encrypted payload keyed to the file's mtime and size so external edits still invalidate it. */
+  private cache: CredentialCacheEntry | null = null;
 
-  constructor(filePath: string, encryption: EncryptionService) {
+  constructor(filePath: string, encryption: EncryptionService, options?: EncryptedCredentialStoreOptions) {
     this.filePath = filePath;
     this.encryption = encryption;
+    this.readTextFile = options?.readFile ?? readFile;
   }
 
   isSecureStorageAvailable(): boolean {
@@ -67,7 +82,8 @@ export class EncryptedCredentialStore implements CredentialStore {
 
   async read(providerId: string, options?: AuthOperationOptions): Promise<Credential | undefined> {
     throwIfAborted(options);
-    return (await this.readAll())[providerId];
+    const credential = (await this.readAll())[providerId];
+    return credential ? structuredClone(credential) : undefined;
   }
 
   async list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
@@ -85,21 +101,21 @@ export class EncryptedCredentialStore implements CredentialStore {
   ): Promise<Credential | undefined> {
     return this.enqueue(async () => {
       throwIfAborted(options);
-      const credentials = await this.readAll();
+      const credentials = { ...(await this.readAll()) };
       const current = credentials[providerId];
-      const next = await fn(current);
+      const next = await fn(current ? structuredClone(current) : undefined);
       throwIfAborted(options);
-      if (next === undefined) return current;
+      if (next === undefined) return current ? structuredClone(current) : undefined;
       credentials[providerId] = next;
       await this.writeAll(credentials);
-      return next;
+      return structuredClone(next);
     });
   }
 
   delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
     return this.enqueue(async () => {
       throwIfAborted(options);
-      const credentials = await this.readAll();
+      const credentials = { ...(await this.readAll()) };
       if (!(providerId in credentials)) return;
       delete credentials[providerId];
       await this.writeAll(credentials);
@@ -128,25 +144,43 @@ export class EncryptedCredentialStore implements CredentialStore {
   }
 
   private async readAll(): Promise<CredentialMap> {
+    let info: { mtimeMs: number; size: number };
     try {
-      const file = JSON.parse(await readFile(this.filePath, "utf8")) as Partial<EncryptedCredentialFile>;
-      if (file.schemaVersion !== 1 || typeof file.payload !== "string") {
-        throw new Error("Unsupported credential file.");
-      }
-      this.assertEncryptionAvailable();
-      const plaintext = this.encryption.decrypt(Buffer.from(file.payload, "base64"));
-      return normalizeCredentials(JSON.parse(plaintext));
+      info = await stat(this.filePath);
     } catch (error) {
+      this.cache = null;
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
       throw error;
     }
+    let payload: Buffer;
+    if (this.cache && this.cache.mtimeMs === info.mtimeMs && this.cache.size === info.size) {
+      payload = this.cache.payload;
+    } else {
+      try {
+        const file = JSON.parse(await this.readTextFile(this.filePath, "utf8")) as Partial<EncryptedCredentialFile>;
+        if (file.schemaVersion !== 1 || typeof file.payload !== "string") {
+          throw new Error("Unsupported credential file.");
+        }
+        payload = Buffer.from(file.payload, "base64");
+        this.cache = { payload, mtimeMs: info.mtimeMs, size: info.size };
+      } catch (error) {
+        this.cache = null;
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+        throw error;
+      }
+    }
+    this.assertEncryptionAvailable();
+    const plaintext = this.encryption.decrypt(payload);
+    return normalizeCredentials(JSON.parse(plaintext));
   }
 
   private async writeAll(credentials: CredentialMap): Promise<void> {
     this.assertEncryptionAvailable();
-    const payload = this.encryption.encrypt(JSON.stringify(credentials)).toString("base64");
-    const file: EncryptedCredentialFile = { schemaVersion: 1, payload };
+    const encrypted = this.encryption.encrypt(JSON.stringify(credentials));
+    const file: EncryptedCredentialFile = { schemaVersion: 1, payload: encrypted.toString("base64") };
     await writeFileAtomically(this.filePath, `${JSON.stringify(file, null, 2)}\n`);
+    const info = await stat(this.filePath).catch(() => null);
+    this.cache = info ? { payload: encrypted, mtimeMs: info.mtimeMs, size: info.size } : null;
   }
 
   private assertEncryptionAvailable(): void {

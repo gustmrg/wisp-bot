@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
 
 import { StructuredLogger } from "../../backend/structured-logger.js";
 import { adminRequest } from "../../server/admin.js";
@@ -185,6 +186,33 @@ describe("browser app", () => {
     expect((loggedOut.headers["set-cookie"] as string[]).every((cookie) => cookie.includes("Max-Age=0"))).toBe(true);
     expect(server.auth.devices()).toEqual([]);
     expect((await send(server, { path: "/api/v1/server", headers: { Cookie: rotated } })).status).toBe(401);
+  });
+
+  it("opens a call from the browser only with the cookie and the app's own origin", async () => {
+    const { server, origin, code } = await setup();
+    const paired = await send(server, {
+      method: "POST",
+      path: "/api/v1/auth/pair",
+      headers: { Origin: origin, "X-Wisp-Request": "1" },
+      body: { code: await code(), deviceName: "Browser", mode: "web" },
+    });
+    const jar = cookieHeader(paired);
+    const call = (headers: Record<string, string>) =>
+      new WebSocket(`${origin.replace("http", "ws")}/api/v1/call?conversationId=atlas`, { headers });
+    const refused = (socket: WebSocket) =>
+      new Promise<number>((resolve) =>
+        socket.once("unexpected-response", (_request, response) => resolve(response.statusCode ?? 0)),
+      );
+
+    expect(await refused(call({}))).toBe(401);
+    expect(await refused(call({ Cookie: jar }))).toBe(403);
+    expect(await refused(call({ Cookie: jar, Origin: "https://attacker.example" }))).toBe(403);
+    // The call opens, then ends because the conversation is no Wisp's.
+    const socket = call({ Cookie: jar, Origin: origin });
+    const ended = await new Promise<{ type: string; reason?: string }>((resolve) =>
+      socket.once("message", (data) => resolve(JSON.parse(String(data)))),
+    );
+    expect(ended).toMatchObject({ type: "ended", reason: "failed" });
   });
 
   it("marks cookies Secure behind a private HTTPS proxy", async () => {

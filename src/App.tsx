@@ -1,20 +1,14 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChatListAction } from "@/chat-data";
 import type { SettingsEntrySection } from "@/components/app-settings-dialog";
 import type { AppSettingsDialogHandle } from "@/components/app-settings-dialog-host";
-import { AppSettingsDialogHost } from "@/components/app-settings-dialog-host";
 import { ChatPanel } from "@/components/chat-panel";
-import { DetailsPanel } from "@/components/details-panel";
 import { MobileApprovals } from "@/components/mobile-approvals";
-import { Onboarding, SetupStatus } from "@/components/onboarding";
-import { SearchDialog } from "@/components/search-dialog";
 import { SplashOverlay, SplashScreen } from "@/components/splash-screen";
 import { Sidebar, type SidebarEnvironment } from "@/components/sidebar";
-import { TeamOverview } from "@/components/team-overview";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UpdateToast } from "@/components/update-toast";
-import { WispProfile } from "@/components/wisp-profile";
 import type { WispSettingsSection } from "@/components/wisp-settings";
 import { APP_METADATA } from "@/config/app-metadata";
 import { ActiveConnectionContext } from "@/features/connections/active-connection";
@@ -44,15 +38,44 @@ import { uniqueWispName } from "@/lib/wisp-template-actions";
 import { rememberWorkspace, workspaceMemory } from "@/lib/workspace-memory";
 import { CHIEF_WISP } from "../shared/chief-wisp";
 import { LOCAL_CONNECTION_ID } from "../shared/connections";
+import type { ToolApprovalRequest } from "../shared/tool-policy";
 import type { WispTemplateEntry } from "../shared/wisp-template";
+
+const NO_APPROVALS: ReadonlyArray<ToolApprovalRequest> = [];
+
+const AppSettingsDialogHost = lazy(() =>
+  import("@/components/app-settings-dialog-host").then((module) => ({ default: module.AppSettingsDialogHost })),
+);
+const DetailsPanel = lazy(() =>
+  import("@/components/details-panel").then((module) => ({ default: module.DetailsPanel })),
+);
+const TeamOverview = lazy(() =>
+  import("@/components/team-overview").then((module) => ({ default: module.TeamOverview })),
+);
+const SearchDialog = lazy(() =>
+  import("@/components/search-dialog").then((module) => ({ default: module.SearchDialog })),
+);
+const Onboarding = lazy(() => import("@/components/onboarding").then((module) => ({ default: module.Onboarding })));
+const SetupStatus = lazy(() => import("@/components/onboarding").then((module) => ({ default: module.SetupStatus })));
+const WispProfile = lazy(() => import("@/components/wisp-profile").then((module) => ({ default: module.WispProfile })));
 
 export default function App() {
   const userProfile = useUserProfile();
   const setup = useSetupGate(userProfile);
   if (setup.phase === "checking") return <SplashScreen />;
-  if (setup.phase === "error") return <SetupStatus message={setup.message} onRetry={setup.retry} />;
+  if (setup.phase === "error") {
+    return (
+      <Suspense fallback={null}>
+        <SetupStatus message={setup.message} onRetry={setup.retry} />
+      </Suspense>
+    );
+  }
   if (setup.phase === "onboarding") {
-    return <Onboarding required={setup.required} userProfile={userProfile} onComplete={setup.complete} />;
+    return (
+      <Suspense fallback={null}>
+        <Onboarding required={setup.required} userProfile={userProfile} onComplete={setup.complete} />
+      </Suspense>
+    );
   }
   return <Workspace userProfile={userProfile} startWithChief={setup.onboarded} />;
 }
@@ -81,17 +104,20 @@ function Workspace({
   const scheduledMessages = useScheduledMessages(timeZone);
   const messageQueue = useMessageQueue();
   const name = userProfile.profile.preferredName;
-  const currentUser = {
-    displayName: name || "Your profile",
-    givenName: name,
-    initials: name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => Array.from(part)[0])
-      .join("")
-      .toUpperCase(),
-  };
+  const currentUser = useMemo(
+    () => ({
+      displayName: name || "Your profile",
+      givenName: name,
+      initials: name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => Array.from(part)[0])
+        .join("")
+        .toUpperCase(),
+    }),
+    [name],
+  );
   const connectionsView = useContext(ActiveConnectionContext);
   const activeEnvironmentId = connectionsView?.activeId ?? LOCAL_CONNECTION_ID;
   const directory = useEnvironmentDirectory();
@@ -122,14 +148,17 @@ function Workspace({
     [directory.environments, activeEnvironmentId],
   );
   const activeProfile = connectionsView?.profiles.find(({ id }) => id === activeEnvironmentId);
-  const activeEnvironmentLabel =
-    directory.enabled && activeProfile && activeProfile.kind !== "local"
-      ? {
-          name: activeProfile.name,
-          kind: activeProfile.kind,
-          ...(activeProfile.icon ? { icon: activeProfile.icon } : {}),
-        }
-      : undefined;
+  const activeEnvironmentLabel = useMemo(
+    () =>
+      directory.enabled && activeProfile && activeProfile.kind !== "local"
+        ? {
+            name: activeProfile.name,
+            kind: activeProfile.kind,
+            ...(activeProfile.icon ? { icon: activeProfile.icon } : {}),
+          }
+        : undefined,
+    [directory.enabled, activeProfile],
+  );
   const mobile = useMobileLayout();
   const [mainView, setMainView] = useState<"chat" | "team">("chat");
   const [mobilePage, setMobilePage] = useState<"list" | "chat" | "approvals" | "team">("list");
@@ -138,7 +167,17 @@ function Workspace({
   const [profileOpen, setProfileOpen] = useState(false);
   const [detailsSection, setDetailsSection] = useState<WispSettingsSection | undefined>(undefined);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
   const settingsDialog = useRef<AppSettingsDialogHandle>(null);
+  const pendingSettingsOpen = useRef<Parameters<AppSettingsDialogHandle["open"]> | null>(null);
+  const attachSettingsDialog = useCallback((handle: AppSettingsDialogHandle | null) => {
+    settingsDialog.current = handle;
+    if (handle && pendingSettingsOpen.current) {
+      const pending = pendingSettingsOpen.current;
+      pendingSettingsOpen.current = null;
+      handle.open(...pending);
+    }
+  }, []);
   const navigationVersion = useRef(0);
   // A template to customize, chosen in Settings; the create dialog shows it until it closes.
   const [templateToCustomize, setTemplateToCustomize] = useState<WispTemplateEntry | null>(null);
@@ -203,32 +242,53 @@ function Workspace({
     if (activeChatShown && activeChatUnread && !activeChatKeptUnread) markActiveChatRead();
   }, [activeChatShown, activeChatUnread, activeChatKeptUnread, markActiveChatRead]);
 
-  function applyChatAction(chatId: string, action: ChatListAction) {
-    if (action === "unread") setKeptUnreadChatId(chatId);
-    void workspace.applyChatAction(chatId, action);
-  }
+  const {
+    applyChatAction: workspaceApplyChatAction,
+    createCircle: workspaceCreateCircle,
+    selectChat: workspaceSelectChat,
+    selectMessage: workspaceSelectMessage,
+    answerPrompt: workspaceAnswerPrompt,
+    retryMessage: workspaceRetryMessage,
+    sendMessage: workspaceSendMessage,
+    chats: workspaceChats,
+  } = workspace;
+  const activeChatKind = workspace.activeChat?.kind;
+
+  const applyChatAction = useCallback(
+    (chatId: string, action: ChatListAction) => {
+      if (action === "unread") setKeptUnreadChatId(chatId);
+      void workspaceApplyChatAction(chatId, action);
+    },
+    [workspaceApplyChatAction],
+  );
 
   /** Creates a Wisp and shows its conversation, from the create dialog or a template. */
-  async function createWisp(...[wisp, options]: Parameters<typeof workspace.createWisp>): Promise<string | null> {
-    const id = await workspace.createWisp(wisp, options);
-    if (id) {
+  const createWisp = useCallback(
+    async (...[wisp, options]: Parameters<typeof createWorkspaceWisp>): Promise<string | null> => {
+      const id = await createWorkspaceWisp(wisp, options);
+      if (id) {
+        navigationVersion.current += 1;
+        setMainView("chat");
+        if (mobile) setDetailsOpen(false);
+        setMobilePage("chat");
+      }
+      return id;
+    },
+    [createWorkspaceWisp, mobile],
+  );
+
+  const selectChat = useCallback(
+    (chatId: string) => {
+      setKeptUnreadChatId(null);
       navigationVersion.current += 1;
+      workspaceSelectChat(chatId);
       setMainView("chat");
       if (mobile) setDetailsOpen(false);
+      setProfileOpen(false);
       setMobilePage("chat");
-    }
-    return id;
-  }
-
-  function selectChat(chatId: string) {
-    setKeptUnreadChatId(null);
-    navigationVersion.current += 1;
-    workspace.selectChat(chatId);
-    setMainView("chat");
-    if (mobile) setDetailsOpen(false);
-    setProfileOpen(false);
-    setMobilePage("chat");
-  }
+    },
+    [mobile, workspaceSelectChat],
+  );
 
   const pendingOpenCheckedRef = useRef(false);
   useEffect(() => {
@@ -260,54 +320,60 @@ function Workspace({
     },
   });
 
-  function selectMessage(chatId: string, messageId: string) {
-    setKeptUnreadChatId(null);
-    navigationVersion.current += 1;
-    workspace.selectMessage(chatId, messageId);
-    setMainView("chat");
-    if (mobile) setDetailsOpen(false);
-    setProfileOpen(false);
-    setMobilePage("chat");
-  }
+  const selectMessage = useCallback(
+    (chatId: string, messageId: string) => {
+      setKeptUnreadChatId(null);
+      navigationVersion.current += 1;
+      workspaceSelectMessage(chatId, messageId);
+      setMainView("chat");
+      if (mobile) setDetailsOpen(false);
+      setProfileOpen(false);
+      setMobilePage("chat");
+    },
+    [mobile, workspaceSelectMessage],
+  );
 
-  function selectEnvironmentChat(environmentId: string, chatId: string) {
+  const selectEnvironmentChat = useCallback((environmentId: string, chatId: string) => {
     navigationVersion.current += 1;
     void openEnvironmentChat(environmentId, chatId);
-  }
+  }, []);
 
-  function applyOtherEnvironmentChatAction(environmentId: string, chatId: string, action: ChatListAction) {
-    const chat = otherEnvironments.find(({ id }) => id === environmentId)?.chats[chatId];
-    if (!chat) return;
-    void applyEnvironmentChatAction(createEnvironmentApi(environmentId, activeEnvironmentId), chat, action);
-  }
+  const applyOtherEnvironmentChatAction = useCallback(
+    (environmentId: string, chatId: string, action: ChatListAction) => {
+      const chat = otherEnvironments.find(({ id }) => id === environmentId)?.chats[chatId];
+      if (!chat) return;
+      void applyEnvironmentChatAction(createEnvironmentApi(environmentId, activeEnvironmentId), chat, action);
+    },
+    [activeEnvironmentId, otherEnvironments],
+  );
 
-  function showConversations() {
+  const showConversations = useCallback(() => {
     navigationVersion.current += 1;
     setDetailsOpen(false);
     setProfileOpen(false);
     setMobilePage("list");
-  }
+  }, []);
 
-  function showTeam() {
+  const showTeam = useCallback(() => {
     navigationVersion.current += 1;
     setDetailsOpen(false);
     setProfileOpen(false);
     setMainView("team");
     setMobilePage("team");
-  }
+  }, []);
 
-  function showApprovals() {
+  const showApprovals = useCallback(() => {
     navigationVersion.current += 1;
     setDetailsOpen(false);
     setProfileOpen(false);
     setMobilePage("approvals");
-  }
+  }, []);
 
-  function showDetails(open: boolean, section?: WispSettingsSection) {
+  const showDetails = useCallback((open: boolean, section?: WispSettingsSection) => {
     navigationVersion.current += 1;
     setDetailsSection(section);
     setDetailsOpen(open);
-  }
+  }, []);
 
   async function deleteActiveChat() {
     const startedAt = navigationVersion.current;
@@ -316,41 +382,55 @@ function Workspace({
   }
 
   /** The gear in a chat: a Wisp's profile on a phone, its settings otherwise. */
-  function openChatDetails() {
-    if (mobile && workspace.activeChat?.kind === "wisp") {
+  const openChatDetails = useCallback(() => {
+    if (mobile && activeChatKind === "wisp") {
       navigationVersion.current += 1;
       setProfileOpen(true);
     } else showDetails(true);
-  }
+  }, [activeChatKind, mobile, showDetails]);
 
   /** A mention in a circle: the Wisp's own conversation, with its profile on a phone and its settings otherwise. */
-  function openWisp(wispId: string) {
-    if (!workspace.chats[wispId]) return;
-    selectChat(wispId);
-    if (mobile) setProfileOpen(true);
-    else showDetails(true);
-  }
+  const openWisp = useCallback(
+    (wispId: string) => {
+      if (!workspaceChats[wispId]) return;
+      selectChat(wispId);
+      if (mobile) setProfileOpen(true);
+      else showDetails(true);
+    },
+    [mobile, selectChat, showDetails, workspaceChats],
+  );
 
-  function showSettings(
-    section: SettingsEntrySection,
-    pluginId?: SettingsPluginId,
-    storageConversationId?: string,
-    environmentId?: string,
-  ) {
-    navigationVersion.current += 1;
-    settingsDialog.current?.open(section, pluginId, storageConversationId, environmentId);
-  }
-
-  async function createCircle(circle: Parameters<typeof workspace.createCircle>[0]): Promise<boolean> {
-    const created = await workspace.createCircle(circle);
-    if (created) {
+  const showSettings = useCallback(
+    (
+      section: SettingsEntrySection,
+      pluginId?: SettingsPluginId,
+      storageConversationId?: string,
+      environmentId?: string,
+    ) => {
       navigationVersion.current += 1;
-      setMainView("chat");
-      if (mobile) setDetailsOpen(false);
-      setMobilePage("chat");
-    }
-    return created;
-  }
+      if (settingsDialog.current) {
+        settingsDialog.current.open(section, pluginId, storageConversationId, environmentId);
+        return;
+      }
+      pendingSettingsOpen.current = [section, pluginId, storageConversationId, environmentId];
+      setSettingsMounted(true);
+    },
+    [],
+  );
+
+  const createCircle = useCallback(
+    async (circle: Parameters<typeof workspaceCreateCircle>[0]): Promise<boolean> => {
+      const created = await workspaceCreateCircle(circle);
+      if (created) {
+        navigationVersion.current += 1;
+        setMainView("chat");
+        if (mobile) setDetailsOpen(false);
+        setMobilePage("chat");
+      }
+      return created;
+    },
+    [mobile, workspaceCreateCircle],
+  );
 
   const showTeamMain = mobile ? mobilePage === "team" : mainView === "team";
   const activeWorkspaceSnapshot = useMemo(
@@ -364,10 +444,48 @@ function Workspace({
     [workspace.chats, workspace.wisps, workspace.statuses, workspace.activity, workspace.approvals],
   );
 
-  function showSearch(open: boolean) {
+  const showSearch = useCallback((open: boolean) => {
     navigationVersion.current += 1;
     setSearchOpen(open);
-  }
+  }, []);
+
+  const handleCreateFromTemplateClosed = useCallback(() => setTemplateToCustomize(null), []);
+  const openSearch = useCallback(() => showSearch(true), [showSearch]);
+  const openGeneralSettings = useCallback(() => showSettings("general"), [showSettings]);
+  const openTemplatesSettings = useCallback(() => showSettings("templates"), [showSettings]);
+  const openModelSettings = useCallback(() => showSettings("model"), [showSettings]);
+  const openProvidersSettings = useCallback(() => showSettings("providers"), [showSettings]);
+  const openVoiceSettings = useCallback(() => showSettings("voice"), [showSettings]);
+  const handleAnswerPrompt = useCallback(
+    (messageId: string | undefined, answer: string) => {
+      void workspaceAnswerPrompt(messageId, answer);
+    },
+    [workspaceAnswerPrompt],
+  );
+  const handleRetry = useCallback(
+    (messageId: string | undefined) => {
+      void workspaceRetryMessage(messageId);
+    },
+    [workspaceRetryMessage],
+  );
+  const handleSend = useCallback(
+    (text: string) => {
+      void workspaceSendMessage(text);
+    },
+    [workspaceSendMessage],
+  );
+  const voiceSettings = useMemo(
+    () => ({
+      deviceId: workspace.preferences.microphone,
+      providerId: workspace.preferences.voiceProvider,
+      modelId: workspace.preferences.voiceModel,
+      fallbacks: transcriptionFallbacks(workspace.preferences),
+      language: workspace.preferences.voiceLanguage,
+      autoSend: workspace.preferences.voiceAutoSend,
+      shortcut: workspace.preferences.shortcuts.voiceInput,
+    }),
+    [workspace.preferences],
+  );
 
   const sidebarCollapsed = !mobile && workspace.preferences.sidebarCollapsed;
   const latestPreferences = useRef(workspace.preferences);
@@ -426,14 +544,14 @@ function Workspace({
               loading={workspace.loading && !activeListing}
               error={workspace.error}
               createFromTemplate={templateToCustomize}
-              onCreateFromTemplateClosed={() => setTemplateToCustomize(null)}
+              onCreateFromTemplateClosed={handleCreateFromTemplateClosed}
               onCreate={createWisp}
               onCreateCircle={createCircle}
-              onOpenSearch={() => showSearch(true)}
-              onOpenSettings={() => showSettings("general")}
+              onOpenSearch={openSearch}
+              onOpenSettings={openGeneralSettings}
               onOpenTeam={showTeam}
               teamActive={showTeamMain}
-              onOpenTemplates={() => showSettings("templates")}
+              onOpenTemplates={openTemplatesSettings}
               onOpenApprovals={showApprovals}
               onResizeStart={sidebarPanel.onResizeStart}
               onSelectChat={selectChat}
@@ -445,26 +563,28 @@ function Workspace({
               onEnvironmentChatAction={applyOtherEnvironmentChatAction}
             />
             {showTeamMain ? (
-              <TeamOverview
-                mobile={mobile}
-                activeWorkspace={activeWorkspaceSnapshot}
-                unreadCount={unreadCount}
-                approvalCount={approvalCount}
-                onCreateWisp={createWisp}
-                onCreateCircle={createCircle}
-                onOpenTemplates={() => showSettings("templates")}
-                onResolveActiveApproval={workspace.resolveApproval}
-                onOpenActiveChat={(conversationId, options) => {
-                  selectChat(conversationId);
-                  if (options?.openDetails) {
-                    if (mobile && workspace.chats[conversationId]?.kind === "wisp") setProfileOpen(true);
-                    else showDetails(true);
-                  }
-                }}
-                onConversations={showConversations}
-                onOpenApprovals={showApprovals}
-                onOpenSettings={() => showSettings("general")}
-              />
+              <Suspense fallback={null}>
+                <TeamOverview
+                  mobile={mobile}
+                  activeWorkspace={activeWorkspaceSnapshot}
+                  unreadCount={unreadCount}
+                  approvalCount={approvalCount}
+                  onCreateWisp={createWisp}
+                  onCreateCircle={createCircle}
+                  onOpenTemplates={openTemplatesSettings}
+                  onResolveActiveApproval={workspace.resolveApproval}
+                  onOpenActiveChat={(conversationId, options) => {
+                    selectChat(conversationId);
+                    if (options?.openDetails) {
+                      if (mobile && workspace.chats[conversationId]?.kind === "wisp") setProfileOpen(true);
+                      else showDetails(true);
+                    }
+                  }}
+                  onConversations={showConversations}
+                  onOpenApprovals={showApprovals}
+                  onOpenSettings={openGeneralSettings}
+                />
+              </Suspense>
             ) : workspace.activeChat ? (
               <ChatPanel
                 hidden={mobile && (mobilePage !== "chat" || detailsOpen || profileOpen)}
@@ -478,29 +598,21 @@ function Workspace({
                 workingMembers={workspace.workingMembers[workspace.activeChat.id]}
                 error={workspace.conversationErrors[workspace.activeChat.id]?.message}
                 acknowledging={Boolean(workspace.acknowledging[workspace.activeChat.id])}
-                approvals={workspace.approvals[workspace.activeChat.id] ?? []}
-                onAnswerPrompt={(messageId, answer) => void workspace.answerPrompt(messageId, answer)}
-                onAbort={() => workspace.abortActiveChat()}
+                approvals={workspace.approvals[workspace.activeChat.id] ?? NO_APPROVALS}
+                onAnswerPrompt={handleAnswerPrompt}
+                onAbort={workspace.abortActiveChat}
                 onLoadOlder={workspace.loadOlderMessages}
                 onLoadNewer={workspace.loadNewerMessages}
                 onShowLatest={workspace.showLatestMessages}
                 onOpenDetails={openChatDetails}
                 onOpenWisp={openWisp}
-                onConfigure={() => showSettings("model")}
-                onOpenProviders={() => showSettings("providers")}
-                voice={{
-                  deviceId: workspace.preferences.microphone,
-                  providerId: workspace.preferences.voiceProvider,
-                  modelId: workspace.preferences.voiceModel,
-                  fallbacks: transcriptionFallbacks(workspace.preferences),
-                  language: workspace.preferences.voiceLanguage,
-                  autoSend: workspace.preferences.voiceAutoSend,
-                  shortcut: workspace.preferences.shortcuts.voiceInput,
-                }}
-                onConfigureVoice={() => showSettings("voice")}
-                onRetry={(messageId) => void workspace.retryMessage(messageId)}
+                onConfigure={openModelSettings}
+                onOpenProviders={openProvidersSettings}
+                voice={voiceSettings}
+                onConfigureVoice={openVoiceSettings}
+                onRetry={handleRetry}
                 onResolveApproval={workspace.resolveApproval}
-                onSend={(text) => void workspace.sendMessage(text)}
+                onSend={handleSend}
                 scheduledMessages={scheduledMessages}
                 messageQueue={messageQueue}
                 onNewTopic={startNewTopic}
@@ -515,47 +627,51 @@ function Workspace({
               </main>
             )}
             {mobile && profileOpen && !detailsOpen && mobilePage === "chat" && workspace.activeChat?.kind === "wisp" ? (
-              <WispProfile
-                chat={workspace.activeChat}
-                state={
-                  workspace.approvals[workspace.activeChat.id]?.length
-                    ? "approval"
-                    : workspace.statuses[workspace.activeChat.id] === "working"
-                      ? "working"
-                      : "idle"
-                }
-                onBack={() => {
-                  navigationVersion.current += 1;
-                  setProfileOpen(false);
-                }}
-                onOpenSection={(section) => showDetails(true, section)}
-                onChangeNotifications={(notifyOnUpdatesEnabled) =>
-                  void workspace.updateActiveChat({ kind: "wisp", notifyOnUpdatesEnabled })
-                }
-                onDelete={() => void deleteActiveChat()}
-              />
+              <Suspense fallback={null}>
+                <WispProfile
+                  chat={workspace.activeChat}
+                  state={
+                    workspace.approvals[workspace.activeChat.id]?.length
+                      ? "approval"
+                      : workspace.statuses[workspace.activeChat.id] === "working"
+                        ? "working"
+                        : "idle"
+                  }
+                  onBack={() => {
+                    navigationVersion.current += 1;
+                    setProfileOpen(false);
+                  }}
+                  onOpenSection={(section) => showDetails(true, section)}
+                  onChangeNotifications={(notifyOnUpdatesEnabled) =>
+                    void workspace.updateActiveChat({ kind: "wisp", notifyOnUpdatesEnabled })
+                  }
+                  onDelete={() => void deleteActiveChat()}
+                />
+              </Suspense>
             ) : null}
             {detailsOpen && workspace.activeChat ? (
-              <DetailsPanel
-                mobile={mobile}
-                section={detailsSection}
-                backLabel={profileOpen ? "Back to profile" : undefined}
-                chat={workspace.activeChat}
-                wisps={workspace.wisps}
-                width={detailsPanel.width}
-                onChange={workspace.updateActiveChat}
-                onChangeWisp={workspace.updateWisp}
-                onOpenSettings={(target) =>
-                  showSettings(
-                    target.section,
-                    target.section === "plugins" ? target.pluginId : undefined,
-                    target.section === "storage" ? target.conversationId : undefined,
-                  )
-                }
-                onClose={() => showDetails(false)}
-                onDelete={() => void deleteActiveChat()}
-                onResizeStart={detailsPanel.onResizeStart}
-              />
+              <Suspense fallback={null}>
+                <DetailsPanel
+                  mobile={mobile}
+                  section={detailsSection}
+                  backLabel={profileOpen ? "Back to profile" : undefined}
+                  chat={workspace.activeChat}
+                  wisps={workspace.wisps}
+                  width={detailsPanel.width}
+                  onChange={workspace.updateActiveChat}
+                  onChangeWisp={workspace.updateWisp}
+                  onOpenSettings={(target) =>
+                    showSettings(
+                      target.section,
+                      target.section === "plugins" ? target.pluginId : undefined,
+                      target.section === "storage" ? target.conversationId : undefined,
+                    )
+                  }
+                  onClose={() => showDetails(false)}
+                  onDelete={() => void deleteActiveChat()}
+                  onResizeStart={detailsPanel.onResizeStart}
+                />
+              </Suspense>
             ) : null}
             {mobile && mobilePage === "approvals" ? (
               <MobileApprovals
@@ -565,52 +681,60 @@ function Workspace({
                 onResolve={workspace.resolveApproval}
                 onOpenChat={selectChat}
                 onConversations={showConversations}
-                onSettings={() => showSettings("general")}
+                onSettings={openGeneralSettings}
               />
             ) : null}
           </div>
-          <SearchDialog
-            chats={workspace.chats}
-            open={searchOpen}
-            onOpenChange={showSearch}
-            onSelectChat={selectChat}
-            onSelectMessage={selectMessage}
-          />
-          <AppSettingsDialogHost
-            ref={settingsDialog}
-            appMetadata={APP_METADATA}
-            currentUser={currentUser}
-            mobile={mobile}
-            onOpenConversations={showConversations}
-            onOpenApprovals={showApprovals}
-            navigationCounts={{ unread: unreadCount, approvals: approvalCount }}
-            wisps={wisps}
-            conversations={conversations}
-            userProfile={userProfile}
-            preferences={workspace.preferences}
-            persistenceStatus={workspace.persistenceStatus}
-            persistenceError={workspace.persistenceError}
-            onPreferencesChange={workspace.updatePreferences}
-            onUseTemplate={({ template }) =>
-              createWispFromTemplate(
-                template,
-                wisps.map(({ name }) => name),
-                createWisp,
-              )
-            }
-            onCustomizeTemplate={(entry) =>
-              setTemplateToCustomize({
-                ...entry,
-                template: {
-                  ...entry.template,
-                  name: uniqueWispName(
-                    entry.template.name,
+          {searchOpen ? (
+            <Suspense fallback={null}>
+              <SearchDialog
+                chats={workspace.chats}
+                open={searchOpen}
+                onOpenChange={showSearch}
+                onSelectChat={selectChat}
+                onSelectMessage={selectMessage}
+              />
+            </Suspense>
+          ) : null}
+          {settingsMounted ? (
+            <Suspense fallback={null}>
+              <AppSettingsDialogHost
+                ref={attachSettingsDialog}
+                appMetadata={APP_METADATA}
+                currentUser={currentUser}
+                mobile={mobile}
+                onOpenConversations={showConversations}
+                onOpenApprovals={showApprovals}
+                navigationCounts={{ unread: unreadCount, approvals: approvalCount }}
+                wisps={wisps}
+                conversations={conversations}
+                userProfile={userProfile}
+                preferences={workspace.preferences}
+                persistenceStatus={workspace.persistenceStatus}
+                persistenceError={workspace.persistenceError}
+                onPreferencesChange={workspace.updatePreferences}
+                onUseTemplate={({ template }) =>
+                  createWispFromTemplate(
+                    template,
                     wisps.map(({ name }) => name),
-                  ),
-                },
-              })
-            }
-          />
+                    createWisp,
+                  )
+                }
+                onCustomizeTemplate={(entry) =>
+                  setTemplateToCustomize({
+                    ...entry,
+                    template: {
+                      ...entry.template,
+                      name: uniqueWispName(
+                        entry.template.name,
+                        wisps.map(({ name }) => name),
+                      ),
+                    },
+                  })
+                }
+              />
+            </Suspense>
+          ) : null}
           <UpdateToast
             displayName={APP_METADATA.displayName}
             announcedVersion={workspace.preferences.announcedVersion}

@@ -7,7 +7,13 @@ import {
   type SystemNotificationTarget,
 } from "../shared/contracts.js";
 import type { ConnectionsView } from "../shared/connections.js";
-import type { ChatSummary, ConversationDelta, ConversationStateView, Message } from "../shared/conversations.js";
+import type {
+  ChatSummary,
+  ConversationDelta,
+  ConversationStateView,
+  Message,
+  WispsView,
+} from "../shared/conversations.js";
 
 export const DEFAULT_SYSTEM_NOTIFICATION_SETTINGS: SystemNotificationSettings = {
   enabled: true,
@@ -93,8 +99,11 @@ export class SystemNotifier {
   private readonly jobMessages = new Map<string, string>();
   /** How many times each conversation went from unread to read. */
   private readonly reads = new Map<string, number>();
+  /** The latest connected profile and epoch seen on `connectionsChanged`. */
+  private currentConnection: string | undefined;
   /** The connection the conversations above belong to. */
   private loadedConnection: string | undefined;
+  private loadingConnection: string | undefined;
   private loading: Promise<void> | undefined;
   private lastBadge = -1;
 
@@ -120,6 +129,7 @@ export class SystemNotifier {
   handlePush(channel: string, payload: unknown): void {
     if (channel === WISP_IPC_CHANNELS.agentEvent) this.handleAgentEvent(payload as SequencedConversationAgentEvent);
     else if (channel === WISP_IPC_CHANNELS.conversationChanged) this.handleChange(payload as ConversationDelta);
+    else if (channel === WISP_IPC_CHANNELS.wispsChanged) this.handleWispsChanged(payload as WispsView);
     else if (channel === WISP_IPC_CHANNELS.connectionsChanged) this.handleConnections(payload as ConnectionsView);
   }
 
@@ -132,14 +142,18 @@ export class SystemNotifier {
     const { status } = view;
     if (status.phase !== "local" && status.phase !== "connected") return;
     const connection = `${status.profileId}:${status.epoch}`;
-    if (connection === this.loadedConnection) return;
-    this.loadedConnection = connection;
-    void this.reload();
+    this.currentConnection = connection;
+    if (connection === this.loadedConnection || (this.loading && this.loadingConnection === connection)) return;
+    void this.reload(connection);
   }
 
   /** Loads the conversations again, such as once the backend is ready to give them. */
   refresh(): Promise<void> {
-    return this.reload();
+    if (this.loading && this.loadingConnection === this.currentConnection) return this.loading;
+    if (this.currentConnection !== undefined && this.loadedConnection === this.currentConnection) {
+      return Promise.resolve();
+    }
+    return this.reload(this.currentConnection);
   }
 
   /** Sets the badge again, such as on a window that just opened. */
@@ -148,15 +162,18 @@ export class SystemNotifier {
     this.updateBadge();
   }
 
-  private reload(): Promise<void> {
+  private reload(connection = this.currentConnection): Promise<void> {
+    this.loadingConnection = connection;
     const loading = this.host
       .loadState()
       .then((state) => {
+        if (this.loading !== loading) return;
         // Nothing to load yet: the next connection change tries again.
         if (!state) {
           this.loadedConnection = undefined;
           return;
         }
+        if (connection !== undefined) this.loadedConnection = connection;
         this.wispNames.clear();
         for (const wisp of Object.values(state.wisps)) this.wispNames.set(wisp.id, wisp.name);
         this.chats.clear();
@@ -170,12 +187,36 @@ export class SystemNotifier {
         }
         this.updateBadge();
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (this.loading === loading) this.loadedConnection = undefined;
+      })
       .finally(() => {
-        if (this.loading === loading) this.loading = undefined;
+        if (this.loading === loading) {
+          this.loading = undefined;
+          this.loadingConnection = undefined;
+        }
       });
     this.loading = loading;
     return loading;
+  }
+
+  private handleWispsChanged(view: WispsView): void {
+    this.wispNames.clear();
+    for (const wisp of Object.values(view.wisps)) this.wispNames.set(wisp.id, wisp.name);
+    this.chats.clear();
+    for (const chat of Object.values(view.chats)) this.chats.set(chat.id, chatInfo(chat));
+    for (const id of [...this.statuses.keys()]) {
+      if (!this.chats.has(id)) this.statuses.delete(id);
+    }
+    for (const [id, status] of Object.entries(view.statuses)) {
+      if ((status === "working" || status === "idle") && !this.statuses.has(id)) {
+        this.statuses.set(id, status);
+      }
+    }
+    for (const [approvalId, conversationId] of [...this.approvals]) {
+      if (!this.chats.has(conversationId)) this.approvals.delete(approvalId);
+    }
+    this.updateBadge();
   }
 
   private handleChange(delta: ConversationDelta): void {

@@ -457,17 +457,30 @@ function createApi(initialState: ConversationStateView): WispApi {
     })),
     getVoiceSettings: vi.fn(async () => ({
       ok: true as const,
-      value: { secureStorageAvailable: true, providers: [] },
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
     })),
     saveVoiceCredential: vi.fn(async () => ({
       ok: true as const,
-      value: { secureStorageAvailable: true, providers: [] },
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
     })),
     removeVoiceCredential: vi.fn(async () => ({
       ok: true as const,
-      value: { secureStorageAvailable: true, providers: [] },
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
     })),
     transcribeAudio: vi.fn(async () => ({ ok: true as const, value: { text: "" } })),
+    saveCallCredential: vi.fn(async () => ({
+      ok: true as const,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: true } },
+    })),
+    removeCallCredential: vi.fn(async () => ({
+      ok: true as const,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
+    })),
+    startCall: vi.fn(async () => ({ ok: true as const, value: {} })),
+    sendCallAudio: vi.fn(),
+    sendCallMessage: vi.fn(),
+    endCall: vi.fn(),
+    subscribeToCall: vi.fn(() => () => undefined),
     getConnections: async () => ({ ok: true as const, value: localConnections }),
     testSshConnection: async () => ({ ok: true as const, value: { message: "SSH connection successful." } }),
     saveConnection: async () => ({ ok: true as const, value: localConnections }),
@@ -669,7 +682,7 @@ describe("App", () => {
     expect(api.getConversationMessages).toHaveBeenCalledWith({ conversationId: "atlas", page: "latest" });
 
     await user.keyboard("{Control>}k{/Control}");
-    await user.type(screen.getByRole("textbox", { name: "Search" }), "launch");
+    await user.type(await screen.findByRole("textbox", { name: "Search" }), "launch");
     await user.click(await within(screen.getByRole("dialog")).findByRole("button", { name: /launch checklist/ }));
 
     await waitFor(() =>
@@ -695,7 +708,7 @@ describe("App", () => {
     await screen.findByRole("combobox", { name: "Message Atlas" });
     await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
     // The panel opens straight on the Wisp's settings, with who it is in its header.
-    const panel = screen.getByRole("complementary", { name: "Atlas settings" });
+    const panel = await screen.findByRole("complementary", { name: "Atlas settings" });
     expect(within(panel).getByRole("heading", { name: "Settings" })).toBeVisible();
     const name = within(panel).getByRole("textbox", { name: "Name" });
     await user.clear(name);
@@ -726,7 +739,9 @@ describe("App", () => {
     await screen.findByRole("combobox", { name: "Message Atlas" });
     await user.click(screen.getByRole("button", { name: "Open user settings" }));
     await user.click(
-      within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "About" }),
+      within(await screen.findByRole("navigation", { name: "Settings sections" })).getByRole("button", {
+        name: "About",
+      }),
     );
     expect(screen.getByText(/can't install updates automatically/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Open the releases page to download the update" }));
@@ -810,10 +825,10 @@ describe("Mobile workspace", () => {
     expect(composer).toHaveValue("Keep this draft");
     await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
     // On a phone the gear opens the Wisp's profile, and Edit its settings.
-    expect(screen.getByRole("region", { name: "Atlas" })).toBeVisible();
+    expect(await screen.findByRole("region", { name: "Atlas" })).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "Message Atlas" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    expect(screen.getByRole("complementary", { name: "Atlas settings" })).toBeVisible();
+    expect(await screen.findByRole("complementary", { name: "Atlas settings" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to profile" }));
     expect(screen.getByRole("region", { name: "Atlas" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to conversation" }));
@@ -911,7 +926,7 @@ describe("Mobile workspace", () => {
     expect(within(list).getByRole("button", { name: /Beta/ })).toHaveTextContent("Working…");
     expect(within(list).queryByRole("button", { name: /Atlas/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Search conversations" }));
-    await user.type(screen.getByRole("textbox", { name: "Search" }), "Atlas");
+    await user.type(await screen.findByRole("textbox", { name: "Search" }), "Atlas");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Atlas/ }));
     expect(screen.getByRole("combobox", { name: "Message Atlas" })).toBeVisible();
     expect(list).not.toBeVisible();
@@ -927,13 +942,13 @@ describe("Mobile workspace", () => {
     await user.click(
       within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("button", { name: "Settings" }),
     );
-    await user.click(screen.getByRole("button", { name: "General" }));
+    await user.click(await screen.findByRole("button", { name: "General" }));
     expect(screen.getByRole("combobox", { name: "Theme" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to settings" }));
     expect(screen.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Wisps" }));
     await user.click(screen.getByRole("button", { name: "Create" }));
-    await user.type(screen.getByRole("textbox", { name: "Name" }), "Travel Planner");
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Travel Planner");
     resize(false);
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Travel Planner");
     resize(true);
@@ -972,10 +987,10 @@ it.each([false, true])("preserves later navigation when deletion completes (mobi
   await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
   if (mobile) {
     // The profile deletes the Wisp.
-    await user.click(screen.getByRole("button", { name: "Delete Atlas…" }));
+    await user.click(await screen.findByRole("button", { name: "Delete Atlas…" }));
   } else {
     // The General tab's actions delete it.
-    await user.click(screen.getByRole("button", { name: "Delete Wisp" }));
+    await user.click(await screen.findByRole("button", { name: "Delete Wisp" }));
   }
   await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
   await waitFor(() => expect(api.deleteWisp).toHaveBeenCalledOnce());
@@ -986,9 +1001,9 @@ it.each([false, true])("preserves later navigation when deletion completes (mobi
   await user.click(within(list).getByRole("button", { name: /Beta/ }));
   if (mobile) {
     await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
   }
-  const name = screen.getByRole("textbox", { name: "Name" });
+  const name = await screen.findByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Unsaved Beta name");
   await act(async () => finishDelete());

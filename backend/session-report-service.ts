@@ -6,18 +6,28 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent" with { "reso
 import type { UsageReport, UsageReportRequest, WispUsageRow, WispSessionReport } from "../shared/contracts.js";
 import { WispBackendError } from "./backend-error.js";
 import type { ConversationRepository } from "./conversation-repository.js";
+import { AUXILIARY_USAGE_ENTRY } from "./image-transcriber.js";
 import type { ModelPricingService } from "./model-pricing-service.js";
 import { addModelUsage, addTotals, createUsageReport, mergeModelUsage, type ModelUsage } from "./usage-report.js";
 import { buildSessionReport, emptyUsage, type SessionPricingLookup } from "./pi-session-report.js";
 import { CLAUDE_CODE_USAGE_FILE, claudeCodeFallbackSessionFiles } from "./claude-code/claude-code-usage-log.js";
 
 const MAX_SESSION_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_USAGE_CACHE_ENTRIES = 500;
+
+interface CachedUsageFile {
+  mtimeMs: number;
+  size: number;
+  entries: ReadonlyArray<SessionEntry>;
+}
 
 export class SessionReportService {
   private readonly repository: ConversationRepository;
   private readonly pricing: ModelPricingService;
   private readonly catalogPricing: SessionPricingLookup | undefined;
   private readonly describeMcpTool: ((alias: string) => string | undefined) | undefined;
+  /** Compact usage-only entries per session file, keyed by path and validated by `(mtimeMs, size)`. */
+  private readonly usageCache = new Map<string, CachedUsageFile>();
 
   constructor(
     repository: ConversationRepository,
@@ -55,6 +65,8 @@ export class SessionReportService {
   async getUsageReport(request: UsageReportRequest): Promise<UsageReport> {
     await this.pricing.ensureFresh();
     const report = createUsageReport(request, new Date(), this.pricing.getUpdatedAt());
+    const periodStartMs = report.from ? Date.parse(report.from) : null;
+    const seenFiles = request.conversationId === undefined && periodStartMs === null ? new Set<string>() : undefined;
     const rows: WispUsageRow[] = [];
     let decisions: WispUsageRow;
     if (request.conversationId !== undefined) {
@@ -62,27 +74,58 @@ export class SessionReportService {
       for (const member of this.repository.getCircleAgentContext(request.conversationId).members) {
         // A member's session there has no folder until its first turn.
         rows.push(
-          await this.usageRow(report, member.wispId, member.name, member.workspaceDirectory, {
-            optional: [member.sessionDirectory],
-          }),
+          await this.usageRow(
+            report,
+            member.wispId,
+            member.name,
+            member.workspaceDirectory,
+            { optional: [member.sessionDirectory] },
+            periodStartMs,
+            seenFiles,
+          ),
         );
       }
-      decisions = await this.usageRow(report, request.conversationId, DECISION_MODEL_ROW, "", {
-        optional: [this.repository.circleDecisionUsageDirectory(request.conversationId)],
-      });
+      decisions = await this.usageRow(
+        report,
+        request.conversationId,
+        DECISION_MODEL_ROW,
+        "",
+        { optional: [this.repository.circleDecisionUsageDirectory(request.conversationId)] },
+        periodStartMs,
+        seenFiles,
+      );
     } else {
       for (const context of this.repository.listAgentContexts()) {
         // The Wisp's sessions in circles count as its own; one not started has no folder yet.
         rows.push(
-          await this.usageRow(report, context.conversationId, context.name, context.workspaceDirectory, {
-            required: [context.sessionDirectory],
-            optional: this.repository.listCircleSessionDirectories(context.wispId),
-          }),
+          await this.usageRow(
+            report,
+            context.conversationId,
+            context.name,
+            context.workspaceDirectory,
+            {
+              required: [context.sessionDirectory],
+              optional: this.repository.listCircleSessionDirectories(context.wispId),
+            },
+            periodStartMs,
+            seenFiles,
+          ),
         );
       }
-      decisions = await this.usageRow(report, DECISION_MODEL_ROW_ID, DECISION_MODEL_ROW, "", {
-        optional: this.repository.listCircleDecisionUsageDirectories(),
-      });
+      decisions = await this.usageRow(
+        report,
+        DECISION_MODEL_ROW_ID,
+        DECISION_MODEL_ROW,
+        "",
+        { optional: this.repository.listCircleDecisionUsageDirectories() },
+        periodStartMs,
+        seenFiles,
+      );
+    }
+    if (seenFiles) {
+      for (const cachedFile of this.usageCache.keys()) {
+        if (!seenFiles.has(cachedFile)) this.usageCache.delete(cachedFile);
+      }
     }
     // A row only once it was used; a Wisp has one either way.
     if (decisions.totals.totalTokens > 0) rows.push({ ...decisions, decisionModel: true });
@@ -107,6 +150,8 @@ export class SessionReportService {
     name: string,
     workspaceDirectory: string,
     directories: { required?: ReadonlyArray<string>; optional?: ReadonlyArray<string> },
+    periodStartMs: number | null,
+    seenFiles?: Set<string>,
   ): Promise<WispUsageRow> {
     const row: WispUsageRow = {
       conversationId,
@@ -138,8 +183,10 @@ export class SessionReportService {
       paths.push(...(await sessionFiles(directory, await readdir(directory).catch(() => [] as string[]))));
     }
     for (const file of paths) {
+      seenFiles?.add(file);
       try {
-        const entries = await readSessionEntries(file);
+        const entries = await this.readUsageEntries(file, periodStartMs);
+        if (entries === null) continue;
         const filtered = entries.filter(
           (entry) => (!report.from || entry.timestamp >= report.from) && entry.timestamp <= report.generatedAt,
         );
@@ -152,11 +199,42 @@ export class SessionReportService {
         addTotals(row.totals, session.totals);
         addModelUsage(models, session);
       } catch {
+        this.usageCache.delete(file);
         markIncomplete();
       }
     }
     row.models = [...models.values()];
     return row;
+  }
+
+  /**
+   * Returns cached usage entries for `file`, or null when the file's mtime is older
+   * than a bounded report period and therefore cannot contain in-period turns.
+   */
+  private async readUsageEntries(
+    file: string,
+    periodStartMs: number | null,
+  ): Promise<ReadonlyArray<SessionEntry> | null> {
+    const info = await lstat(file);
+    if (!info.isFile()) {
+      throw new WispBackendError("internal_error", "The session cannot be summarized.", false);
+    }
+    if (periodStartMs !== null && info.mtimeMs < periodStartMs) return null;
+    const cached = this.usageCache.get(file);
+    if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
+      // Refresh insertion order for bounded LRU eviction.
+      this.usageCache.delete(file);
+      this.usageCache.set(file, cached);
+      return cached.entries;
+    }
+    const entries = compactUsageEntries(await readSessionEntries(file, info));
+    this.usageCache.delete(file);
+    this.usageCache.set(file, { mtimeMs: info.mtimeMs, size: info.size, entries });
+    if (this.usageCache.size > MAX_USAGE_CACHE_ENTRIES) {
+      const oldest = this.usageCache.keys().next().value;
+      if (oldest !== undefined) this.usageCache.delete(oldest);
+    }
+    return entries;
   }
 
   /**
@@ -193,8 +271,31 @@ async function sessionFiles(directory: string, files: ReadonlyArray<string>): Pr
   ];
 }
 
-async function readSessionEntries(file: string): Promise<SessionEntry[]> {
-  const info = await lstat(file);
+/** Drops bulky text and tool payloads not used by usage reports so the per-file cache stays small. */
+function compactUsageEntries(entries: ReadonlyArray<SessionEntry>): SessionEntry[] {
+  const compacted: SessionEntry[] = [];
+  for (const entry of entries) {
+    if (entry.type === "message") {
+      if (entry.message.role !== "assistant") continue;
+      compacted.push({ ...entry, message: { ...entry.message, content: [] } });
+      continue;
+    }
+    if (entry.type === "compaction") {
+      if (entry.usage) compacted.push({ ...entry, summary: "" });
+      continue;
+    }
+    if (entry.type === "custom" && entry.customType === AUXILIARY_USAGE_ENTRY) {
+      compacted.push(entry);
+    }
+  }
+  return compacted;
+}
+
+async function readSessionEntries(
+  file: string,
+  prestat?: { isFile(): boolean; size: number },
+): Promise<SessionEntry[]> {
+  const info = prestat ?? (await lstat(file));
   if (!info.isFile() || info.size > MAX_SESSION_FILE_BYTES) {
     throw new WispBackendError("internal_error", "The session cannot be summarized.", false);
   }

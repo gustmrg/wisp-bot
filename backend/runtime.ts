@@ -73,6 +73,8 @@ import { SkillStore } from "./skill-store.js";
 import { ToolAuditStore } from "./tool-audit-store.js";
 import { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
 import { fakeTranscriptionFetch, TranscriptionService } from "./transcription-service.js";
+import { CallService } from "./voice-call/call-service.js";
+import { fakeCallSpeech } from "./voice-call/fake-call-speech.js";
 import { StorageService } from "./storage-service.js";
 import { SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
 import { WispTemplateStore } from "./wisp-template-store.js";
@@ -156,6 +158,8 @@ export interface BackendRuntime {
   workspace: WorkspaceService;
   storage: StorageService;
   transcription: TranscriptionService;
+  /** Voice calls with Wisps, reached through the server's call socket. */
+  calls: CallService;
   execution: ExecutionService;
   /** Per-Wisp dedicated WhatsApp bot channels. */
   whatsapp: WhatsAppService;
@@ -529,9 +533,11 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     },
   };
   let whatsappChatBridge: WhatsAppChatBridge | undefined;
+  let callService: CallService | undefined;
   const publishAgentEvent = (event: SequencedConversationAgentEvent): void => {
     conversationService?.handleAgentEvent(event);
     whatsappChatBridge?.handleAgentEvent(event);
+    callService?.handleAgentEvent(event);
     if (event.type === "conversation_error") {
       logger.warn("conversation_error", {
         conversationId: event.conversationId,
@@ -549,9 +555,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     }
     options.onAgentEvent(event);
   };
+  const toolAuditStore = new ToolAuditStore(path.join(dataDirectory, "tool-audit.jsonl"));
   const toolAuthorizationBroker = new ToolAuthorizationBroker((event) => agentRegistry?.publishExternalEvent(event), {
     selectWindowId: options.selectApprovalWindowId,
-    audit: new ToolAuditStore(path.join(dataDirectory, "tool-audit.jsonl")),
+    audit: toolAuditStore,
     wispPolicies: new WispToolPolicyStore((wispId) => conversationRepository.getAgentContext(wispId).configDirectory),
   });
   const conversationRepository = new ConversationRepository({ dataDirectory, userName: options.userName });
@@ -773,14 +780,16 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         messageQueue?.refresh();
         // A deleted Wisp's container goes with it.
         void executionService.reconcile().catch(() => undefined);
-        // And so do its WhatsApp session and recorded runtime events.
+        // And so do its WhatsApp session, recorded runtime events, and pooled MCP transports.
         const activeIds = new Set(Object.keys(conversationRepository.readChats()));
         void whatsappService.reconcile(activeIds).catch(() => undefined);
         void runtimeEvents.reconcile(activeIds).catch(() => undefined);
+        void mcpService.reconcile(conversationRepository.listWispStorageIds()).catch(() => undefined);
       },
       // A member that left a circle takes its container there with it.
       onCircleMembersLeft: () => void executionService.reconcile().catch(() => undefined),
       onFollowUpTaken: (_conversationId, queuedMessageId) => messageQueue?.followUpTaken(queuedMessageId),
+      isVoiceMessage: (queuedMessageId) => callService?.isVoiceMessage(queuedMessageId) ?? false,
       // Claude Code keeps the transcripts of a Wisp that ran on it outside Wisp's data: a
       // deleted workspace's go with its project, a circle member's one session at a time.
       onSessionsEnding: async ({ workspaces, sessions }) => {
@@ -828,12 +837,25 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     takesSideBySide: (conversationId) => registry.takesSideBySide(conversationId),
     deliverNext: (conversationId, onTaken) => service.deliverNextQueued(conversationId, onTaken),
     steer: (message) =>
-      registry.steer({ conversationId: message.conversationId, requestId: message.id, text: message.text }),
+      registry.steer({
+        conversationId: message.conversationId,
+        requestId: message.id,
+        text: message.text,
+        ...(callService?.isVoiceMessage(message.id) ? { voice: true as const } : {}),
+      }),
     withdrawFollowUps: (conversationId) => registry.withdrawFollowUps(conversationId),
     onChanged: options.onMessageQueueChanged,
     logger,
   });
   messageQueue = queue;
+  const calls = new CallService({
+    getApiKey: () => modelService.getCallKey(),
+    isWispConversation: (conversationId) => conversationRepository.readChat(conversationId)?.kind === "wisp",
+    enqueue: (conversationId, text, enqueueOptions) => queue.enqueue(conversationId, text, enqueueOptions),
+    logger,
+    ...(options.agentMode === "fake" ? { speech: fakeCallSpeech } : {}),
+  });
+  callService = calls;
   whatsappChatBridge = new WhatsAppChatBridge({
     enqueueMessage: async (conversationId, text, requestId) => {
       await queue.enqueue(conversationId, text, { id: requestId });
@@ -1011,6 +1033,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     workspace: workspaceService,
     storage,
     transcription: transcriptionService,
+    calls,
     execution: executionService,
     whatsapp: whatsappService,
     templates: new WispTemplateStore(path.join(dataDirectory, "wisp-templates")),
@@ -1052,14 +1075,17 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       queue.dispose();
       modelService.dispose();
       transcriptionService.dispose();
+      calls.dispose();
       pluginService.dispose();
       mcpService.dispose();
       whatsappChatBridge?.dispose();
       await whatsappService.dispose().catch(() => undefined);
       toolAuthorizationBroker.dispose();
       await registry.disposeAll();
+      await toolAuditStore.flush().catch(() => undefined);
+      await runtimeEvents.dispose().catch(() => undefined);
       // After the agents, whose last turns mark their workspaces changed.
-      await storage.flush();
+      await storage.dispose();
       // After the agents, so no command or browser starts once they are stopped.
       await hostCommandRunner.dispose().catch(() => undefined);
       await browserService.dispose().catch(() => undefined);

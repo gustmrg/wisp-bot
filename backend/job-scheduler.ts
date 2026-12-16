@@ -62,7 +62,10 @@ export interface NewJob {
 export type JobChanges = Partial<Omit<NewJob, "conversationId">>;
 
 export interface JobSchedulerOptions {
-  repository: Pick<ConversationRepository, "listJobs" | "addJob" | "changeJob" | "listJobRuns" | "putJobRun">;
+  repository: Pick<
+    ConversationRepository,
+    "listJobs" | "getJob" | "getNextJobRunAt" | "listDueJobs" | "addJob" | "changeJob" | "listJobRuns" | "putJobRun"
+  >;
   /** Runs the job in its own background session. Throws when the run fails. */
   runJob: (job: Job, context: JobRunContext) => Promise<JobRunOutcome>;
   /** Adds a run's message to the job's conversation; resolves with the new message's ID. */
@@ -107,6 +110,8 @@ export class JobScheduler {
   private readonly runTimeoutMs: number;
   private readonly runPool: BackgroundRunPool;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Earliest known unpaused `nextRunAt` in epoch ms; `null` when none are scheduled, `undefined` until checked. */
+  private nextRunAtMs: number | null | undefined;
   private checking: Promise<void> = Promise.resolve();
   private disposed = false;
 
@@ -125,6 +130,7 @@ export class JobScheduler {
 
   /** Starts watching the clock; overdue jobs run right after. */
   start(): void {
+    this.nextRunAtMs = undefined;
     this.arm(0);
   }
 
@@ -133,7 +139,7 @@ export class JobScheduler {
   }
 
   async getJob(jobId: string): Promise<Job> {
-    const job = (await this.repository.listJobs()).find(({ id }) => id === jobId);
+    const job = await this.repository.getJob(jobId);
     if (!job) throw notFound();
     return job;
   }
@@ -274,12 +280,17 @@ export class JobScheduler {
 
   private rearm(jobs: ReadonlyArray<Job>): void {
     const soonest = jobs.find((job) => job.nextRunAt && !job.paused);
-    if (!soonest?.nextRunAt) {
+    this.rearmAt(soonest?.nextRunAt ? Date.parse(soonest.nextRunAt) : null);
+  }
+
+  private rearmAt(nextRunAtMs: number | null): void {
+    this.nextRunAtMs = nextRunAtMs;
+    if (nextRunAtMs === null || Number.isNaN(nextRunAtMs)) {
       if (this.timer !== undefined) clearTimeout(this.timer);
       this.timer = undefined;
       return;
     }
-    this.arm(Date.parse(soonest.nextRunAt) - this.now().getTime());
+    this.arm(nextRunAtMs - this.now().getTime());
   }
 
   private arm(delayMs: number): void {
@@ -298,14 +309,31 @@ export class JobScheduler {
     if (this.disposed) return;
     try {
       const now = this.now();
+      const nowMs = now.getTime();
+      if (this.nextRunAtMs !== undefined && this.nextRunAtMs !== null && this.nextRunAtMs > nowMs) {
+        this.arm(this.nextRunAtMs - nowMs);
+        return;
+      }
+      if (this.nextRunAtMs === undefined) {
+        const nextRunAt = await this.repository.getNextJobRunAt();
+        if (nextRunAt === null) {
+          this.rearmAt(null);
+          return;
+        }
+        const nextMs = Date.parse(nextRunAt);
+        if (nextMs > nowMs) {
+          this.rearmAt(nextMs);
+          return;
+        }
+      }
       let claimed = false;
-      for (const job of await this.repository.listJobs()) {
+      for (const job of await this.repository.listDueJobs(now.toISOString())) {
         if (this.disposed) return;
-        if (job.paused || !job.nextRunAt || Date.parse(job.nextRunAt) > now.getTime()) continue;
+        if (job.paused || !job.nextRunAt || Date.parse(job.nextRunAt) > nowMs) continue;
         let queued: QueuedRun | undefined;
         // Checked again in the write queue: the job may have changed since the list was read.
         await this.repository.changeJob(job.id, (current) => {
-          if (current.paused || !current.nextRunAt || Date.parse(current.nextRunAt) > now.getTime()) return undefined;
+          if (current.paused || !current.nextRunAt || Date.parse(current.nextRunAt) > nowMs) return undefined;
           const claim = claimOccurrence(current, now);
           queued = claim;
           return claim.job;
@@ -316,8 +344,15 @@ export class JobScheduler {
         else this.enqueue(queued);
       }
       if (claimed) await this.changed();
-      else this.rearm(await this.repository.listJobs());
+      else {
+        const nextRunAt = await this.repository.getNextJobRunAt();
+        const nextMs = nextRunAt ? Date.parse(nextRunAt) : null;
+        if (nextMs === null) this.rearmAt(null);
+        else if (nextMs > nowMs) this.rearmAt(nextMs);
+        else this.rearm(await this.repository.listJobs());
+      }
     } catch (error) {
+      this.nextRunAtMs = undefined;
       this.warn("jobs_check_failed", error);
       this.arm(MAX_TIMER_DELAY_MS);
     }
@@ -334,7 +369,7 @@ export class JobScheduler {
 
   private async execute(queued: QueuedRun, poolSignal: AbortSignal): Promise<void> {
     // The latest version, in case it changed while waiting for a slot.
-    const job = (await this.repository.listJobs()).find(({ id }) => id === queued.job.id);
+    const job = await this.repository.getJob(queued.job.id);
     if (!job) return;
     const run: JobRun = {
       id: this.createId(),

@@ -11,6 +11,8 @@ export const MAX_BACKGROUND_PROCESSES = 8;
 const MAX_TIMEOUT_SECONDS = 3600;
 const KILL_GRACE_MS = 2_000;
 const DEFAULT_INITIAL_WAIT_MS = 500;
+const DEFAULT_EXITED_RETENTION_MS = 10 * 60_000;
+const DEFAULT_MAX_EXITED_PER_SCOPE = 16;
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const INITIAL_LOG_LINES = 20;
 
@@ -56,6 +58,12 @@ export interface HostCommandRunnerOptions {
   env?: NodeJS.ProcessEnv;
   /** How long `start` waits for initial output before returning (ms). */
   initialWaitMs?: number;
+  /** How long exited background processes and their log files are kept before pruning (ms). */
+  exitedRetentionMs?: number;
+  /** Maximum exited background processes kept per scope; oldest are pruned first. */
+  maxExitedPerScope?: number;
+  /** Clock for exited-process retention (ms); defaults to `Date.now`. */
+  now?: () => number;
 }
 
 interface BackgroundProcessEntry {
@@ -63,12 +71,14 @@ interface BackgroundProcessEntry {
   scopeKey: string;
   command: string;
   startedAt: number;
+  exitedAt: number | null;
   state: "running" | "exited";
   exitCode: number | null;
   child: ChildProcess;
   logPath: string;
   logStream: WriteStream;
   done: Promise<void>;
+  pruneTimer?: ReturnType<typeof setTimeout>;
 }
 
 interface ForegroundCommand {
@@ -102,6 +112,9 @@ export function hostCommandEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS
 export class HostCommandRunner {
   private readonly baseEnv?: NodeJS.ProcessEnv;
   private readonly initialWaitMs: number;
+  private readonly exitedRetentionMs: number;
+  private readonly maxExitedPerScope: number;
+  private readonly now: () => number;
   private readonly scopes = new Map<string, Map<string, BackgroundProcessEntry>>();
   private readonly foreground = new Map<string, Set<ForegroundCommand>>();
   private logRootPromise: Promise<string> | null = null;
@@ -110,6 +123,9 @@ export class HostCommandRunner {
   constructor(options: HostCommandRunnerOptions = {}) {
     this.baseEnv = options.env;
     this.initialWaitMs = options.initialWaitMs ?? DEFAULT_INITIAL_WAIT_MS;
+    this.exitedRetentionMs = options.exitedRetentionMs ?? DEFAULT_EXITED_RETENTION_MS;
+    this.maxExitedPerScope = options.maxExitedPerScope ?? DEFAULT_MAX_EXITED_PER_SCOPE;
+    this.now = options.now ?? Date.now;
   }
 
   /** Runs a foreground command directly on the host in `cwd`, streaming stdout and stderr. */
@@ -234,7 +250,8 @@ export class HostCommandRunner {
       id,
       scopeKey,
       command,
-      startedAt: Math.floor(Date.now() / 1000),
+      startedAt: Math.floor(this.now() / 1000),
+      exitedAt: null,
       state: "running",
       exitCode: null,
       child,
@@ -248,7 +265,12 @@ export class HostCommandRunner {
       if (entry.state === "exited") return;
       entry.state = "exited";
       entry.exitCode = code ?? 1;
-      logStream.end(() => resolveDone());
+      entry.exitedAt = this.now();
+      logStream.end(() => {
+        resolveDone();
+        this.scheduleExitedPrune(entry);
+        void this.pruneExited(scopeKey);
+      });
     };
     child.on("error", () => markExited(1));
     child.on("close", (code) => markExited(code));
@@ -260,6 +282,7 @@ export class HostCommandRunner {
 
   /** Lists every background process recorded for `scopeKey`. */
   list(scopeKey: string): HostProcessSummary[] {
+    void this.pruneExpiredInScope(scopeKey);
     const entries = this.scopes.get(scopeKey);
     if (!entries) return [];
     return [...entries.values()].map(({ id, state, exitCode, startedAt, command }) => ({
@@ -273,6 +296,7 @@ export class HostCommandRunner {
 
   /** Reads the last `lines` lines of output for a process, or null when the id is unknown. */
   async log(scopeKey: string, id: string, lines: number): Promise<string | null> {
+    await this.pruneExpiredInScope(scopeKey);
     const entry = this.scopes.get(scopeKey)?.get(id);
     if (!entry) return null;
     return readTailLines(entry.logPath, lines);
@@ -318,6 +342,10 @@ export class HostCommandRunner {
         await waitBriefly(command.done, KILL_GRACE_MS);
       }),
       ...[...entries.values()].map(async (entry) => {
+        if (entry.pruneTimer !== undefined) {
+          clearTimeout(entry.pruneTimer);
+          entry.pruneTimer = undefined;
+        }
         if (entry.state === "running") {
           await killProcessTree(entry.child);
           await waitBriefly(entry.done, KILL_GRACE_MS);
@@ -362,6 +390,51 @@ export class HostCommandRunner {
       this.logRootPromise = mkdtemp(path.join(os.tmpdir(), "wisp-proc-"));
     }
     return this.logRootPromise;
+  }
+
+  private scheduleExitedPrune(entry: BackgroundProcessEntry): void {
+    if (this.disposed || !Number.isFinite(this.exitedRetentionMs) || this.exitedRetentionMs <= 0) return;
+    if (entry.pruneTimer !== undefined) clearTimeout(entry.pruneTimer);
+    entry.pruneTimer = setTimeout(() => {
+      entry.pruneTimer = undefined;
+      void this.pruneEntry(entry);
+    }, this.exitedRetentionMs);
+    entry.pruneTimer.unref?.();
+  }
+
+  private async pruneEntry(entry: BackgroundProcessEntry): Promise<void> {
+    if (entry.pruneTimer !== undefined) {
+      clearTimeout(entry.pruneTimer);
+      entry.pruneTimer = undefined;
+    }
+    const entries = this.scopes.get(entry.scopeKey);
+    if (entries?.get(entry.id) === entry) {
+      entries.delete(entry.id);
+      if (entries.size === 0) this.scopes.delete(entry.scopeKey);
+    }
+    await rm(entry.logPath, { force: true }).catch(() => undefined);
+  }
+
+  private async pruneExpiredInScope(scopeKey: string): Promise<void> {
+    const entries = this.scopes.get(scopeKey);
+    if (!entries || !Number.isFinite(this.exitedRetentionMs) || this.exitedRetentionMs <= 0) return;
+    const cutoff = this.now() - this.exitedRetentionMs;
+    const expired = [...entries.values()].filter(
+      (entry) => entry.state === "exited" && entry.exitedAt !== null && entry.exitedAt <= cutoff,
+    );
+    await Promise.all(expired.map((entry) => this.pruneEntry(entry)));
+  }
+
+  private async pruneExited(scopeKey: string): Promise<void> {
+    await this.pruneExpiredInScope(scopeKey);
+    const entries = this.scopes.get(scopeKey);
+    if (!entries || this.maxExitedPerScope < 0) return;
+    const exited = [...entries.values()]
+      .filter((entry) => entry.state === "exited" && entry.exitedAt !== null)
+      .sort((left, right) => (left.exitedAt ?? 0) - (right.exitedAt ?? 0));
+    const excess = exited.length - this.maxExitedPerScope;
+    if (excess <= 0) return;
+    await Promise.all(exited.slice(0, excess).map((entry) => this.pruneEntry(entry)));
   }
 }
 

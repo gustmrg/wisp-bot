@@ -68,6 +68,7 @@ export type SshQuestionHandler = (question: SshQuestion) => Promise<string | und
  */
 export class SshAskpass {
   private readonly handlers = new Map<string, SshQuestionHandler>();
+  private closing: Promise<void> | undefined;
 
   private constructor(
     private readonly directory: string,
@@ -132,10 +133,13 @@ export class SshAskpass {
     };
   }
 
-  async close(): Promise<void> {
-    this.handlers.clear();
-    await new Promise<void>((resolve) => this.server.close(() => resolve()));
-    await rm(this.directory, { recursive: true, force: true });
+  close(): Promise<void> {
+    this.closing ??= (async () => {
+      this.handlers.clear();
+      await new Promise<void>((resolve) => this.server.close(() => resolve()));
+      await rm(this.directory, { recursive: true, force: true });
+    })();
+    return this.closing;
   }
 
   private answer(socket: Socket): void {

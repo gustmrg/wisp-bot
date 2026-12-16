@@ -84,6 +84,9 @@ interface ServiceOverrides {
   /** Every conversation's workspace; omitted, file references are refused. */
   workspaceDirectory?: string;
   logger?: McpServiceOptions["logger"];
+  poolIdleMs?: number;
+  maxPoolSize?: number;
+  now?: () => number;
 }
 
 /** Minimal provider surface used by sign-in flows; tests assert on counters. */
@@ -123,7 +126,16 @@ const TOOL = {
 let serverCounter = 0;
 
 async function createService(
-  { authorizationBroker, oauthProviders, onSettingsChanged, workspaceDirectory, logger }: ServiceOverrides = {},
+  {
+    authorizationBroker,
+    oauthProviders,
+    onSettingsChanged,
+    workspaceDirectory,
+    logger,
+    poolIdleMs,
+    maxPoolSize,
+    now,
+  }: ServiceOverrides = {},
   connections: ReadonlyArray<ConnectionFixture> = [],
 ) {
   const dataDirectory = await mkdtemp(path.join(os.tmpdir(), "wisp-mcp-"));
@@ -139,6 +151,9 @@ async function createService(
     ...(onSettingsChanged ? { onSettingsChanged } : {}),
     ...(workspaceDirectory ? { resolveWorkspaceDirectory: () => workspaceDirectory } : {}),
     ...(logger ? { logger } : {}),
+    ...(poolIdleMs === undefined ? {} : { poolIdleMs }),
+    ...(maxPoolSize === undefined ? {} : { maxPoolSize }),
+    ...(now ? { now } : {}),
     createConnection: (options: McpConnectionOptions): McpConnection => {
       const fixture = connections[created.length] ?? { outcome: new Error("no fixture"), tools: [] };
       const connection = new FakeConnection(fixture, options);
@@ -1718,5 +1733,52 @@ describe("McpService additional headers and presets", () => {
     const added = await service.save(GITHUB);
     await grantAccess(service, "wisp-a", added.servers[0]!.serverId);
     expect((await service.getSnapshot(ownConversation("wisp-a"))).skills).toBeUndefined();
+  });
+
+  it("evicts idle pooled connections after poolIdleMs, caps pool size via LRU, and closes deleted sessions on reconcile", async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = 1_000;
+      const connections = Array.from({ length: 8 }, () => ({ outcome: "connected" as const, tools: [TOOL] }));
+      const { service, created } = await createService(
+        { poolIdleMs: 30_000, maxPoolSize: 2, now: () => clock },
+        connections,
+      );
+      const { serverId } = await addServer(service);
+      await grantAccess(service, "wisp-a", serverId);
+      await grantAccess(service, "wisp-b", serverId);
+      await grantAccess(service, "wisp-c", serverId);
+
+      // Open pooled connections for wisp-a (t=1000) and wisp-b (t=2000).
+      await (await firstDefinition(service, "wisp-a")).execute("c1", { query: "a" });
+      const connA = created.at(-1)!;
+      clock += 1_000;
+      await (await firstDefinition(service, "wisp-b")).execute("c2", { query: "b" });
+      const connB = created.at(-1)!;
+      expect(connA.closed).toBe(0);
+      expect(connB.closed).toBe(0);
+
+      // Opening a 3rd pooled connection evicts the least recently used idle entry (wisp-a).
+      clock += 1_000;
+      await (await firstDefinition(service, "wisp-c")).execute("c3", { query: "c" });
+      const connC = created.at(-1)!;
+      expect(connA.closed).toBe(1);
+      expect(connB.closed).toBe(0);
+      expect(connC.closed).toBe(0);
+
+      // reconcile() closes connections for deleted sessions while keeping active ones open.
+      await service.reconcile(new Set(["session-wisp-c"]));
+      expect(connB.closed).toBe(1);
+      expect(connC.closed).toBe(0);
+
+      // Idle TTL closes the remaining unused connection after poolIdleMs.
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(connC.closed).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.waitFor(() => expect(connC.closed).toBe(1));
+      service.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

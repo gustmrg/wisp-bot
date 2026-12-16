@@ -6,7 +6,15 @@ import { WispBackendError } from "./backend-error.js";
 
 export const MESSAGE_SEARCH_LIMIT = 50;
 const SEARCH_TIMEOUT_MS = 10_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60_000;
 const SNIPPET_RADIUS = 60;
+
+export interface MessageSearchWorkerOptions {
+  /** Maximum time a single search query may run before terminating the worker. */
+  timeoutMs?: number;
+  /** Idle duration after which the worker thread and read-only DB handle are closed. */
+  idleTimeoutMs?: number;
+}
 
 /** A stored message the index matched, before normalization. */
 export interface RawSearchHit {
@@ -19,27 +27,36 @@ export interface RawSearchHit {
 // concurrent readers), so a broad query never blocks the main process or
 // streaming replies. Kept as source text so it runs unchanged in Electron,
 // packaged builds, and tests without a separately compiled entry point.
-// Matches are taken newest first straight from the index and only then looked
-// up; joining first and sorting every match is orders of magnitude slower.
+// SQLite drives the join from message_search in descending rowid order and
+// looks up each matched row by INTEGER PRIMARY KEY, stopping at LIMIT.
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { DatabaseSync } = require("node:sqlite");
-let statements;
+let search;
 function prepare() {
   const db = new DatabaseSync(workerData.databasePath, { readOnly: true });
-  return {
-    hits: db.prepare("SELECT rowid AS seq FROM message_search WHERE message_search MATCH ? ORDER BY rowid DESC LIMIT ?"),
-    row: db.prepare("SELECT conversation_id, id, body FROM messages WHERE seq = ?"),
-  };
+  db.exec(\`
+    PRAGMA busy_timeout = 5000;
+    PRAGMA temp_store = MEMORY;
+    PRAGMA cache_size = -8192;
+  \`);
+  return db.prepare(\`
+    SELECT m.conversation_id AS conversationId, m.id AS messageId, m.body
+    FROM message_search
+    JOIN messages m ON m.seq = message_search.rowid
+    WHERE message_search MATCH ?
+    ORDER BY message_search.rowid DESC
+    LIMIT ?
+  \`);
 }
 parentPort.on("message", ({ id, query, limit }) => {
   try {
-    statements ??= prepare();
-    const results = [];
-    for (const { seq } of statements.hits.all(query, limit)) {
-      const row = statements.row.get(seq);
-      if (row) results.push({ conversationId: row.conversation_id, messageId: row.id, body: row.body });
-    }
+    search ??= prepare();
+    const results = search.all(query, limit).map((row) => ({
+      conversationId: row.conversationId,
+      messageId: row.messageId,
+      body: row.body,
+    }));
     parentPort.postMessage({ id, results });
   } catch (error) {
     parentPort.postMessage({ id, error: String((error && error.message) || error) });
@@ -55,17 +72,33 @@ interface PendingSearch {
 
 /** Runs full-text queries against the conversation store on a worker thread. */
 export class MessageSearchWorker {
+  private readonly databasePath: string;
+  private readonly timeoutMs: number;
+  private readonly idleTimeoutMs: number;
   private worker: Worker | undefined;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private nextId = 0;
   private readonly pending = new Map<number, PendingSearch>();
 
-  constructor(
-    private readonly databasePath: string,
-    private readonly timeoutMs = SEARCH_TIMEOUT_MS,
-  ) {}
+  constructor(databasePath: string, options: number | MessageSearchWorkerOptions = {}) {
+    this.databasePath = databasePath;
+    if (typeof options === "number") {
+      this.timeoutMs = options;
+      this.idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS;
+    } else {
+      this.timeoutMs = options.timeoutMs ?? SEARCH_TIMEOUT_MS;
+      this.idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+    }
+  }
+
+  /** Whether a worker thread is currently live. */
+  get isActive(): boolean {
+    return this.worker !== undefined;
+  }
 
   /** Newest matches first. `query` is user text; it is always matched as a literal phrase. */
   search(query: string, limit = MESSAGE_SEARCH_LIMIT): Promise<ReadonlyArray<RawSearchHit>> {
+    this.clearIdleTimer();
     const worker = this.ensureWorker();
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
@@ -93,6 +126,7 @@ export class MessageSearchWorker {
       if (!pending) return;
       this.pending.delete(response.id);
       clearTimeout(pending.timer);
+      if (this.pending.size === 0) this.scheduleIdleShutdown();
       if (response.results) pending.resolve(response.results);
       else pending.reject(new WispBackendError("internal_error", "Message search failed.", true));
     });
@@ -105,7 +139,28 @@ export class MessageSearchWorker {
     return worker;
   }
 
+  private scheduleIdleShutdown(): void {
+    this.clearIdleTimer();
+    if (!this.worker || this.pending.size > 0 || !Number.isFinite(this.idleTimeoutMs) || this.idleTimeoutMs < 0) {
+      return;
+    }
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined;
+      if (this.pending.size > 0) return;
+      const worker = this.worker;
+      this.worker = undefined;
+      void worker?.terminate();
+    }, this.idleTimeoutMs);
+    this.idleTimer.unref?.();
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== undefined) clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+  }
+
   private stop(error: WispBackendError): void {
+    this.clearIdleTimer();
     const worker = this.worker;
     this.worker = undefined;
     for (const [id, pending] of this.pending) {

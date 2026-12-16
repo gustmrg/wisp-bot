@@ -33,6 +33,14 @@ import { freeDiskBytes, largestQuota, measureTree, type TreeMeasurement } from "
 
 const MEASURE_CONCURRENCY = 4;
 const MEASUREMENTS_VERSION = 1;
+const DEFAULT_SAVE_DEBOUNCE_MS = 2_000;
+const MAX_DIRECTORY_TREE_CACHE = 500;
+
+interface CachedDirectoryTree {
+  mtimeMs: number;
+  rootChange: number;
+  tree: TreeMeasurement;
+}
 
 /** A workspace's files as last measured; its size and the free disk space are read again each time. */
 interface WorkspaceMeasurement {
@@ -91,6 +99,8 @@ export interface StorageServiceOptions {
   measurementsFile?: string;
   /** Bytes the recorded runtime events take; unset, none are counted. */
   measureRuntimeEvents?: () => Promise<number>;
+  /** Delay before `markChanged` writes measurements to disk; defaults to 2 seconds. */
+  saveDebounceMs?: number;
   now?: () => Date;
 }
 
@@ -103,20 +113,25 @@ export interface StorageServiceOptions {
 export class StorageService {
   private readonly options: StorageServiceOptions;
   private readonly quotaBytes: number;
+  private readonly saveDebounceMs: number;
   private readonly workspaceMeasurements = new Map<string, WorkspaceMeasurement>();
   private readonly archiveMeasurements = new Map<string, ArchiveMeasurement>();
+  /** Subdirectory sizes cached across paginated directory listings, invalidated by mtime or workspace changes. */
+  private readonly directoryTreeCache = new Map<string, CachedDirectoryTree>();
   /** Raised for a workspace folder each time it may have changed, so a measurement taken meanwhile is not kept. */
   private readonly changes = new Map<string, number>();
   private loaded: Promise<void> | undefined;
   /** Summaries run one at a time, so a workspace that changed is measured once however many ask. */
   private summarizing: Promise<unknown> = Promise.resolve();
   private saving: Promise<void> = Promise.resolve();
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly cleaning = new Set<string>();
   private readonly writers = new Map<string, number>();
 
   constructor(options: StorageServiceOptions) {
     this.options = options;
     this.quotaBytes = options.quotaBytes ?? WORKSPACE_QUOTA_BYTES;
+    this.saveDebounceMs = options.saveDebounceMs ?? DEFAULT_SAVE_DEBOUNCE_MS;
   }
 
   /**
@@ -158,7 +173,8 @@ export class StorageService {
       return;
     }
     this.changes.set(directory, (this.changes.get(directory) ?? 0) + 1);
-    if (this.workspaceMeasurements.delete(directory)) this.save();
+    this.invalidateDirectoryTreeCache(directory);
+    if (this.workspaceMeasurements.delete(directory)) this.scheduleSave();
   }
 
   /** Whether files are being removed from the conversation's workspace; agents must not run meanwhile. */
@@ -182,6 +198,7 @@ export class StorageService {
     if (refresh) {
       this.workspaceMeasurements.clear();
       this.archiveMeasurements.clear();
+      this.directoryTreeCache.clear();
     }
     const before = this.measurementsKey();
     const [workspaces, archives, runtimeEventBytes] = await Promise.all([
@@ -314,7 +331,10 @@ export class StorageService {
     const directory = await resolveFolder(root, segments);
     if (directory === null) return { path: segments.join("/"), entries: [], nextCursor: null };
     const offset = parseCursor(request.cursor);
-    const entries = await readEntries(directory, segments);
+    const rootChange = this.changes.get(root) ?? 0;
+    const entries = await readEntries(directory, segments, (full, mtimeMs) =>
+      this.measureSubdirectory(full, mtimeMs, rootChange),
+    );
     entries.sort((a, b) => b.size - a.size || a.name.localeCompare(b.name));
     const page = entries.slice(offset, offset + STORAGE_PAGE_SIZE);
     return {
@@ -433,8 +453,25 @@ export class StorageService {
     return this.loaded;
   }
 
+  /** Coalesces rapid invalidations from turns and jobs into one background write. */
+  private scheduleSave(): void {
+    if (!this.options.measurementsFile) return;
+    if (this.saveDebounceMs <= 0) {
+      this.save();
+      return;
+    }
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined;
+      this.save();
+    }, this.saveDebounceMs);
+    this.saveTimer.unref?.();
+  }
+
   /** Writes the measurements, in order and in the background: losing them only means measuring again. */
   private save(): void {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
     const file = this.options.measurementsFile;
     if (!file) return;
     this.saving = this.saving
@@ -451,7 +488,39 @@ export class StorageService {
 
   /** Resolves once the measurements written so far are on disk; for tests and shutdown. */
   flush(): Promise<void> {
+    if (this.saveTimer !== undefined) this.save();
     return this.saving;
+  }
+
+  /** Flushes any debounced measurement write before shutdown. */
+  dispose(): Promise<void> {
+    return this.flush();
+  }
+
+  private async measureSubdirectory(full: string, mtimeMs: number, rootChange: number): Promise<TreeMeasurement> {
+    const cached = this.directoryTreeCache.get(full);
+    if (cached && cached.mtimeMs === mtimeMs && cached.rootChange === rootChange) {
+      this.directoryTreeCache.delete(full);
+      this.directoryTreeCache.set(full, cached);
+      return cached.tree;
+    }
+    const tree = await measureTree(full);
+    if (!tree.partial) {
+      this.directoryTreeCache.delete(full);
+      this.directoryTreeCache.set(full, { mtimeMs, rootChange, tree });
+      if (this.directoryTreeCache.size > MAX_DIRECTORY_TREE_CACHE) {
+        const oldest = this.directoryTreeCache.keys().next().value;
+        if (oldest !== undefined) this.directoryTreeCache.delete(oldest);
+      }
+    }
+    return tree;
+  }
+
+  private invalidateDirectoryTreeCache(workspaceDirectory: string): void {
+    const prefix = `${workspaceDirectory}${path.sep}`;
+    for (const key of this.directoryTreeCache.keys()) {
+      if (key === workspaceDirectory || key.startsWith(prefix)) this.directoryTreeCache.delete(key);
+    }
   }
 
   private measurementsKey(): string {
@@ -658,7 +727,11 @@ async function resolveTarget(root: string, segments: string[]): Promise<string> 
   return target;
 }
 
-async function readEntries(directory: string, parentSegments: string[]): Promise<StorageEntry[]> {
+async function readEntries(
+  directory: string,
+  parentSegments: string[],
+  measureDirectory?: (full: string, mtimeMs: number) => Promise<TreeMeasurement>,
+): Promise<StorageEntry[]> {
   let names;
   try {
     names = await readdir(directory, { withFileTypes: true });
@@ -666,11 +739,15 @@ async function readEntries(directory: string, parentSegments: string[]): Promise
     throw new WispBackendError("internal_error", "That folder could not be read.", true);
   }
   return mapLimited(names, MEASURE_CONCURRENCY, (dirent) =>
-    describeEntry(path.join(directory, dirent.name), [...parentSegments, dirent.name].join("/")),
+    describeEntry(path.join(directory, dirent.name), [...parentSegments, dirent.name].join("/"), measureDirectory),
   );
 }
 
-async function describeEntry(full: string, relative: string): Promise<StorageEntry> {
+async function describeEntry(
+  full: string,
+  relative: string,
+  measureDirectory?: (full: string, mtimeMs: number) => Promise<TreeMeasurement>,
+): Promise<StorageEntry> {
   const info = await lstat(full).catch(() => null);
   const type: StorageEntryType = !info
     ? "other"
@@ -683,7 +760,7 @@ async function describeEntry(full: string, relative: string): Promise<StorageEnt
           : "other";
   const base = { name: path.basename(full), path: relative, type, modifiedAt: info ? info.mtime.toISOString() : null };
   if (type === "directory") {
-    const tree = await measureTree(full);
+    const tree = measureDirectory && info ? await measureDirectory(full, info.mtimeMs) : await measureTree(full);
     return { ...base, size: tree.bytes, fileCount: tree.files, partial: tree.partial };
   }
   return { ...base, size: type === "file" ? info!.size : 0, fileCount: type === "file" ? 1 : 0, partial: !info };

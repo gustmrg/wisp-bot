@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   BellIcon,
   BellOffIcon,
@@ -17,7 +26,6 @@ import {
 
 import type { ChatId, ChatListAction, ChatView, ChatViewCollection, NewCircle, NewWisp } from "@/chat-data";
 import { ChatAvatar } from "@/components/chat-avatar";
-import { CreateChatDialog } from "@/components/create-chat-dialog";
 import { EnvironmentIcon } from "@/components/environment-icon";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { NeedsYou } from "@/components/needs-you";
@@ -136,7 +144,17 @@ const toolButton =
 const unreadIndicator =
   "unread-dot absolute -top-1 -right-1 size-[10px] rounded-full border-2 border-sidebar bg-[#ff3b30]";
 
-function Sidebar({
+const CreateChatDialog = lazy(() =>
+  import("@/components/create-chat-dialog").then((module) => ({ default: module.CreateChatDialog })),
+);
+
+const EMPTY_STATUSES: Record<string, ManagedConversationStatus> = {};
+const EMPTY_ACTIVITY: Record<string, string | undefined> = {};
+const EMPTY_APPROVALS: Record<string, ReadonlyArray<ToolApprovalRequest>> = {};
+const EMPTY_FAILED_CHATS: Record<string, boolean> = {};
+const EMPTY_ENVIRONMENTS: ReadonlyArray<SidebarEnvironment> = [];
+
+const Sidebar = memo(function Sidebar({
   activeChatId,
   chats,
   currentUser,
@@ -146,10 +164,10 @@ function Sidebar({
   collapsed = false,
   onToggleCollapsed,
   order = "recent",
-  statuses = {},
-  activity = {},
-  approvals = {},
-  failedChats = {},
+  statuses = EMPTY_STATUSES,
+  activity = EMPTY_ACTIVITY,
+  approvals = EMPTY_APPROVALS,
+  failedChats = EMPTY_FAILED_CHATS,
   loading = false,
   error,
   onCreate,
@@ -165,7 +183,7 @@ function Sidebar({
   onResizeStart,
   onSelectChat,
   onChatAction,
-  otherEnvironments = [],
+  otherEnvironments = EMPTY_ENVIRONMENTS,
   activeEnvironment,
   showEnvironments = true,
   onSelectEnvironmentChat,
@@ -177,6 +195,7 @@ function Sidebar({
     setFilterState(next);
   };
   const [menuChatId, setMenuChatId] = useState<ChatId | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const asideRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const listRef = useRef<HTMLElement>(null);
@@ -600,22 +619,25 @@ function Sidebar({
                 : "absolute top-[11px] right-2 z-[1]"
           }
         >
-          <CreateChatDialog
-            onCreate={onCreate}
-            onCreateCircle={onCreateCircle}
-            wisps={Object.values(chats).flatMap((chat) => (chat.kind === "wisp" ? [chat.wisp] : []))}
-            {...(onOpenTemplates ? { onOpenTemplates } : {})}
-            trigger={createButton(mobile, onCreateCircle ? "Create" : "Create Wisp")}
-            {...(createFromTemplate
-              ? {
-                  template: createFromTemplate,
-                  open: true,
-                  onOpenChange: (open: boolean) => {
-                    if (!open) onCreateFromTemplateClosed?.();
-                  },
-                }
-              : {})}
-          />
+          {createButton(mobile, onCreateCircle ? "Create" : "Create Wisp", () => setCreateOpen(true))}
+          {createOpen || createFromTemplate ? (
+            <Suspense fallback={null}>
+              <CreateChatDialog
+                onCreate={onCreate}
+                onCreateCircle={onCreateCircle}
+                wisps={Object.values(chats).flatMap((chat) => (chat.kind === "wisp" ? [chat.wisp] : []))}
+                {...(onOpenTemplates ? { onOpenTemplates } : {})}
+                {...(createFromTemplate ? { template: createFromTemplate } : {})}
+                open={createOpen || Boolean(createFromTemplate)}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    setCreateOpen(false);
+                    if (createFromTemplate) onCreateFromTemplateClosed?.();
+                  }
+                }}
+              />
+            </Suspense>
+          ) : null}
         </div>
 
         {mobile ? (
@@ -662,7 +684,7 @@ function Sidebar({
       </aside>
     </>
   );
-}
+});
 
 function sidebarRow(environment: SidebarEnvironment | null, chat: ChatView): SidebarRow {
   return {
@@ -676,13 +698,13 @@ function sidebarRow(environment: SidebarEnvironment | null, chat: ChatView): Sid
   };
 }
 
-function createButton(mobile: boolean, label: string) {
+function createButton(mobile: boolean, label: string, onClick: () => void) {
   return mobile ? (
-    <Button className="mobile-create-button" type="button" aria-label={label}>
+    <Button className="mobile-create-button" type="button" aria-label={label} onClick={onClick}>
       <PlusIcon aria-hidden="true" />
     </Button>
   ) : (
-    <button className={toolButton} type="button" aria-label={label} title={label}>
+    <button className={toolButton} type="button" aria-label={label} title={label} onClick={onClick}>
       <PlusIcon aria-hidden="true" />
     </button>
   );
