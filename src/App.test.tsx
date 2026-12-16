@@ -457,17 +457,30 @@ function createApi(initialState: ConversationStateView): WispApi {
     })),
     getVoiceSettings: vi.fn(async () => ({
       ok: true as const,
-      value: { secureStorageAvailable: true, providers: [] },
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
     })),
     saveVoiceCredential: vi.fn(async () => ({
       ok: true as const,
-      value: { secureStorageAvailable: true, providers: [] },
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
     })),
     removeVoiceCredential: vi.fn(async () => ({
       ok: true as const,
-      value: { secureStorageAvailable: true, providers: [] },
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
     })),
     transcribeAudio: vi.fn(async () => ({ ok: true as const, value: { text: "" } })),
+    saveCallCredential: vi.fn(async () => ({
+      ok: true as const,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: true } },
+    })),
+    removeCallCredential: vi.fn(async () => ({
+      ok: true as const,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
+    })),
+    startCall: vi.fn(async () => ({ ok: true as const, value: {} })),
+    sendCallAudio: vi.fn(),
+    sendCallMessage: vi.fn(),
+    endCall: vi.fn(),
+    subscribeToCall: vi.fn(() => () => undefined),
     getConnections: async () => ({ ok: true as const, value: localConnections }),
     testSshConnection: async () => ({ ok: true as const, value: { message: "SSH connection successful." } }),
     saveConnection: async () => ({ ok: true as const, value: localConnections }),

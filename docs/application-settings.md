@@ -48,7 +48,7 @@ environment, or in the browser app, no selector is shown.
 | **AI Model** | **Default model**, **Reasoning**, **Maximum output tokens**, **Fallback**, **Background tasks** | Environment |
 | **Providers** | API keys, subscription sign-in, Claude Code's status | Environment |
 | **Voice input** | **Microphone** (device-local), **Send automatically**, **Provider**, **Model**, **Language**, **Fallback model** | Device |
-| **Voice input** | API key | Environment |
+| **Voice input** | API key, **Calls** ElevenLabs API key | Environment |
 | **Profile & memory** | **Name**, **About you** | Environment |
 | **Plugins** | Connections and their keys, **Default web providers**, which Wisps can use each one | Environment |
 | **MCP servers** | Servers, their credentials, which Wisps can use each one | Environment |
@@ -169,6 +169,27 @@ had not finished is kept the same way, and offers **Try again**.
 A kept recording stays with its conversation until it is transcribed or
 discarded, or a new recording starts there. It lives in the app's memory, so
 closing the app drops it, and **Esc** discards a recording in progress.
+
+## Voice calls
+
+A Wisp can take a voice call in its own conversation, not in a circle. Add an
+ElevenLabs API key in **Settings → Voice input → Calls**; the phone button then
+appears at the top of each Wisp's conversation. The key stays on the server:
+ElevenLabs transcribes what you say and speaks the Wisp's replies, and the
+Wisp answers with its usual model, tools, and memory.
+
+During a call, a pill takes the composer's place. It shows what was last said,
+whether the Wisp is listening, working, or speaking, and how long the call has
+lasted, with buttons to stop the Wisp's reply, mute the microphone, and end
+the call. What you say joins the conversation as a message marked **Voice**,
+and the Wisp's replies are kept as usual, so the call can go on in text
+afterwards. A task the Wisp starts keeps running if you stop its reply or end
+the call.
+
+When you talk over the Wisp, it lowers its voice at once and pauses. A short
+"yes" or "ok" lets it go on; anything else stops it and becomes your next
+message. Opening another conversation ends the call. In the browser app,
+calls need HTTPS, like voice input.
 
 ## Storage
 

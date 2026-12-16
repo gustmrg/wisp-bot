@@ -12,6 +12,7 @@ import {
   type ConversationAgentListener,
 } from "./conversation-agent.js";
 import { currentTimeNote, scheduledMessageNote } from "./message-schedule.js";
+import { VOICE_CALL_NOTE } from "./voice-call/call-turns.js";
 import type { RuntimeEventLog } from "./runtime-event-log.js";
 import { PiEventTranslator, sanitizeErrorMessage } from "./pi-event-translator.js";
 import { describeProviderError } from "./provider-error.js";
@@ -132,14 +133,19 @@ export class WispConversationAgent implements ConversationAgent {
     return withdrawn;
   }
 
-  /** The text the model reads for a message: the person's words, after a note of when they were sent. */
+  /**
+   * The text the model reads for a message: the person's words, after a note
+   * of when they were sent and, in a voice call, that the reply is spoken.
+   */
   private promptText(request: SendMessageRequest): string {
     const timeZone = this.context.userTimeZone?.();
-    return request.scheduled
-      ? `${scheduledMessageNote(request.scheduled, new Date())}\n\n${request.text}`
+    const notes = request.scheduled
+      ? [scheduledMessageNote(request.scheduled, new Date())]
       : timeZone
-        ? `${currentTimeNote(new Date(), timeZone)}\n\n${request.text}`
-        : request.text;
+        ? [currentTimeNote(new Date(), timeZone)]
+        : [];
+    if (request.voice) notes.push(VOICE_CALL_NOTE);
+    return [...notes, request.text].join("\n\n");
   }
 
   private async promptSession(

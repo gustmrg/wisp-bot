@@ -76,6 +76,12 @@ export interface VoiceProviderStatus {
 export interface VoiceSettingsView {
   secureStorageAvailable: boolean;
   providers: ReadonlyArray<VoiceProviderStatus>;
+  /** Voice calls speak through ElevenLabs, with a key of their own. */
+  calls: { credentialConfigured: boolean };
+}
+
+export interface SaveCallCredentialRequest {
+  apiKey: string;
 }
 
 export interface SaveVoiceCredentialRequest {

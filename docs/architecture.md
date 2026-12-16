@@ -52,6 +52,11 @@ URL.
   The renderer's `ConnectionGate` remounts the app whenever the active server
   changes; `EnvironmentDirectoryProvider`, above that remount, keeps every
   connected environment's conversations for the shared sidebar and **Team**.
+- Voice calls run in the backend (`backend/voice-call/`): the server streams
+  the person's audio to ElevenLabs for transcription, queues what they said
+  as a message in the Wisp's conversation, and streams the reply's text to
+  ElevenLabs for speech. Each call has a WebSocket of its own
+  (`server/call-socket.ts`), so the ElevenLabs key stays on the server.
 - The backend is the only writer of agent-driven conversation state (reply
   text, outgoing delivery status, context notices). After persisting a change it
   pushes what changed on `wisp:conversations:changed`: the conversation's

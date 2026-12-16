@@ -108,6 +108,12 @@ export interface HttpApi {
   ): Promise<HostResponse>;
   /** The device behind the current operation; undefined outside an operation. */
   callerDevice(): { deviceId: string; local: boolean } | undefined;
+  /**
+   * Authenticates a WebSocket upgrade and returns its device. A browser's
+   * cookie session must come from the app's own origin, which a browser always
+   * sends on a WebSocket, so another site cannot open one with the cookies.
+   */
+  authorizeUpgrade(request: IncomingMessage): string;
   /** Number of currently open SSE event streams. */
   activeStreamCount(): number;
   /** Ends every open event stream, e.g. on shutdown. */
@@ -376,6 +382,17 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
   };
 
   return {
+    authorizeUpgrade(request) {
+      checkCaller(request);
+      const header = request.headers.authorization;
+      if (header?.startsWith("Bearer ")) return auth.authenticate(header.slice("Bearer ".length));
+      const token = cookiesOf(request).get(ACCESS_COOKIE);
+      if (!token) throw unauthorized();
+      if (request.headers.origin !== ownOrigin(request)) {
+        throw new HttpError(403, "forbidden", "This request must come from the Wisp app.");
+      }
+      return auth.authenticate(token);
+    },
     callerDevice() {
       const deviceId = caller.getStore()?.deviceId;
       return deviceId ? { deviceId, local: auth.isLocal(deviceId) } : undefined;

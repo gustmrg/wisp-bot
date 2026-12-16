@@ -1,3 +1,4 @@
+import { type CallSocket, createCallClient } from "../../client/call-link";
 import type { StoredSession } from "../../client/remote-client";
 import { RemoteSession } from "../../client/remote-session";
 import { advance, connectSteps, createProgress, fail, failedAttempt } from "../../shared/connection-progress";
@@ -11,6 +12,7 @@ import type {
 } from "../../shared/connections";
 import type { BackendResult, WispApi } from "../../shared/contracts";
 import { isRuntimeOperation, RUNTIME_OPERATIONS } from "../../shared/runtime-operations";
+import type { CallUpdate } from "../../shared/voice-call";
 import type { AttachWorkspaceFilesOptions, AttachWorkspaceFilesRequest } from "../../shared/workspace";
 
 /** The browser app's single connection: the server that served it. */
@@ -56,6 +58,7 @@ export function createWebWispApi(options: WebApiOptions): WispApi {
     whatsappChannelChanged: new Set<Listener<unknown>>(),
     connections: new Set<Listener<ConnectionsView>>(),
     connectionEvent: new Set<Listener<ConnectionEventMessage>>(),
+    call: new Set<Listener<CallUpdate>>(),
   };
   let status: ConnectionStatus = { profileId: WEB_CONNECTION_ID, phase: "connecting", epoch: 0 };
   let linkCode: string | undefined;
@@ -182,7 +185,21 @@ export function createWebWispApi(options: WebApiOptions): WispApi {
       };
     };
 
+  // The page opens the call itself: the server's origin is its own, so the browser sends the session cookie.
+  const calls = createCallClient({
+    target: (request) => session.callSocket(request),
+    connect: (url) => new WebSocket(url) as CallSocket,
+    onUpdate: (update) => {
+      for (const listener of listeners.call) listener(update);
+    },
+  });
+
   const api: Record<string, unknown> = {
+    startCall: calls.start,
+    sendCallAudio: calls.sendAudio,
+    sendCallMessage: calls.sendMessage,
+    endCall: calls.end,
+    subscribeToCall: subscribe(listeners.call),
     subscribeToAgentEvents: subscribe(listeners.agentEvent),
     subscribeToConversationChanges: subscribe(listeners.conversationChanged),
     subscribeToWisps: subscribe(listeners.wispsChanged),

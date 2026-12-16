@@ -8,7 +8,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { ArrowDownIcon, ChevronLeftIcon, SettingsIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronLeftIcon, PhoneIcon, SettingsIcon } from "lucide-react";
 
 import type { ChatView, Message, Wisp, WispCollection } from "@/chat-data";
 import type { ManagedConversationStatus } from "../../shared/conversations";
@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { DEFAULT_WISP_APPEARANCE } from "../../shared/wisp-appearance";
 import { isNeutralColor, wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
 import { ChatAvatar, WispAvatar } from "@/components/chat-avatar";
+import { CallPill } from "@/components/call-pill";
 import { ChatComposer, type VoiceInputSettings } from "@/components/chat-composer";
 import { Button } from "@/components/ui/button";
 import { MessageView } from "@/components/message-view";
@@ -35,6 +36,7 @@ import type { MessageQueueController } from "@/hooks/use-message-queue";
 import type { ScheduledMessagesController } from "@/hooks/use-scheduled-messages";
 import { useClock } from "@/hooks/use-clock";
 import { useTimeZone } from "@/hooks/use-time-zone";
+import { useCallsAvailable, useVoiceCall } from "@/hooks/use-voice-call";
 import { zonedDayNumber } from "../../shared/time-zone";
 import { ApprovalSummaries } from "@/components/approval-summary";
 import { AllowAllApprovals, ToolApprovalCard, type ApprovalAnswer } from "@/components/tool-approval-card";
@@ -262,6 +264,13 @@ function ChatPanel({
   const [unseen, setUnseen] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const shown = useRef<TranscriptView | null>(null);
+  const callsAvailable = useCallsAvailable();
+  const voiceCall = useVoiceCall({ deviceId: voice?.deviceId ?? "default", language: voice?.language ?? "auto" });
+  const onCall = voiceCall.call?.conversationId === chat.id ? voiceCall.call : null;
+  const { end: endCall } = voiceCall;
+  // A call belongs to the conversation on screen: opening another one hangs up.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ends the call when the conversation changes.
+  useEffect(() => endCall, [chat.id, endCall]);
   const mobile = Boolean(onBack);
   const focusChatId = mobile && !hidden ? chat.id : null;
   const messages = transcript?.messages ?? NO_MESSAGES;
@@ -601,6 +610,19 @@ function ChatPanel({
           </div>
         </div>
         <div className="flex flex-none items-center gap-2">
+          {chat.kind === "wisp" && callsAvailable && !onCall ? (
+            <Button
+              className="size-9 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] dark:hover:bg-foreground/[0.1]"
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              aria-label={`Call ${name}`}
+              title={`Call ${name}`}
+              onClick={() => void voiceCall.start(chat.id)}
+            >
+              <PhoneIcon aria-hidden="true" />
+            </Button>
+          ) : null}
           {chat.kind === "wisp" && chat.wisp.memoryOff ? (
             // Says why the Wisp remembers nothing, so it does not look like it forgot.
             <button
@@ -834,25 +856,48 @@ function ChatPanel({
           />
         </div>
       ) : null}
-      <ChatComposer
-        key={chat.id}
-        chat={chat}
-        status={status}
-        error={error}
-        acknowledging={acknowledging}
-        onConfigure={onConfigure}
-        onOpenProviders={onOpenProviders}
-        voice={voice}
-        voiceShortcutEnabled={!hidden}
-        onConfigureVoice={onConfigureVoice}
-        onAbort={onAbort}
-        onSend={onSend}
-        onSchedule={handleSchedule}
-        onNewTopic={handleNewTopic}
-        autoFocus={!onBack && !hidden}
-        enterToSend={!onBack}
-        mobile={mobile}
-      />
+      {voiceCall.error && !onCall ? (
+        <div className="chat-composer flex-none px-3">
+          <div
+            role="alert"
+            className="mb-2 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive"
+          >
+            <span className="min-w-0 flex-1">{voiceCall.error}</span>
+            <Button variant="ghost" size="sm" type="button" onClick={voiceCall.dismissError}>
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {onCall ? (
+        <CallPill
+          call={onCall}
+          wispName={name}
+          onInterrupt={voiceCall.interrupt}
+          onToggleMute={voiceCall.toggleMute}
+          onEnd={voiceCall.end}
+        />
+      ) : (
+        <ChatComposer
+          key={chat.id}
+          chat={chat}
+          status={status}
+          error={error}
+          acknowledging={acknowledging}
+          onConfigure={onConfigure}
+          onOpenProviders={onOpenProviders}
+          voice={voice}
+          voiceShortcutEnabled={!hidden}
+          onConfigureVoice={onConfigureVoice}
+          onAbort={onAbort}
+          onSend={onSend}
+          onSchedule={handleSchedule}
+          onNewTopic={handleNewTopic}
+          autoFocus={!onBack && !hidden}
+          enterToSend={!onBack}
+          mobile={mobile}
+        />
+      )}
     </main>
   );
 }

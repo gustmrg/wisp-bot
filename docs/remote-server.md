@@ -758,12 +758,21 @@ The API mirrors the desktop bridge, so a client implements it mechanically:
   that arrives shorter or longer than declared is discarded. Requests have no
   overall time limit so large files can finish over slow links; a connection
   that sends nothing for two minutes is closed.
+- `GET /api/v1/call?conversationId=<id>&language=<code or auto>` upgrades to
+  a WebSocket for a [voice call](application-settings.md#voice-calls) with
+  that conversation's Wisp. The client sends microphone audio as binary
+  frames (16 kHz mono 16-bit PCM) and JSON messages about playback; the server
+  sends the call's state and captions as JSON, and the Wisp's speech as binary
+  frames (24 kHz PCM after a 4-byte reply number). A call that cannot start,
+  such as one to a circle or without an ElevenLabs key, opens and ends at once
+  with the reason. A browser opens it with its cookie and the server's own
+  origin; any other origin is refused.
 - `POST /api/v1/auth/logout` revokes the calling device.
 - `GET /health` reports liveness and the server ID without authentication.
 
 Authenticated requests carry `Authorization: Bearer <accessToken>`, or, for
-the browser app, the session cookies described below. An event stream is
-authorized when it opens and stays open until the device is revoked or
+the browser app, the session cookies described below. An event stream or a
+call is authorized when it opens and stays open until the device is revoked or
 disconnects; an expired access token only affects new requests.
 
 Browsers pair with `{ "mode": "web" }`. The server then keeps both tokens in

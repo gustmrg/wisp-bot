@@ -54,6 +54,7 @@ import {
 } from "../local-server/local-server.js";
 import { LOCAL_PROFILE, type ConnectionStore } from "./connection-store.js";
 import { type InstallOutcome, type InstallStep, SetupOutcomeUnknownError } from "./ssh-install.js";
+import type { StartCallRequest } from "../../shared/voice-call.js";
 
 export interface ConnectionManagerOptions {
   store: ConnectionStore;
@@ -344,6 +345,18 @@ export class ConnectionManager {
     if (active && operation && isRuntimeOperation(operation)) {
       return this.callSession(active, operation, payload);
     }
+    return {
+      ok: false,
+      error: { code: "unavailable", message: "Wisp is switching connections. Try again.", retryable: true },
+    };
+  }
+
+  /** Where the active server takes a call; see `RemoteSession.callSocket`. */
+  async callSocket(
+    request: StartCallRequest,
+  ): Promise<BackendResult<{ url: string; headers: Record<string, string> }>> {
+    const active = this.sessions.get(this.activeId);
+    if (active) return active.session.callSocket(request);
     return {
       ok: false,
       error: { code: "unavailable", message: "Wisp is switching connections. Try again.", retryable: true },
