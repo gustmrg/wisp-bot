@@ -340,10 +340,27 @@ function completeBridge(): WispApi {
     getMemory: async () => ({ ok: true, value: { entries: [], usage: [] } }),
     applyMemory: async () => ({ ok: true, value: { entries: [], usage: [] } }),
     exportMemory: async () => ({ ok: true, value: { fileName: "MEMORY.md", markdown: "# MEMORY.md\n" } }),
-    getVoiceSettings: async () => ({ ok: true, value: { secureStorageAvailable: true, providers: [] } }),
-    saveVoiceCredential: async () => ({ ok: true, value: { secureStorageAvailable: true, providers: [] } }),
-    removeVoiceCredential: async () => ({ ok: true, value: { secureStorageAvailable: true, providers: [] } }),
+    getVoiceSettings: async () => ({
+      ok: true,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
+    }),
+    saveVoiceCredential: async () => ({
+      ok: true,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
+    }),
+    removeVoiceCredential: async () => ({
+      ok: true,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
+    }),
     transcribeAudio: async () => ({ ok: true, value: { text: "" } }),
+    saveCallCredential: async () => ({
+      ok: true,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: true } },
+    }),
+    removeCallCredential: async () => ({
+      ok: true,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
+    }),
     getConnections: async () => ({ ok: true, value: connections }),
     testSshConnection: async () => ({ ok: true as const, value: { message: "SSH connection successful." } }),
     saveConnection: async () => ({ ok: true, value: connections }),
