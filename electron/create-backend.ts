@@ -84,7 +84,7 @@ export interface BackendHost {
   deviceName: string;
   /** The version of this app; the server it installs on another machine is the same version. */
   appVersion: string;
-  /** The hashes of this version's server archives; without them, servers are installed from npm. */
+  /** The hashes of this version's server archives; without them, servers cannot be installed. */
   serverArchives?: ServerArchiveHashes;
   /**
    * Starts the helper that lets OpenSSH ask the person for a password, a key

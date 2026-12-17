@@ -227,8 +227,7 @@ jobs:
   # with it; a beta's commit is kept by its tag alone, so no branch takes its
   # version. The release stays a draft while its assets upload so installs never
   # see a partial release; server archives go up with it, so they are public as
-  # soon as the app is. Pushing the tag triggers publish-server.yml separately,
-  # and the last step starts release-macos.yml for the macOS app.
+  # soon as the app is. The last step starts release-macos.yml for the macOS app.
   release:
     needs: [version, verify, package, server-archive]
     runs-on: ubuntu-latest

@@ -23,19 +23,18 @@ describe("server package manifest", () => {
     expect(server.engines.node).toBe(app.engines.node);
   });
 
-  it("publishes under the name the app and the setup command install", () => {
+  it("is never published, and keeps the name the setup finds an npm install of an older server by", () => {
     const server = read("server/package.json");
     expect(server.name).toBe(WISP_SERVER_PACKAGE);
-    expect(server.private).toBeUndefined();
+    expect(server.private).toBe(true);
     expect(server.bin).toEqual({ "wisp-server": "server/cli.js", wispctl: "server/cli.js" });
-    expect(server.publishConfig).toEqual({ access: "public", provenance: true });
   });
 });
 
 describe("server package README", () => {
   it("documents the setup command and each of its options", () => {
     const readme = readFileSync(path.join(root, "server/README.md"), "utf8");
-    expect(readme).toContain(`npx ${WISP_SERVER_PACKAGE} setup`);
+    expect(readme).toContain("bin/wispctl setup");
     const help = readFileSync(path.join(root, "server/cli.ts"), "utf8").split("Options of setup:")[1]!;
     const options = [...help.matchAll(/^ {2}(--[a-z-]+)/gm)].map((match) => match[1]!);
     expect(options.length).toBeGreaterThan(3);

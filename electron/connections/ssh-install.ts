@@ -6,14 +6,13 @@ import {
   SERVER_RELEASES_URL,
   SERVER_VERSION_PATTERN,
   serverArchiveName,
-  WISP_SERVER_PACKAGE,
   type ServerArchiveHashes,
 } from "../../shared/server-package.js";
 import { parseServerUpdateRecord, type ServerUpdateRecord, UPDATE_ID_PATTERN } from "../../shared/server-update.js";
 import { SshQuestions, type SshInteraction } from "./ssh-auth.js";
 import { detailsOf, parseLines, runWispctl, sshArguments, sshFailure, WISPCTL } from "./ssh-tunnel.js";
 
-// Downloading the package and its dependencies can take a while on a small machine.
+// Downloading and unpacking the archive can take a while on a small machine.
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const MAX_OUTPUT = 16 * 1024;
 
@@ -30,17 +29,11 @@ export interface SshInstallOptions {
   /** Names the run in the server's update record, so its result can be asked for later. */
   updateId?: string;
   /**
-   * The hashes of this version's server archives, which this app carries.
-   * With them, the server downloads its archive with Node.js included;
-   * without them (a development build), it installs the npm package unless
-   * `requireServerArchiveHashes` is set.
+   * The hashes of this version's server archives, which this app carries;
+   * the server downloads its archive and checks it against them. A
+   * development build has none and cannot install servers.
    */
   archives?: ServerArchiveHashes;
-  /**
-   * When true (packaged releases), fail closed if verified archive hashes are
-   * missing instead of falling back to unpinned `npm install`.
-   */
-  requireServerArchiveHashes?: boolean;
 }
 
 /** What a setup that finished reported. */
@@ -203,34 +196,6 @@ function validate(version: string, serverPort: number, updateId: string | undefi
 }
 
 /**
- * The command run on the server. The remote shell sees only the app's own
- * version and the profile's port, both validated; never text from the user.
- * ~/.local/bin is added because it is often missing from the PATH of
- * non-interactive SSH sessions. The first line tells the app that SSH reached
- * the host and signed in, which OpenSSH itself does not report. The package
- * goes into a new directory each time, unlike `npx`, whose cache keeps a
- * half-extracted install from an interrupted setup and fails on it from then
- * on. npm's output goes to stderr so stdout carries only the setup's result.
- * Without a terminal, ending ssh does not stop the remote command, so it
- * stops itself when its stdin closes.
- */
-export function installCommand(version: string, serverPort: number, updateId?: string): string {
-  validate(version, serverPort, updateId);
-  const cli = `"$d/node_modules/${WISP_SERVER_PACKAGE}/server/cli.js"`;
-  const script = [
-    `PATH="$HOME/.local/bin:$PATH"`,
-    `echo "${CONNECTED_MESSAGE}" >&2`,
-    `d=$(mktemp -d) || exit 1`,
-    `npm install --prefix "$d" --no-audit --no-fund --loglevel=error ${WISP_SERVER_PACKAGE}@${version} >&2 && node ${cli} setup --json --no-pair --until-stdin-closes --port ${serverPort}${updateId ? ` --update-id ${updateId}` : ""}`,
-    `s=$?`,
-    `rm -rf "$d"`,
-    `exit $s`,
-  ].join("; ");
-  // sh runs it whatever the account's login shell is.
-  return `sh -c '${script}'`;
-}
-
-/**
  * Installs and starts the Wisp server on a machine reached over SSH, by
  * running its `setup` there. Resolves with the port and version the setup
  * reports.
@@ -239,15 +204,13 @@ export async function installRemoteServer(
   profile: SshConnectionProfile,
   options: SshInstallOptions,
 ): Promise<InstallOutcome> {
-  if (options.requireServerArchiveHashes && !options.archives) {
+  if (!options.archives) {
     throw new FatalTransportError(
-      `This Wisp build is missing verified server archive hashes for ${options.version}, so remote installation was refused.`,
+      `This Wisp build carries no server archive hashes for ${options.version}, so it cannot install the server. Use a released version of Wisp, or install a server archive by hand (see “How to set up a Wisp server”).`,
       "install",
     );
   }
-  const command = options.archives
-    ? archiveInstallCommand(options.version, profile.serverPort, options.updateId, options.archives)
-    : installCommand(options.version, profile.serverPort, options.updateId);
+  const command = archiveInstallCommand(options.version, profile.serverPort, options.updateId, options.archives);
   const ssh = options.sshPath ?? "ssh";
   const questions = new SshQuestions(options.interaction, ssh, profile, options.signal);
   const child = spawn(
@@ -276,8 +239,7 @@ export async function installRemoteServer(
     for (const line of lines) {
       const message = line.trim();
       if (message === CONNECTED_MESSAGE) connected = true;
-      // npm's own chatter is not about Wisp.
-      if (connected && message && !/^npm /i.test(message)) {
+      if (connected && message) {
         step = installStepOf(message, step);
         options.onProgress?.(message.slice(0, 160), step);
       }
@@ -353,7 +315,7 @@ export function explainInstallFailure(
   const details = detailsOf(stderr);
   if (timedOut) {
     return new FatalTransportError(
-      `Installing on ${host} took more than ${INSTALL_TIMEOUT_MS / 60_000} minutes. Check its internet connection, or run \`npx ${WISP_SERVER_PACKAGE} setup\` there.`,
+      `Installing on ${host} took more than ${INSTALL_TIMEOUT_MS / 60_000} minutes. Check its internet connection, then retry.`,
       "install",
       details,
     );
@@ -366,33 +328,7 @@ export function explainInstallFailure(
   const archiveFailure = ARCHIVE_FAILURE.exec(stderr);
   if (archiveFailure)
     return explainArchiveFailure(host, version, archiveFailure[1]!, archiveFailure[2], stderr, details);
-  if (
-    /(npx|npm|node): (command )?not found|(npx|npm|node): No such file|env: .?(node|npx|npm).?: No such file/i.test(
-      stderr,
-    ) ||
-    exitCode === 127
-  ) {
-    return new FatalTransportError(
-      `Node.js is missing on ${host}, or not in the PATH of SSH commands. Install Node.js 22.19 or later there, then retry.`,
-      "node",
-      details,
-    );
-  }
-  const last = stderr
-    .trim()
-    .split("\n")
-    .filter((line) => !/^npm (warn|notice)/i.test(line))
-    .pop();
-  if (/Wisp needs Node\.js/i.test(stderr)) {
-    return new FatalTransportError(`${last ?? "Node.js is too old"} (on ${host})`, "node", details);
-  }
-  if (/E404|404 Not Found|is not published on npm/i.test(stderr)) {
-    return new FatalTransportError(
-      `Wisp server ${version} is not published on npm, so ${host} cannot install it. Update Wisp to a released version, or set the server up by hand (see “How to set up a Wisp server”).`,
-      "install",
-      details,
-    );
-  }
+  const last = lastLine(stderr);
   return new FatalTransportError(
     `Could not set up the Wisp server on ${host}${last ? `: ${last}` : "."}`,
     "install",

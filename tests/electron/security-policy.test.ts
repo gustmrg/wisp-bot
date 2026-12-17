@@ -138,21 +138,13 @@ describe("SSH install and askpass security boundaries", () => {
     expect(httpCmd).toContain("wget -q -T 30");
   });
 
-  it("fails closed in packaged mode when server archive hashes are missing or mismatched", async () => {
-    await expect(
-      installRemoteServer(profile, {
-        version: "1.2.3",
-        requireServerArchiveHashes: true,
-      }),
-    ).rejects.toThrow(/missing verified server archive hashes for 1\.2\.3/);
-
-    await expect(
-      installRemoteServer(profile, {
-        version: "1.2.4",
-        archives: validHashes,
-        requireServerArchiveHashes: true,
-      }),
-    ).rejects.toThrow(/carries no server archive for 1\.2\.4/);
+  it("fails closed when server archive hashes are missing or mismatched", async () => {
+    await expect(installRemoteServer(profile, { version: "1.2.3" })).rejects.toThrow(
+      /carries no server archive hashes for 1\.2\.3, so it cannot install the server/,
+    );
+    await expect(installRemoteServer(profile, { version: "1.2.4", archives: validHashes })).rejects.toThrow(
+      /carries no server archive for 1\.2\.4/,
+    );
   });
 
   it("returns undefined from loadServerArchiveHashes when the file is missing or mismatched", async () => {

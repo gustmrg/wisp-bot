@@ -3,7 +3,7 @@
 // local port to R; a trailing remote command answers `wispctl status` and
 // `wispctl pair` through the server's admin socket. FAKE_SSH_FAIL makes it
 // fail like OpenSSH does, FAKE_SSH_REMOTE=missing makes the remote shell lack
-// wispctl, FAKE_SSH_INSTALL=no-node|not-published|systemd makes the server
+// wispctl, FAKE_SSH_INSTALL=checksum|systemd|rolled-back makes the server
 // setup fail, FAKE_SSH_INSTALL=hang keeps it running until ssh is stopped, and
 // FAKE_SSH_INSTALL=drop drops the connection while it runs. `wispctl
 // update-status` answers with a record in FAKE_SSH_UPDATE's state (completed,
@@ -105,12 +105,12 @@ if (command.includes("authorized_keys")) {
   } else process.exit(0);
 } else if (command.includes("setup --json") && process.env.FAKE_SSH_INSTALL === "hang") {
   connected();
-  process.stderr.write("Installing @gustmrg/wisp-server@1.0.0…\n");
+  process.stderr.write("Installing Wisp server 1.0.0…\n");
   // Runs until the test stops ssh.
   setInterval(() => undefined, 60_000);
 } else if (command.includes("setup --json") && process.env.FAKE_SSH_INSTALL === "drop") {
   connected();
-  process.stderr.write("Installing @gustmrg/wisp-server@1.0.0…\nConnection to home-server closed by remote host.\n");
+  process.stderr.write("Installing Wisp server 1.0.0…\nConnection to home-server closed by remote host.\n");
   process.exit(255);
 } else if (command.includes("wispctl update-status")) {
   const id = /--id (\S+)/.exec(command)?.[1];
@@ -138,13 +138,9 @@ if (command.includes("authorized_keys")) {
   process.stdout.write(`${JSON.stringify(state ? record : { state: "unknown" })}\n`);
   process.exit(0);
 } else if (command.includes("setup --json")) {
-  // `npx @gustmrg/wisp-server@VERSION setup`, run on the server.
+  // The archive's install script, then its setup, run on the server.
   const outcomes = {
-    "no-node": ["bash: line 1: npx: command not found", 127],
-    "not-published": [
-      "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@gustmrg%2fwisp-server",
-      1,
-    ],
+    checksum: ["wisp-install: checksum", 1],
     systemd: ["The systemd user session is not running (Failed to connect to bus).", 1],
     "rolled-back": [
       "Wisp server 1.0.0 could not open the data, so 0.9.0 and its data were restored: no such column: wisp_id",
@@ -157,7 +153,7 @@ if (command.includes("authorized_keys")) {
     process.stderr.write(`${outcome[0]}\n`);
     process.exit(outcome[1]);
   }
-  process.stderr.write("Installing @gustmrg/wisp-server@1.0.0…\nStarting the service…\n");
+  process.stderr.write("Installing Wisp server 1.0.0…\nStarting the service…\n");
   const updateId = /--update-id (\S+)/.exec(command)?.[1];
   process.stdout.write(
     `${JSON.stringify({ version: "1.0.0", service: "started", runningVersion: "1.0.0", updateId })}\n`,

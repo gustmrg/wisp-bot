@@ -79,7 +79,6 @@ Options of setup:
   --public-origin URL      The https address of a private proxy such as Tailscale Serve
   --web, --no-web          Serve the browser app, to use Wisp in a browser or install it on a
                            phone (default: off on a new server; kept as it was on an update)
-  --package SPEC           npm package to install (default: this version)
   --no-service             Only install the files; do not set up the service
   --no-pair                Do not print a pairing code
   --until-stdin-closes     Stop when stdin closes, before starting the service (for the desktop app)
@@ -114,7 +113,6 @@ export async function runCli(
         "--target",
         "--port",
         "--public-origin",
-        "--package",
         "--no-service",
         "--no-pair",
         "--until-stdin-closes",
@@ -175,7 +173,6 @@ export async function runCli(
             service: !flags.has("--no-service"),
             pair: !flags.has("--no-pair"),
             signal: cancel.signal,
-            ...(flags.has("--package") ? { packageSpec: option("--package") } : {}),
             ...(flags.has("--port") ? { port: Number(option("--port")) } : {}),
             ...(flags.has("--public-origin") ? { publicOrigin: option("--public-origin") } : {}),
             ...(flags.has("--web") || flags.has("--no-web") ? { web: !flags.has("--no-web") } : {}),

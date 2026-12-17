@@ -112,7 +112,7 @@ not the production transport.
 wisp-bot/
 ├── .github/workflows/
 │   ├── ci.yml                     # Repository quality gates
-│   ├── release.yml                # Version bump, packaging, GitHub release, npm publish
+│   ├── release.yml                # Version bump, packaging, GitHub release
 │   └── release-macos.yml          # macOS app for a published release
 ├── build/                         # Packaging icons
 ├── docs/                          # Guides and decision records

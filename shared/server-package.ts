@@ -1,4 +1,7 @@
-/** The npm package that installs a headless Wisp server; its version always matches the desktop app's. */
+/**
+ * The server package's name. Servers set up before archives existed
+ * installed it from npm, and the setup finds that install by it.
+ */
 export const WISP_SERVER_PACKAGE = "@gustmrg/wisp-server";
 
 /** Versions the desktop app may pass to a remote shell; anything else is never interpolated into a command. */

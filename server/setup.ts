@@ -47,15 +47,12 @@ const HEALTH_TIMEOUT_MS = 30_000;
 const PREPARE_TIMEOUT_MS = 10 * 60_000;
 /** How long to wait for the data directory's lock while the server it belonged to exits. */
 const LOCK_TIMEOUT_MS = 30_000;
-const NPM_TIMEOUT_MS = 10 * 60_000;
 const SERVICE_NAME = "wisp";
 const DEFAULT_PORT = 8787;
 /** Written last into an installed archive version, holding its version: a folder without it is incomplete. */
 const INSTALL_COMPLETE = ".install-complete";
 
 export interface SetupOptions {
-  /** What to install; the version of the package that is running by default. */
-  packageSpec?: string;
   port?: number;
   publicOrigin?: string;
   /** Serve the browser app. Left out, a new server does not and an existing one keeps its setting. */
@@ -106,12 +103,12 @@ export interface SetupHost {
   uid: number;
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
-  nodePath: string;
   /** The version of the package that is running. */
   version: string;
   /**
    * The extracted server archive this setup runs from, which brings its own
-   * Node.js. Unset when it runs from the npm package.
+   * Node.js. Unset when it runs from anything else, such as a checkout, which
+   * the setup refuses to install.
    */
   archive?: ServerArchive;
   run(
@@ -171,7 +168,6 @@ export function systemHost(version: string, progress: (message: string) => void)
     uid: info.uid,
     platform: process.platform,
     env: process.env,
-    nodePath: process.execPath,
     version,
     run: (command, args, env, timeoutMs = 60_000, signal) =>
       new Promise((resolve) => {
@@ -240,15 +236,13 @@ export function systemHost(version: string, progress: (message: string) => void)
 /** Where setup puts things, all under the account's home. */
 export function setupPaths(home: string) {
   const installDir = path.join(home, ".local/lib/wisp-server");
-  const packageDir = path.join(installDir, "node_modules", ...WISP_SERVER_PACKAGE.split("/"));
   const configDir = path.join(home, ".config/wisp");
   /** The installed archive the service runs; it points into `versions/`. */
   const current = path.join(installDir, "current");
   return {
     installDir,
-    packageDir,
-    mainScript: path.join(packageDir, "server/main.js"),
-    cliScript: path.join(packageDir, "server/cli.js"),
+    /** Where servers set up from npm, before archives existed, ran from. */
+    packageDir: path.join(installDir, "node_modules", ...WISP_SERVER_PACKAGE.split("/")),
     versionsDir: path.join(installDir, "versions"),
     current,
     currentNode: path.join(current, "runtime/node"),
@@ -268,8 +262,8 @@ export function setupPaths(home: string) {
 type Track = (changes: Partial<ServerUpdateRecord>) => Promise<void>;
 
 /**
- * Installs and starts a Wisp server for the current account: the package under
- * `~/.local/lib/wisp-server`, a master key, `server.env`, the `wispctl`
+ * Installs and starts a Wisp server for the current account: the archive it
+ * runs from under `~/.local/lib/wisp-server`, a master key, `server.env`, the `wispctl`
  * command, and a systemd user service. Running it again keeps the key and
  * settings, and restarts the service only when something changed.
  *
@@ -344,45 +338,29 @@ async function setUp(
   if (options.port !== undefined && (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535)) {
     throw new Error("The port must be between 1 and 65535.");
   }
+  const { archive } = host;
+  if (!archive) {
+    throw new Error(
+      "This setup does not run from a server archive. Download the archive for this machine from a release and run its setup: https://github.com/gustmrg/wisp-bot/blob/main/docs/remote-server.md#from-a-server-archive",
+    );
+  }
 
-  // 1. The server, in a stable place: `npx` runs from a cache that may be cleared,
-  // and an extracted archive from wherever it was downloaded. Nothing the
-  // running server uses changes until the new version is in place and checked.
+  // 1. The server, in a stable place: an extracted archive runs from wherever
+  // it was downloaded. Nothing the running server uses changes until the new
+  // version is in place and checked. A server set up from npm reports the
+  // version it ran from there.
   const linked = (await readlink(paths.current).catch(() => undefined))?.replace(/^versions\//, "");
   const fromVersion = linked ?? (await installedVersion(paths.installDir));
   await track({ state: "preparing", ...(fromVersion ? { fromVersion } : {}) });
   const failedCheck = (await host.checkRuntime()).find(({ ok }) => !ok);
   if (failedCheck) {
     throw new Error(
-      `Wisp server ${host.archive?.manifest.version ?? host.version} cannot run on this machine: the ${failedCheck.name} check failed: ${failedCheck.error}`,
+      `Wisp server ${archive.manifest.version} cannot run on this machine: the ${failedCheck.name} check failed: ${failedCheck.error}`,
     );
   }
   stopIfCancelled();
-  let version: string;
-  if (host.archive) {
-    if (options.packageSpec !== undefined) {
-      throw new Error(
-        "--package installs the npm package. This setup runs from a server archive: run the setup of the archive you want instead.",
-      );
-    }
-    version = host.archive.manifest.version;
-    await installArchive(paths, host.archive, host, stopIfCancelled);
-  } else {
-    const installed = await installedVersion(paths.installDir);
-    const spec = options.packageSpec ?? `${WISP_SERVER_PACKAGE}@${host.version}`;
-    version = installed ?? host.version;
-    if (options.packageSpec !== undefined || installed !== host.version) {
-      host.progress(`Installing ${spec}…`);
-      version = await installPackage(paths.installDir, spec, host, options.signal, stopIfCancelled);
-      changed = true;
-    } else {
-      host.progress(`${WISP_SERVER_PACKAGE} ${version} is already installed.`);
-    }
-  }
-  // An archive brings its own Node.js; the npm package runs on the one that runs setup.
-  const runtime = host.archive
-    ? { nodePath: paths.currentNode, mainScript: paths.currentMainScript }
-    : { nodePath: host.nodePath, mainScript: paths.mainScript };
+  const { version } = archive.manifest;
+  await installArchive(paths, archive, host, stopIfCancelled);
 
   // 2. Settings. An existing server.env wins, apart from what was passed explicitly.
   const existingEnv = await readIfExists(paths.envFile);
@@ -422,19 +400,11 @@ async function setUp(
   changed = (await writeIfChanged(paths.envFile, env, 0o600)) || changed;
 
   // 4. `wispctl`, for the person and for the desktop app's pairing over SSH.
-  const shim = `#!/bin/sh\n# Written by the Wisp server setup; run it again to update.\nexec ${
-    host.archive ? shellQuote(paths.currentWispctl) : `${shellQuote(host.nodePath)} ${shellQuote(paths.cliScript)}`
-  } "$@"\n`;
+  const shim = `#!/bin/sh\n# Written by the Wisp server setup; run it again to update.\nexec ${shellQuote(paths.currentWispctl)} "$@"\n`;
   await mkdir(path.dirname(paths.wispctl), { recursive: true });
   await writeIfChanged(paths.wispctl, shim, 0o755);
   if (!(host.env.PATH ?? "").split(path.delimiter).includes(path.dirname(paths.wispctl))) {
     warnings.push(`Add ${path.dirname(paths.wispctl)} to your PATH to run wispctl from a terminal.`);
-  }
-  // nvm, fnm, and the like keep each Node.js version in its own directory under the home.
-  if (!host.archive && !path.relative(host.home, host.nodePath).startsWith("..")) {
-    warnings.push(
-      `The server runs ${host.nodePath}. After updating or removing that Node.js version, run \`npx ${WISP_SERVER_PACKAGE} setup\` again.`,
-    );
   }
 
   const base = {
@@ -453,18 +423,14 @@ async function setUp(
   // Another archive version ran on this data: switching to this one is a
   // transaction that can be rolled back. Otherwise `current` moves now.
   const transaction =
-    host.archive !== undefined &&
-    options.service &&
-    linked !== undefined &&
-    linked !== version &&
-    (await coveredFiles(dataDirectory)).length > 0;
-  if (host.archive && !transaction) changed = (await pointCurrentAt(paths, version)) || changed;
+    options.service && linked !== undefined && linked !== version && (await coveredFiles(dataDirectory)).length > 0;
+  if (!transaction) changed = (await pointCurrentAt(paths, version)) || changed;
 
   if (!options.service) {
     return {
       ...base,
       service: "skipped",
-      startCommand: `WISP_MASTER_KEY_FILE=${shellQuote(keyFile)} WISP_DATA_DIR=${shellQuote(dataDirectory)} WISP_PORT=${port}${web ? " WISP_WEB=1" : ""} ${shellQuote(runtime.nodePath)} ${shellQuote(runtime.mainScript)}`,
+      startCommand: `WISP_MASTER_KEY_FILE=${shellQuote(keyFile)} WISP_DATA_DIR=${shellQuote(dataDirectory)} WISP_PORT=${port}${web ? " WISP_WEB=1" : ""} ${shellQuote(paths.currentNode)} ${shellQuote(paths.currentMainScript)}`,
     };
   }
 
@@ -490,7 +456,7 @@ async function setUp(
     );
   }
   stopIfCancelled();
-  const unit = renderUnit(runtime.nodePath, runtime.mainScript, paths.envFile);
+  const unit = renderUnit(paths.currentNode, paths.currentMainScript, paths.envFile);
   await mkdir(path.dirname(paths.unitFile), { recursive: true });
   changed = (await writeIfChanged(paths.unitFile, unit, 0o644)) || changed;
   const reload = await systemctl("daemon-reload");
@@ -546,7 +512,7 @@ async function setUp(
     if (!wasActive) await systemctl("disable", "--now", SERVICE_NAME);
     throw error;
   }
-  if (host.archive) await tidyInstall(paths, [version, fromVersion], host);
+  await tidyInstall(paths, [version, fromVersion], host);
   const pairingCode = options.pair ? await host.pairingCode(dataDirectory) : undefined;
   return { ...base, service, ...(runningVersion ? { runningVersion } : {}), ...(pairingCode ? { pairingCode } : {}) };
 }
@@ -754,61 +720,6 @@ async function pointCurrentAt(paths: ReturnType<typeof setupPaths>, version: str
   return true;
 }
 
-/**
- * Installs the npm package into a staging prefix inside `installDir`, then
- * moves it into place, so a failed or interrupted `npm install` leaves the
- * installed server as it was. Resolves with the version installed.
- */
-async function installPackage(
-  installDir: string,
-  spec: string,
-  host: SetupHost,
-  signal: AbortSignal | undefined,
-  stopIfCancelled: () => void,
-): Promise<string> {
-  await mkdir(installDir, { recursive: true });
-  const staging = await mkdtemp(path.join(installDir, ".npm-staging-"));
-  try {
-    const result = await host.run(
-      "npm",
-      ["install", "--prefix", staging, "--no-audit", "--no-fund", "--loglevel=error", spec],
-      { ...host.env, PATH: `${path.dirname(host.nodePath)}${path.delimiter}${host.env.PATH ?? ""}` },
-      NPM_TIMEOUT_MS,
-      signal,
-    );
-    stopIfCancelled();
-    if (result.code !== 0) throw new Error(explainInstallFailure(spec, result));
-    const version = await installedVersion(staging);
-    if (!version) throw new Error(`Installing ${spec} left an incomplete package. Run the setup again.`);
-    await pruneUnusedClaudeSdkBinaries(staging);
-    for (const name of ["node_modules", "package.json", "package-lock.json"]) {
-      if (!(await exists(path.join(staging, name)))) continue;
-      const target = path.join(installDir, name);
-      await rename(target, path.join(staging, `${name}.previous`)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      await rename(path.join(staging, name), target);
-    }
-    return version;
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
-}
-
-/** Claude Code Wisps run the person's own `claude`; remove unused SDK platform binary packages. */
-export async function pruneUnusedClaudeSdkBinaries(installRoot: string): Promise<void> {
-  const packageDir = path.join(installRoot, "node_modules", ...WISP_SERVER_PACKAGE.split("/"));
-  const roots = [path.join(installRoot, "node_modules"), path.join(packageDir, "node_modules")];
-  for (const modulesDir of roots) {
-    const scopeDir = path.join(modulesDir, "@anthropic-ai");
-    for (const entry of await readdir(scopeDir).catch(() => [])) {
-      if (/^claude-agent-sdk-/.test(entry)) {
-        await rm(path.join(scopeDir, entry), { recursive: true, force: true });
-      }
-    }
-  }
-}
-
 /** The version installed in `installDir`, only when the install is complete: an interrupted `npm install` must be repeated. */
 async function installedVersion(installDir: string): Promise<string | undefined> {
   const packageDir = path.join(installDir, "node_modules", ...WISP_SERVER_PACKAGE.split("/"));
@@ -889,20 +800,6 @@ export function explainSystemdFailure(result: CommandResult): string {
     return `The systemd user session is not running (${detail}). Log in to this account once, or run \`sudo loginctl enable-linger $USER\`, then run the setup again.`;
   }
   return `systemd could not start the service: ${detail || `exit code ${result.code}`}`;
-}
-
-function explainInstallFailure(spec: string, result: CommandResult): string {
-  const text = result.stderr;
-  if (result.code === 127) return "npm was not found next to Node.js. Install npm, then run the setup again.";
-  if (/E404|404 Not Found/i.test(text)) {
-    return `${spec} is not published on npm. Check the version, or install another one with --package.`;
-  }
-  if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|network/i.test(text)) {
-    return `npm could not reach the registry. Check this machine's internet access and run the setup again.`;
-  }
-  if (/EACCES/i.test(text)) return "npm could not write to ~/.local/lib. Check that you own your home directory.";
-  const detail = text.trim().split("\n").slice(-3).join(" ");
-  return `Installing ${spec} failed${detail ? `: ${detail}` : "."}`;
 }
 
 export function normalizeOrigin(value: string): string {

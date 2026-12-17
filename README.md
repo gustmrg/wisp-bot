@@ -86,8 +86,7 @@ closed, and connect from desktop, browser, or phone:
   `arm64`) and rolls back automatically if a future update cannot open your
   data.
 - **From the command line:** paste the install command from
-  **Settings → Connections → How to set up a Wisp server**, run
-  `npx @gustmrg/wisp-server setup`, install a
+  **Settings → Connections → How to set up a Wisp server**, install a
   [server archive](docs/remote-server.md#from-a-server-archive), or deploy with
   [Docker](docs/remote-server.md#docker).
 

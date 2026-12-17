@@ -5,7 +5,7 @@ tools. The desktop app is always its client. On **This computer**, the app
 starts the server as a child process and talks to it exactly as it talks to a
 server on another machine.
 
-Run the server by itself on a Linux machine (`npx @gustmrg/wisp-server setup`)
+Run the server by itself on a Linux machine ([Install](#install))
 and Wisps keep working when no client is connected: closing a client only
 closes its connection. The desktop
 app connects to such a server over SSH or a private HTTPS address; see
@@ -164,19 +164,20 @@ again opens its window.
 
 ## Install
 
-You need a Linux machine with systemd and internet access. Install the server
-with npm, which needs Node.js 22.19 or later, or from a
-[server archive](#from-a-server-archive), which brings its own Node.js. With
-npm, run this on the machine, as the account that should own the Wisps:
+You need a Linux machine on x64 or arm64 with systemd, glibc 2.28 or later,
+and access to github.com. It does not need Node.js: the server ships as a
+[server archive](#from-a-server-archive) that brings its own. Install it
+[from the desktop app](#from-the-desktop-app), which also updates it, or run
+an archive's setup on the machine, as the account that should own the Wisps:
 
 ```sh
-npx @gustmrg/wisp-server setup
+wisp-server-<version>-linux-<arch>/bin/wispctl setup
 ```
 
 It installs the server, starts it, and prints what to do next, including a
 pairing code. In detail, it:
 
-1. installs `@gustmrg/wisp-server` in `~/.local/lib/wisp-server`;
+1. copies the archive to `~/.local/lib/wisp-server/versions/<version>`;
 2. creates the master key `~/.config/wisp/master.key` (mode 0600) and
    `~/.config/wisp/server.env`, which holds the settings below;
 3. writes `~/.local/bin/wispctl`, the administrative command;
@@ -191,13 +192,10 @@ be entered again. The server refuses a key file that other accounts can read.
 Without a key the server still starts, but every credential save fails with
 `secure_storage_unavailable`.
 
-Run it again whenever you like: it keeps the key and your settings, skips
-what is already installed, and restarts the service only when something
-changed. To update, run the newest version, which installs itself:
-
-```sh
-npx @gustmrg/wisp-server@latest setup
-```
+Run `wispctl setup` again whenever you like: it keeps the key and your
+settings, skips what is already installed, and restarts the service only when
+something changed. To update, run the setup of a newer archive, or choose
+**Install or update the server** in the desktop app.
 
 | Option | Effect |
 | --- | --- |
@@ -205,7 +203,6 @@ npx @gustmrg/wisp-server@latest setup
 | `--public-origin URL` | The `https://` address of a private proxy; see [browser or phone](#use-wisp-in-a-browser-or-on-your-phone) |
 | `--web`, `--no-web` | Serve the browser app, or stop serving it; see [browser or phone](#use-wisp-in-a-browser-or-on-your-phone) |
 | `--data-dir DIR` | Where the server keeps its data (default `~/.local/share/wisp`) |
-| `--package SPEC` | Install this npm package, tarball, or folder instead of the matching version |
 | `--no-service` | Only install the files, and print the command that starts the server |
 | `--no-pair` | Do not print a pairing code |
 | `--json` | Print the result as JSON; progress goes to stderr |
@@ -242,7 +239,7 @@ tar -xzf "wisp-server-$version-linux-$arch.tar.gz"
 "wisp-server-$version-linux-$arch/bin/wispctl" setup
 ```
 
-The setup takes the same options as above, except `--package`. It copies the
+The setup takes the options above. It copies the
 archive to `~/.local/lib/wisp-server/versions/<version>` and points
 `~/.local/lib/wisp-server/current` at it; the service and `wispctl` run
 through `current`, with the archive's Node.js. The downloaded folder can be
@@ -285,17 +282,18 @@ left are removed. The machine needs Linux on x64 or arm64 with glibc 2.28 or
 later, `curl` or `wget`, `sha256sum` or `shasum`, and access to github.com; it
 does not need Node.js. When something is missing, the app says what.
 
-A server installed from npm moves to the archive on its next update. The
+Until v0.39.0, the server was also published to npm. A server installed from
+npm moves to the archive on its next update. The
 master key, `server.env`, the data directory with its paired devices, and the
 service's options stay; the npm files are removed once the service runs the
 archive. Of the archive versions, the running one and the one before it are
 kept. The setup refuses to start the service while another Wisp server, such
 as one started by hand, uses the same data directory.
 
-A development build of the app carries no archive hashes and installs the npm
-package instead, which needs Node.js and npm in the `PATH` of non-interactive
-SSH commands. **Cancel setup**, or choosing another connection, stops it, also
-on the machine; what was already installed stays, and a service not yet
+A development build of the app carries no archive hashes, so it cannot
+install a server; use a released version of the app, or install an archive by
+hand. **Cancel setup**, or choosing another connection, stops it, also on the
+machine; what was already installed stays, and a service not yet
 started is left alone.
 
 ### How an update is confirmed
@@ -308,9 +306,9 @@ before finishing. It holds versions and times, never credentials. Only one
 setup runs at a time; a second one stops and says which process runs.
 
 Before the service restarts, the setup checks that the new version runs on the
-machine (`wispctl version --check`). The npm package installs into a staging
-folder first, so a failed `npm install` leaves the installed server as it was.
-After the restart, the setup checks that the server answers at the new
+machine (`wispctl version --check`). The archive is copied into a staging
+folder first, so a failed copy leaves the installed server as it was. After
+the restart, the setup checks that the server answers at the new
 version.
 
 The desktop app gives each update an ID and keeps it until it learns how the
@@ -360,8 +358,8 @@ layout can still read the data (see [Back up and restore](#back-up-and-restore))
 The file `.update-transaction.json` in the data directory says how far an
 update got. If the machine or the setup stops halfway, the next setup or the
 next server start, whichever version it is, finishes the rollback before it
-opens the data. A server installed from npm, and the move from npm to an
-archive, update without a copy, as before.
+opens the data. The move from an npm install to an archive updates without a
+copy.
 
 ### Settings
 

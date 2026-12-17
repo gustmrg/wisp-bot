@@ -1,4 +1,4 @@
-# @gustmrg/wisp-server
+# Wisp server
 
 The headless server of [Wisp Bot](https://github.com/gustmrg/wisp-bot), an
 open-source desktop app that gives you a squad of AI agents (your Wisps) that
@@ -11,16 +11,23 @@ the server also serves the app to browsers, which you can install on a phone.
 
 ## Requirements
 
-- Linux with systemd (for the service; see `--no-service` otherwise)
-- Node.js 22.19 or later, with npm. Without them, install from a
-  [server archive](https://github.com/gustmrg/wisp-bot/blob/main/docs/remote-server.md#from-a-server-archive),
-  which brings its own Node.js.
+- Linux on x64 or arm64 with glibc 2.28 or later, and systemd (for the
+  service; see `--no-service` otherwise). The server archive brings its own
+  Node.js.
 - Your own model provider keys, which you add in the app
 
 ## Install
 
+The desktop app installs the server for you. Add the machine under
+**Settings → Connections** with the SSH option, then choose
+**Install the Wisp server**. Without SSH from your computer, expand
+**How to set up a Wisp server** there, choose **Copy command**, and paste it
+into a terminal on the machine. To install a
+[server archive](https://github.com/gustmrg/wisp-bot/blob/main/docs/remote-server.md#from-a-server-archive)
+by hand, run its setup:
+
 ```sh
-npx @gustmrg/wisp-server setup
+wisp-server-<version>-linux-<arch>/bin/wispctl setup
 ```
 
 For the current account, and without `sudo`, this:
@@ -34,17 +41,10 @@ For the current account, and without `sudo`, this:
   turns on linger, when the system allows it, so it keeps running after you
   log out
 
-Run it again whenever you like: it keeps the key and your settings, and
-restarts the service only when something changed. To update, run the newest
-version:
-
-```sh
-npx @gustmrg/wisp-server@latest setup
-```
-
-The desktop app can also do this for you: add the machine under
-**Settings → Connections** with the SSH option, then choose
-**Install the Wisp server**.
+Run `wispctl setup` again whenever you like: it keeps the key and your
+settings, and restarts the service only when something changed. To update,
+choose **Install or update the server** in the app, or run the setup of a
+newer archive.
 
 ### Options
 
@@ -54,7 +54,6 @@ The desktop app can also do this for you: add the machine under
 | `--public-origin URL` | The `https://` address of a private proxy such as Tailscale Serve |
 | `--web`, `--no-web` | Serve the browser app, or stop serving it (off on a new server) |
 | `--data-dir DIR` | Where the server keeps its data (default `~/.local/share/wisp`) |
-| `--package SPEC` | Install this npm package, tarball, or folder instead of the matching version |
 | `--no-service` | Only install the files, and print the command that starts the server |
 | `--no-pair` | Do not print a pairing code |
 | `--json` | Print the result as JSON; progress goes to stderr |
