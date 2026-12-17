@@ -694,7 +694,11 @@ describe("ConnectionGate", () => {
   });
 
   it("asks where Wisps run on a new installation, and goes back from the server step", async () => {
-    const fresh: ConnectionsView = { ...view({ phase: "choosing" }, "local"), profiles: profiles.slice(0, 1) };
+    const fresh: ConnectionsView = {
+      ...view({ phase: "choosing" }, "local"),
+      profiles: profiles.slice(0, 1),
+      serverInstallCommand: "sh -c 'install the archive'",
+    };
     const { api } = bridge(fresh);
     render(
       <ConnectionGate>
@@ -715,6 +719,13 @@ describe("ConnectionGate", () => {
       "href",
       "https://github.com/gustmrg/wisp-bot/blob/main/docs/remote-server.md",
     );
+    // userEvent installs its own clipboard, so the stub goes in after it.
+    const user = userEvent.setup();
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await user.click(screen.getByRole("button", { name: "Copy command" }));
+    expect(writeText).toHaveBeenCalledWith("sh -c 'install the archive'");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Where Wisps run" }));
     expect(screen.getByRole("heading", { name: "Where should your Wisps run?" })).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Host" })).toBeNull();

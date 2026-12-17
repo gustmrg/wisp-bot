@@ -85,7 +85,9 @@ closed, and connect from desktop, browser, or phone:
   downloads a self-contained server archive with Node.js included (for `x64` or
   `arm64`) and rolls back automatically if a future update cannot open your
   data.
-- **From the command line:** run `npx @gustmrg/wisp-server setup`, install a
+- **From the command line:** paste the install command from
+  **Settings → Connections → How to set up a Wisp server**, run
+  `npx @gustmrg/wisp-server setup`, install a
   [server archive](docs/remote-server.md#from-a-server-archive), or deploy with
   [Docker](docs/remote-server.md#docker).
 

@@ -89,6 +89,8 @@ export interface ConnectionManagerOptions {
   readServerUpdate(profile: SshConnectionProfile, updateId: string): Promise<ServerUpdateRecord | undefined>;
   /** The version this app installs on a server. */
   appVersion: string;
+  /** What `ConnectionsView.serverInstallCommand` holds. */
+  serverInstallCommand?: string;
   /** Does what the local server asks on this computer's screen. */
   onHostRequest(request: HostRequest): Promise<HostResponse>;
   /** Shows a native multi-file picker; resolves with absolute paths, empty when dismissed. */
@@ -292,6 +294,7 @@ export class ConnectionManager {
       secureStorageAvailable: store.secureStorageAvailable,
       environments,
       ...(this.sshPrompts[0] ? { sshPrompt: this.sshPrompts[0].view } : {}),
+      ...(this.options.serverInstallCommand ? { serverInstallCommand: this.options.serverInstallCommand } : {}),
     };
   }
 

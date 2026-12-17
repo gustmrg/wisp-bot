@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
-import { ExternalLinkIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 
 export const SERVER_GUIDE_URL = "https://github.com/gustmrg/wisp-bot/blob/main/docs/remote-server.md";
 
@@ -8,6 +10,32 @@ function Commands({ children }: { children: string }) {
     <pre className="mt-1.5 overflow-x-auto rounded-lg bg-muted px-2.5 py-2 font-mono text-xs leading-relaxed">
       {children}
     </pre>
+  );
+}
+
+function InstallCommand({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mt-1.5">
+      <pre className="max-h-40 overflow-auto rounded-lg bg-muted px-2.5 py-2 font-mono text-xs leading-relaxed">
+        {command}
+      </pre>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="mt-1.5"
+        onClick={() =>
+          void navigator.clipboard?.writeText(command).then(
+            () => setCopied(true),
+            () => undefined,
+          )
+        }
+      >
+        {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+        {copied ? "Copied" : "Copy command"}
+      </Button>
+    </div>
   );
 }
 
@@ -24,21 +52,31 @@ function Step({ title, children }: { title: string; children: ReactNode }) {
  * The short version of docs/remote-server.md: what to run on a Linux machine
  * so this app can connect to it. Collapsed until asked for.
  */
-export function ServerSetupGuide() {
+export function ServerSetupGuide({ installCommand }: { installCommand: string | undefined }) {
   return (
     <details className="mt-3 rounded-xl border border-border px-3 py-2.5 text-sm text-dim">
       <summary className="cursor-pointer text-base font-medium text-foreground">How to set up a Wisp server</summary>
       <ol className="mt-3 flex list-decimal flex-col gap-3 pl-5 leading-relaxed">
         <Step title="Install it on a Linux machine">
-          It needs systemd. Download the server archive for the machine from the release, which brings its own Node.js,
-          and run its setup (see the server guide); or, with Node.js 22.19 or later and npm, run one command. The setup
-          installs the server, creates its master key, and starts it as a service. Keep a copy of the key it reports.
-          <Commands>{`npx @gustmrg/wisp-server setup`}</Commands>
+          It needs Linux on x64 or arm64 with systemd and glibc 2.28 or later, curl or wget, and access to github.com;
+          not Node.js.{" "}
+          {installCommand ? (
+            <>
+              Paste this command into a terminal on the machine, as the account that should own the Wisps. It downloads
+              this version of the server, checks it, and runs its setup, which creates the master key, starts the server
+              as a service, and prints a pairing code. Keep a copy of the key it reports.
+              <InstallCommand command={installCommand} />
+            </>
+          ) : (
+            <>
+              This development build carries no server archive hashes, so download a server archive from a release and
+              run its setup as the server guide describes.
+            </>
+          )}
           <p className="mt-1.5">
             Or skip the terminal: run <code>ssh myserver</code> once so this computer trusts its host key, add the
             machine here with the SSH option, and save. Then open it with its settings button and choose{" "}
-            <span className="text-foreground">Install or update the server</span>. The machine needs Linux on x64 or
-            arm64 with glibc 2.28 or later, curl or wget, and access to github.com; not Node.js.
+            <span className="text-foreground">Install or update the server</span>.
           </p>
         </Step>
         <Step title="Connect">

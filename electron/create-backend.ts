@@ -26,6 +26,7 @@ import type { SshAskpass } from "./connections/ssh-askpass.js";
 import type { SshInteraction } from "./connections/ssh-auth.js";
 import {
   installRemoteServer,
+  manualInstallCommand,
   readServerUpdate,
   type InstallOutcome,
   type InstallStep,
@@ -195,6 +196,9 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
       install(profile, onProgress, signal, await getSshInteraction(), updateId),
     readServerUpdate: async (profile, updateId) => readUpdate(profile, updateId, await getSshInteraction()),
     appVersion: host.appVersion,
+    ...(host.serverArchives
+      ? { serverInstallCommand: manualInstallCommand(host.appVersion, host.serverArchives) }
+      : {}),
     deviceName: host.deviceName,
     broadcast,
     logger: host.logger,
