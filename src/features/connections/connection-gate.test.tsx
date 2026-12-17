@@ -353,7 +353,7 @@ describe("ConnectionGate", () => {
           fromVersion: "0.0.1",
           steps: [
             { id: "download", state: "done", startedAt: 1_000, endedAt: 3_000 },
-            { id: "install", state: "active", startedAt: Date.now(), detail: "Installing @gustmrg/wisp-server…" },
+            { id: "install", state: "active", startedAt: Date.now(), detail: "Installing Wisp server 1.0.0…" },
             { id: "service", state: "pending" },
             { id: "connect", state: "pending" },
           ],
@@ -368,7 +368,7 @@ describe("ConnectionGate", () => {
     expect(await screen.findByRole("heading", { name: "Updating Home server" })).toBeVisible();
     const steps = screen.getByRole("list", { name: "Steps" });
     expect(steps).toHaveTextContent(/Done: Download wisp-server.*2\.0s/);
-    expect(steps).toHaveTextContent(/In progress: Install wisp-server.*Installing @gustmrg\/wisp-server…/);
+    expect(steps).toHaveTextContent(/In progress: Install wisp-server.*Installing Wisp server 1\.0\.0…/);
     // An update says where running Wisps stop.
     expect(steps).toHaveTextContent(/Restart the service.*Running Wisps stop here/);
     await userEvent.click(screen.getByRole("button", { name: "Cancel update" }));

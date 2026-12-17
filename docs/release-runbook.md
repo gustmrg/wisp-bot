@@ -29,8 +29,7 @@ The Windows installer is not code-signed. SmartScreen warns on its first launch,
    2. runs lint, formatting, typecheck, tests, build, the production audit, and the SBOM against the bumped tree, while it builds and smoke-tests both Linux server archives and packages Linux (on `ubuntu-latest`) and Windows (on `windows-latest`);
    3. commits `chore(release): prepare vX.Y.Z` to `main` and pushes it with the `vX.Y.Z` tag in one atomic push;
    4. creates the GitHub release as a draft, uploads every Linux and Windows artifact, update feed, server archive, SBOM, and `SHA256SUMS.txt`, and publishes it immediately so installs never see a partial release;
-   5. pushing the `vX.Y.Z` tag triggers the separate **Publish server** workflow to publish `@gustmrg/wisp-server` to npm without blocking the desktop release (see [The server package on npm](#the-server-package-on-npm));
-   6. starts the separate **macOS release** workflow, which adds the macOS app to the release (see [The macOS app](#the-macos-app)).
+   5. starts the separate **macOS release** workflow, which adds the macOS app to the release (see [The macOS app](#the-macos-app)).
 4. Download the artifacts and check them against `SHA256SUMS.txt`. The macOS files and their lines appear once **macOS release** finishes.
 
 `main` only takes pull requests. The release job pushes with the write deploy key stored in the `RELEASE_DEPLOY_KEY` secret, and **Deploy keys** are the only bypass actor of the `main` ruleset. If that secret or the bypass is missing, the push is rejected with `GH013: Repository rule violations` and nothing is committed or tagged. To rotate the key, add a new write deploy key, replace the secret, then delete the old key.
@@ -43,7 +42,7 @@ A beta puts what `main` holds in front of real installs before it becomes a rele
 
 1. Merge the changes into `main` and make sure CI passes.
 2. Run **Desktop release** from `main` with **version** set to `beta`. The workflow picks the next minor version's next beta: with `main` at `0.18.0`, that is `0.19.0-beta.1`, then `0.19.0-beta.2`. An exact version such as `0.19.0-beta.5` works too. Only `-beta.N` versions are accepted.
-3. The workflow runs the same gates and packaging as a release. It then commits the version on top of `main`, tags it, and pushes only the tag, so `main` does not take the beta's version. The GitHub release is marked as a prerelease, its notes list what changed since the version before it, and the server goes to npm under the `beta` dist-tag.
+3. The workflow runs the same gates and packaging as a release. It then commits the version on top of `main`, tags it, and pushes only the tag, so `main` does not take the beta's version. The GitHub release is marked as a prerelease, and its notes list what changed since the version before it.
 4. Repeat as more changes land. When the betas hold up, [publish a release](#publish-a-release) with `minor`.
 
 To try one branch on its own, run the workflow from that branch with `beta` and **preview_branch** checked. Without it, a beta from a branch other than `main` fails. Such a beta carries none of the fixes on `main` that the branch lacks, so keep it for changes too risky to merge first.
@@ -66,25 +65,9 @@ If it fails or waits too long, run **macOS release** from `main` with **tag** se
 
 To package locally, `npm run dist` builds installers for the current OS and `npm run dist:dir` builds an unpacked app. Both write to `release/` and never publish anything.
 
-## The server package on npm
-
-`@gustmrg/wisp-server` is the headless server that `npx @gustmrg/wisp-server setup` installs by hand, and that development desktop builds install over SSH. Packaged desktop releases install the matching [server archive](#server-archives) from GitHub Releases instead, so publishing to npm does not block the desktop release.
-
-The separate **Publish server** workflow (`.github/workflows/publish-server.yml`) runs automatically whenever **Desktop release** pushes a `vX.Y.Z` or `vX.Y.Z-beta.N` tag, and can also be run manually with a tag input. It verifies that `package.json` matches the tag, builds `npm run package:server`, updates npm to 11.5.1 or later, and runs `npm publish --provenance`. Prereleases (`-beta.1`) get the `beta` dist-tag, so `npx @gustmrg/wisp-server` never runs one. The package's page on npm shows `server/README.md`.
-
-If the workflow fails, the desktop release and server archives are already live: fix the cause and re-run **Publish server** (or dispatch it with the release tag). A re-run exits cleanly when the version is already on npm, since npm refuses a version published twice.
-
-### Authentication
-
-npm authenticates the job with **trusted publishing**: an OIDC identity of this repository's `publish-server.yml`, with no secret to store or renew. npm only lets a package that already exists use it, so the first version is published with a token:
-
-1. The account `gustmrg` owns the `@gustmrg` scope. Turn on two-factor authentication for it.
-2. **First release only:** on npmjs.com, create a granular access token (**Access Tokens → Generate New Token**) with read and write access to packages, **Bypass 2FA** checked (CI cannot answer a 2FA prompt), and a short expiration. Store it as the repository secret `NPM_TOKEN`, then run the release.
-3. Once the version is on npm, open the package's **Settings → Trusted Publisher**, choose GitHub Actions, and enter the repository `gustmrg/wisp-bot` and the workflow `publish-server.yml`. Then delete the `NPM_TOKEN` secret and revoke the token on npm.
-
-Later releases need nothing else. npm prefers the OIDC identity when it is available, so a token left behind is unused, but it remains a credential that can publish; revoke it.
-
 ## Server archives
+
+The server ships only as these archives. Until v0.39.0 it was also published to npm as `@gustmrg/wisp-server`; that package is deprecated and gets no new versions.
 
 The **server-archive** job builds `wisp-server-<version>-linux-x64.tar.gz` and
 `wisp-server-<version>-linux-arm64.tar.gz` on a runner of each processor, with

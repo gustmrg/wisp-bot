@@ -1,5 +1,6 @@
 {
   "name": "@gustmrg/wisp-server",
+  "private": true,
   "version": "0.0.0",
   "description": "Headless Wisp server: the Wisp backend behind authenticated HTTP.",
   "license": "MIT",
@@ -23,10 +24,6 @@
   "bin": {
     "wisp-server": "server/cli.js",
     "wispctl": "server/cli.js"
-  },
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
   },
   "scripts": {
     "start": "node server/main.js"

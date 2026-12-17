@@ -388,7 +388,7 @@ export function explainPairingFailure(
     (exitCode === 127 && !/node/i.test(stderr))
   ) {
     return new FatalTransportError(
-      `wispctl is not installed on ${host}, or not in ~/.local/bin. Choose “Install the Wisp server” to set it up, or run \`npx @gustmrg/wisp-server setup\` there. ${manual}`,
+      `wispctl is not installed on ${host}, or not in ~/.local/bin. Choose “Install the Wisp server” to set it up, or paste the install command from “How to set up a Wisp server” there. ${manual}`,
       "not_installed",
       details,
     );
@@ -402,7 +402,7 @@ export function explainPairingFailure(
   }
   if (/Cannot find module/i.test(stderr)) {
     return new FatalTransportError(
-      `The Wisp server files are missing on ${host}. Choose “Install the Wisp server” to set it up again, or run \`npx @gustmrg/wisp-server setup\` there.`,
+      `The Wisp server files are missing on ${host}. Choose “Install the Wisp server” to set it up again.`,
       "not_installed",
       details,
     );

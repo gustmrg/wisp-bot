@@ -14,7 +14,6 @@ import {
   normalizeOrigin,
   parseEnvFile,
   probeAddress,
-  pruneUnusedClaudeSdkBinaries,
   renderEnvFile,
   renderUnit,
   runSetup,
@@ -42,9 +41,8 @@ async function machine(respond: (command: string, args: readonly string[]) => Pa
   const progress: string[] = [];
   let healthy = true;
   let active = false;
-  let npmVersion = "1.2.3";
   let answers: string | undefined;
-  /** What the service runs since its last restart: the archive `current` points at, or the npm package. */
+  /** What the service runs since its last restart: the archive `current` points at. */
   let running: string | undefined;
   let runtimeOk = true;
   /** A server started by hand on the same data directory, outside the service. */
@@ -58,28 +56,14 @@ async function machine(respond: (command: string, args: readonly string[]) => Pa
     uid: 1000,
     platform: "linux",
     env: { PATH: "/usr/bin" },
-    nodePath: "/usr/bin/node",
     version: "1.2.3",
-    run: async (command, args, env) => {
+    archive: await archiveOf("1.2.3"),
+    run: async (command, args) => {
       calls.push([command, ...args].join(" "));
-      if (command === "npm") {
-        // What `npm install --prefix` leaves behind.
-        const prefix = args[args.indexOf("--prefix") + 1]!;
-        const packageDir = path.join(prefix, path.relative(paths.installDir, paths.packageDir));
-        await mkdir(path.join(packageDir, "server"), { recursive: true });
-        await writeFile(path.join(packageDir, "package.json"), JSON.stringify({ version: npmVersion }));
-        await writeFile(path.join(packageDir, "server/main.js"), "");
-        // The directory of the running Node.js comes first.
-        expect(env.PATH).toMatch(/\/bin:\/usr\/bin$/);
-      }
       if (command === "systemctl" && args.includes("stop")) active = false;
       if (command === "systemctl" && (args.includes("restart") || args.includes("start"))) {
         active = true;
-        const link = await readlink(paths.current).catch(() => undefined);
-        running = link
-          ? path.basename(link)
-          : (JSON.parse(await readFile(path.join(paths.packageDir, "package.json"), "utf8")) as { version: string })
-              .version;
+        running = path.basename(await readlink(paths.current));
         listening = Number(parseEnvFile(await readFile(paths.envFile, "utf8")).get("WISP_PORT"));
       }
       if (command === "systemctl" && args.includes("is-active")) return { ...ok, code: active ? 0 : 3 };
@@ -117,7 +101,6 @@ async function machine(respond: (command: string, args: readonly string[]) => Pa
     progress,
     probed,
     setHealthy: (value: boolean) => void (healthy = value),
-    setNpmVersion: (value: string) => void (npmVersion = value),
     setAnswers: (value: string | undefined) => void (answers = value),
     setRuntimeOk: (value: boolean) => void (runtimeOk = value),
     setForeignServer: (value: string | undefined) => void (foreignServer = value),
@@ -126,16 +109,14 @@ async function machine(respond: (command: string, args: readonly string[]) => Pa
 }
 
 describe("runSetup", () => {
-  it("installs the package, creates the key and files, and starts the service", async () => {
+  it("installs the archive, creates the key and files, and starts the service with the archive's Node.js", async () => {
     const { host, paths, calls } = await machine();
     const result = await runSetup(options, host);
 
-    expect(calls[0]).toMatch(
-      new RegExp(
-        `^npm install --prefix ${paths.installDir}/\\.npm-staging-\\w+ --no-audit --no-fund --loglevel=error @gustmrg/wisp-server@1\\.2\\.3$`,
-      ),
-    );
-    expect(await readdir(paths.installDir)).toEqual(["node_modules"]);
+    expect((await readdir(paths.installDir)).sort()).toEqual(["current", "versions"]);
+    expect(await readlink(paths.current)).toBe("versions/1.2.3");
+    expect(await readFile(path.join(paths.versionsDir, "1.2.3/.install-complete"), "utf8")).toBe("1.2.3");
+    expect(await readFile(paths.currentMainScript, "utf8")).toBe("");
     expect(calls.filter((call) => call.startsWith("systemctl"))).toEqual([
       "systemctl --user is-active --quiet wisp",
       "systemctl --user daemon-reload",
@@ -155,9 +136,9 @@ describe("runSetup", () => {
     expect((await stat(paths.keyFile)).size).toBe(32);
     expect((await stat(paths.envFile)).mode & 0o777).toBe(0o600);
     expect((await stat(paths.wispctl)).mode & 0o777).toBe(0o755);
-    expect(await readFile(paths.wispctl, "utf8")).toContain(`exec /usr/bin/node ${paths.cliScript} "$@"`);
+    expect(await readFile(paths.wispctl, "utf8")).toContain(`exec ${paths.currentWispctl} "$@"`);
     const unit = await readFile(paths.unitFile, "utf8");
-    expect(unit).toContain(`ExecStart=/usr/bin/node ${paths.mainScript}`);
+    expect(unit).toContain(`ExecStart=${paths.currentNode} ${paths.currentMainScript}`);
     expect(unit).toContain(`EnvironmentFile=${paths.envFile}`);
     expect(parseEnvFile(await readFile(paths.envFile, "utf8"))).toEqual(
       new Map([
@@ -168,33 +149,6 @@ describe("runSetup", () => {
       ]),
     );
     expect(result.web).toBe(false);
-  });
-
-  it("prunes unused Claude Agent SDK platform binary packages after npm install", async () => {
-    const { host, paths } = await machine();
-    const baseRun = host.run;
-    await runSetup(
-      { ...options, pair: false },
-      {
-        ...host,
-        run: async (command, args, env, timeout, signal) => {
-          const result = await baseRun(command, args, env, timeout, signal);
-          if (command === "npm") {
-            const prefix = args[args.indexOf("--prefix") + 1]!;
-            const scopeDir = path.join(prefix, "node_modules/@anthropic-ai");
-            await mkdir(path.join(scopeDir, "claude-agent-sdk"), { recursive: true });
-            await writeFile(path.join(scopeDir, "claude-agent-sdk/package.json"), "{}");
-            await mkdir(path.join(scopeDir, "claude-agent-sdk-linux-x64"), { recursive: true });
-            await writeFile(path.join(scopeDir, "claude-agent-sdk-linux-x64/cli"), "");
-            await mkdir(path.join(scopeDir, "claude-agent-sdk-darwin-arm64"), { recursive: true });
-          }
-          return result;
-        },
-      },
-    );
-
-    const installedScope = path.join(paths.installDir, "node_modules/@anthropic-ai");
-    expect(await readdir(installedScope)).toEqual(["claude-agent-sdk"]);
   });
 
   it("serves the browser app when asked to, and keeps that setting on later runs", async () => {
@@ -229,7 +183,7 @@ describe("runSetup", () => {
     expect(progress).toContain("The service is already running.");
     expect(progress).not.toContain("Starting the service…");
     expect(await readFile(paths.keyFile)).toEqual(key);
-    expect(calls.some((call) => call.startsWith("npm"))).toBe(false);
+    expect(progress).toContain("Wisp server 1.2.3 is already installed.");
     expect(calls.some((call) => call.includes("restart"))).toBe(false);
     expect(result).toMatchObject({ keyCreated: false, service: "unchanged" });
     expect(result.pairingCode).toBeUndefined();
@@ -266,7 +220,7 @@ describe("runSetup", () => {
     const result = await runSetup({ ...options, service: false }, host);
     expect(calls.filter((call) => /^(systemctl|loginctl)/.test(call))).toEqual([]);
     expect(result.service).toBe("skipped");
-    expect(result.startCommand).toContain(paths.mainScript);
+    expect(result.startCommand).toContain(`${paths.currentNode} ${paths.currentMainScript}`);
     await expect(stat(paths.unitFile)).rejects.toThrow();
   });
 
@@ -285,15 +239,12 @@ describe("runSetup", () => {
       /https/,
     );
 
-    const missing = await machine((command) =>
-      command === "npm" ? { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found" } : {},
-    );
-    await expect(
-      runSetup(options, {
-        ...missing.host,
-        run: async (c) => (c === "npm" ? { code: 1, stdout: "", stderr: "npm error 404 Not Found" } : ok),
-      }),
-    ).rejects.toThrow(/is not published on npm/);
+    // From a checkout, or anything else that is not an archive, it installs nothing.
+    const checkout = await machine();
+    const fromCheckout: SetupHost = { ...checkout.host };
+    delete fromCheckout.archive;
+    await expect(runSetup(options, fromCheckout)).rejects.toThrow(/does not run from a server archive/);
+    expect(checkout.calls).toEqual([]);
 
     const noBus = await machine((command) =>
       command === "systemctl" ? { code: 1, stderr: "Failed to connect to bus: No medium found" } : {},
@@ -307,52 +258,13 @@ describe("runSetup", () => {
     expect(down.calls.at(-1)).toBe("systemctl --user disable --now wisp");
   });
 
-  it("reinstalls a package an interrupted install left incomplete", async () => {
-    const { host, paths, calls } = await machine();
-    await runSetup(options, host);
-    await writeFile(
-      path.join(paths.packageDir, "package.json"),
-      JSON.stringify({ version: "1.2.3", dependencies: { "@scope/dep": "1.0.0" } }),
-    );
-    calls.length = 0;
-    await runSetup({ ...options, pair: false }, host);
-    expect(calls.filter((call) => call.startsWith("npm"))).toHaveLength(1);
-
-    // npm hoists dependencies to the top of the install directory.
-    await writeFile(
-      path.join(paths.packageDir, "package.json"),
-      JSON.stringify({ version: "1.2.3", dependencies: { "@scope/dep": "1.0.0" } }),
-    );
-    await mkdir(path.join(paths.installDir, "node_modules/@scope/dep"), { recursive: true });
-    await writeFile(path.join(paths.installDir, "node_modules/@scope/dep/package.json"), "{}");
-    calls.length = 0;
-    await runSetup({ ...options, pair: false }, host);
-    expect(calls.some((call) => call.startsWith("npm"))).toBe(false);
-
-    await rm(paths.mainScript);
-    calls.length = 0;
-    await runSetup({ ...options, pair: false }, host);
-    expect(calls.filter((call) => call.startsWith("npm"))).toHaveLength(1);
-  });
-
   it("stops before starting the service when cancelled", async () => {
     const cancel = new AbortController();
     const { host, calls } = await machine();
-    const run = host.run;
-    await expect(
-      runSetup(
-        { ...options, signal: cancel.signal },
-        {
-          ...host,
-          run: async (command, args, env, timeout, signal) => {
-            const result = await run(command, args, env, timeout, signal);
-            if (command === "npm") cancel.abort();
-            return result;
-          },
-        },
-      ),
-    ).rejects.toThrow(/cancelled/);
-    expect(calls.some((call) => call.startsWith("systemctl"))).toBe(false);
+    // Cancelled once the archive is in place and the key is written.
+    const progress = (message: string) => void (message.includes("master key") && cancel.abort());
+    await expect(runSetup({ ...options, signal: cancel.signal }, { ...host, progress })).rejects.toThrow(/cancelled/);
+    expect(calls.filter((call) => call.startsWith("systemctl"))).toEqual(["systemctl --user is-active --quiet wisp"]);
   });
 
   it("refuses a port another program uses, before it enables anything", async () => {
@@ -382,8 +294,7 @@ describe("runSetup", () => {
     await expect(
       runSetup(options, {
         ...host,
-        run: async (command, args, env) => {
-          if (command === "npm") return host.run(command, args, env);
+        run: async (_command, args) => {
           if (args.includes("restart")) started = true;
           // Crash-looping: never active for long.
           return { ...ok, code: args.includes("is-active") ? 3 : 0 };
@@ -401,14 +312,6 @@ describe("runSetup", () => {
     await runSetup(options, host);
     expect(new Set(probed)).toEqual(new Set(["100.64.0.7"]));
     expect([undefined, "0.0.0.0", "::", "[::1]"].map(probeAddress)).toEqual(["127.0.0.1", "127.0.0.1", "::1", "::1"]);
-  });
-
-  it("warns that a Node.js under the home ties the service to that version", async () => {
-    const { host } = await machine();
-    const nodePath = path.join(host.home, ".nvm/versions/node/v22.19.0/bin/node");
-    const result = await runSetup(options, { ...host, nodePath });
-    expect(result.warnings.join(" ")).toContain(`The server runs ${nodePath}`);
-    expect((await runSetup(options, host)).warnings.join(" ")).not.toContain("The server runs");
   });
 
   it("gives systemctl the user's runtime directory when SSH did not", async () => {
@@ -491,25 +394,6 @@ describe("setup files", () => {
     expect(text).toContain("wispctl setup --web");
     expect(text).not.toContain("tailscale serve");
   });
-
-  it("prunes unused Claude Agent SDK platform binary packages while keeping the SDK", async () => {
-    const installRoot = await mkdtemp(path.join(os.tmpdir(), "wisp-prune-"));
-    homes.push(installRoot);
-    const hoisted = path.join(installRoot, "node_modules/@anthropic-ai");
-    const nested = path.join(installRoot, "node_modules/@gustmrg/wisp-server/node_modules/@anthropic-ai");
-    for (const scopeDir of [hoisted, nested]) {
-      await mkdir(path.join(scopeDir, "claude-agent-sdk"), { recursive: true });
-      await writeFile(path.join(scopeDir, "claude-agent-sdk/package.json"), "{}");
-      await mkdir(path.join(scopeDir, "claude-agent-sdk-linux-x64"), { recursive: true });
-      await writeFile(path.join(scopeDir, "claude-agent-sdk-linux-x64/cli"), "");
-      await mkdir(path.join(scopeDir, "claude-agent-sdk-darwin-arm64"), { recursive: true });
-    }
-
-    await pruneUnusedClaudeSdkBinaries(installRoot);
-
-    expect(await readdir(hoisted)).toEqual(["claude-agent-sdk"]);
-    expect(await readdir(nested)).toEqual(["claude-agent-sdk"]);
-  });
 });
 
 /** An extracted server archive with the files setup looks at. */
@@ -526,24 +410,6 @@ async function archiveOf(version: string): Promise<ServerArchive> {
 }
 
 describe("runSetup from a server archive", () => {
-  it("installs the archive under versions/ and runs the service with its own Node.js", async () => {
-    const { host, paths, calls } = await machine();
-    const archive = await archiveOf("1.3.0");
-    // Even a Node.js under the home: the archive's own runs the server.
-    const result = await runSetup(options, { ...host, archive, nodePath: path.join(host.home, ".nvm/node") });
-
-    expect(result).toMatchObject({ version: "1.3.0", service: "started" });
-    expect(calls.some((call) => call.startsWith("npm"))).toBe(false);
-    expect(await readlink(paths.current)).toBe("versions/1.3.0");
-    expect(await readFile(path.join(paths.versionsDir, "1.3.0/.install-complete"), "utf8")).toBe("1.3.0");
-    expect(await readFile(paths.currentMainScript, "utf8")).toBe("");
-    expect(await readFile(paths.unitFile, "utf8")).toContain(
-      `ExecStart=${paths.currentNode} ${paths.currentMainScript}`,
-    );
-    expect(await readFile(paths.wispctl, "utf8")).toContain(`exec ${paths.currentWispctl} "$@"`);
-    expect(result.warnings.join(" ")).not.toContain("Node.js version");
-  });
-
   it("keeps an installed version, and switches and restarts for a new one", async () => {
     const { host, paths } = await machine();
     await runSetup({ ...options, pair: false }, { ...host, archive: await archiveOf("1.3.0") });
@@ -574,6 +440,12 @@ describe("runSetup from a server archive", () => {
     await runSetup({ ...options, pair: false, port: 9000, web: true }, host);
     const key = await readFile(paths.keyFile);
     const env = await readFile(paths.envFile, "utf8");
+    // What an npm install of 1.2.3 left, from before archives existed.
+    await rm(paths.current);
+    await rm(paths.versionsDir, { recursive: true });
+    await mkdir(path.join(paths.packageDir, "server"), { recursive: true });
+    await writeFile(path.join(paths.packageDir, "package.json"), JSON.stringify({ version: "1.2.3" }));
+    await writeFile(path.join(paths.packageDir, "server/main.js"), "");
 
     const result = await runSetup({ ...options, pair: false }, { ...host, archive: await archiveOf("1.3.0") });
     expect(result).toMatchObject({ version: "1.3.0", service: "restarted", port: 9000, web: true });
@@ -602,16 +474,6 @@ describe("runSetup from a server archive", () => {
     expect(calls.some((call) => call.includes("enable") || call.includes("restart"))).toBe(false);
   });
 
-  it("refuses to install an npm package instead", async () => {
-    const { host } = await machine();
-    await expect(
-      runSetup(
-        { ...options, packageSpec: "@gustmrg/wisp-server@1.0.0" },
-        { ...host, archive: await archiveOf("1.3.0") },
-      ),
-    ).rejects.toThrow(/--package installs the npm package/);
-  });
-
   it("finds the archive the running code belongs to", async () => {
     const archive = await archiveOf("1.3.0");
     expect(findServerArchive(path.join(archive.root, "app/server"))).toEqual(archive);
@@ -628,7 +490,7 @@ describe("the update record", () => {
     JSON.parse(await readFile(paths.updateRecord, "utf8")) as Record<string, unknown>;
 
   it("records each run and the version the server answered with", async () => {
-    const { host, paths, setNpmVersion } = await machine();
+    const { host, paths } = await machine();
     const result = await runSetup({ ...options, updateId: UPDATE_ID }, host);
     expect(result).toMatchObject({ updateId: UPDATE_ID, runningVersion: "1.2.3" });
     expect(await recordOf(paths)).toEqual({
@@ -642,8 +504,7 @@ describe("the update record", () => {
     });
     expect((await stat(paths.updateRecord)).mode & 0o777).toBe(0o600);
 
-    setNpmVersion("1.3.0");
-    const update = await runSetup({ ...options, pair: false }, { ...host, version: "1.3.0" });
+    const update = await runSetup({ ...options, pair: false }, { ...host, archive: await archiveOf("1.3.0") });
     expect(update.updateId).not.toBe(UPDATE_ID);
     expect(await recordOf(paths)).toMatchObject({
       fromVersion: "1.2.3",
@@ -659,7 +520,9 @@ describe("the update record", () => {
     calls.length = 0;
     setRuntimeOk(false);
 
-    await expect(runSetup({ ...options, updateId: UPDATE_ID }, { ...host, version: "1.3.0" })).rejects.toThrow(
+    await expect(
+      runSetup({ ...options, updateId: UPDATE_ID }, { ...host, archive: await archiveOf("1.3.0") }),
+    ).rejects.toThrow(
       "Wisp server 1.3.0 cannot run on this machine: the pdf check failed: canvas.node: cannot open shared object",
     );
     expect(calls).toEqual([]);
@@ -670,20 +533,6 @@ describe("the update record", () => {
       state: "failed",
       error: expect.stringContaining("cannot run on this machine"),
     });
-  });
-
-  it("keeps the installed package when npm fails", async () => {
-    const { host, paths } = await machine();
-    await runSetup({ ...options, pair: false }, host);
-    const failing: SetupHost = {
-      ...host,
-      version: "1.3.0",
-      run: async (command, args, env) =>
-        command === "npm" ? { code: 1, stdout: "", stderr: "npm error code E404" } : host.run(command, args, env),
-    };
-    await expect(runSetup(options, failing)).rejects.toThrow(/is not published on npm/);
-    expect(JSON.parse(await readFile(path.join(paths.packageDir, "package.json"), "utf8")).version).toBe("1.2.3");
-    expect(await readdir(paths.installDir)).toEqual(["node_modules"]);
   });
 
   it("fails when the server answers at another version than the one installed", async () => {

@@ -32,7 +32,6 @@ import { SshAskpass } from "./connections/ssh-askpass.js";
 import { watchDeviceWake } from "./connections/wake-signals.js";
 import { createBackend } from "./create-backend.js";
 import { loadServerArchiveHashes } from "./connections/server-archives.js";
-import { installRemoteServer } from "./connections/ssh-install.js";
 import { loadOrCreateLocalMasterKey } from "./local-server/local-credentials.js";
 import { ChildProcessLocalServer } from "./local-server/local-server.js";
 import { RemoteAccessTray } from "./remote-access-tray.js";
@@ -278,7 +277,7 @@ async function bootstrap(): Promise<void> {
         })
       : undefined,
     loadOrCreateLocalMasterKey(userData, keychain),
-    // Written by the release next to the build; a development build installs servers from npm.
+    // Written by the release next to the build; a development build has none and cannot install servers.
     loadServerArchiveHashes(path.join(__dirname, "../server-archives.json"), appVersion),
   ]);
   let loadConversationState = async (): Promise<ConversationStateView | undefined> => undefined;
@@ -366,20 +365,6 @@ async function bootstrap(): Promise<void> {
     deviceName: `Wisp on ${hostname()}`,
     appVersion,
     ...(serverArchives ? { serverArchives } : {}),
-    ...(app.isPackaged
-      ? {
-          installServer: (profile, onProgress, signal, interaction, updateId) =>
-            installRemoteServer(profile, {
-              version: app.getVersion(),
-              onProgress,
-              signal,
-              ...(interaction ? { interaction } : {}),
-              updateId,
-              ...(serverArchives ? { archives: serverArchives } : {}),
-              requireServerArchiveHashes: true,
-            }),
-        }
-      : {}),
     // The helper is a shell script; on Windows, SSH keeps running in BatchMode.
     startSshAskpass: async () => (process.platform === "win32" ? undefined : SshAskpass.start()),
     watchWake: watchDeviceWake,

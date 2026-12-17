@@ -16,7 +16,11 @@ import { RemoteClient } from "../../client/remote-client.js";
 import { LaunchAtLoginService } from "../../electron/backend/launch-at-login-service.js";
 import { UpdateService } from "../../electron/backend/update-service.js";
 import { SshAskpass } from "../../electron/connections/ssh-askpass.js";
-import { installRemoteServer, readServerUpdate } from "../../electron/connections/ssh-install.js";
+import {
+  archiveInstallCommand,
+  installRemoteServer,
+  readServerUpdate,
+} from "../../electron/connections/ssh-install.js";
 import { testSshConnection } from "../../electron/connections/ssh-test.js";
 import { openSshTunnel } from "../../electron/connections/ssh-tunnel.js";
 import { createBackend, type Backend } from "../../electron/create-backend.js";
@@ -93,6 +97,9 @@ async function anotherService(port = 0): Promise<{ port: number; requests: numbe
   return service;
 }
 
+/** What the release builds into the app; the fake SSH never downloads anything. */
+const ARCHIVES = { version: "1.0.0", sha256: { x64: "a".repeat(64), arm64: "b".repeat(64) } };
+
 /** Each step of the connection's progress, with its state. */
 const stepsOf = (view: ConnectionsView) => view.status.progress?.steps.map(({ id, state }) => [id, state]);
 
@@ -157,6 +164,7 @@ async function desktop(
       installRemoteServer(profile, {
         sshPath: fakeSsh,
         version: "1.0.0",
+        archives: ARCHIVES,
         onProgress,
         signal,
         updateId,
@@ -826,11 +834,11 @@ describe("desktop connections", () => {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as string[]);
-    const updateId = /--update-id ([0-9a-f-]{36});/.exec(calls[0]?.at(-1) ?? "")?.[1];
+    const updateId = /--update-id ([0-9a-f-]{36})/.exec(calls[0]?.at(-1) ?? "")?.[1];
     expect(updateId).toBeDefined();
     expect(calls[0]?.slice(-2)).toEqual([
       "raspberrypi",
-      `sh -c 'PATH="$HOME/.local/bin:$PATH"; echo "Connected. Downloading the Wisp server…" >&2; d=$(mktemp -d) || exit 1; npm install --prefix "$d" --no-audit --no-fund --loglevel=error @gustmrg/wisp-server@1.0.0 >&2 && node "$d/node_modules/@gustmrg/wisp-server/server/cli.js" setup --json --no-pair --until-stdin-closes --port ${server.port} --update-id ${updateId}; s=$?; rm -rf "$d"; exit $s'`,
+      archiveInstallCommand("1.0.0", server.port, updateId, ARCHIVES),
     ]);
     // Confirmed: the setup reported success and the server answers at this app's version.
     await vi.waitFor(async () =>
@@ -878,7 +886,7 @@ describe("desktop connections", () => {
       const ran = await commands();
       const setups = ran.filter((command) => command.includes("setup --json"));
       expect(setups).toHaveLength(1);
-      const id = /--update-id (\S+);/.exec(setups[0]!)?.[1];
+      const id = /--update-id ([0-9a-f-]{36})/.exec(setups[0]!)?.[1];
       expect(ran).toContain(`PATH="$HOME/.local/bin:$PATH" wispctl update-status --json --id ${id}`);
     });
 
@@ -957,8 +965,7 @@ describe("desktop connections", () => {
     });
     const ssh = profiles.find((profile) => profile.kind === "ssh")!;
     for (const [mode, message] of [
-      ["no-node", /Node\.js is missing on raspberrypi/],
-      ["not-published", /server 1\.0\.0 is not published on npm/],
+      ["checksum", /The Wisp server raspberrypi downloaded does not match the one this app expects/],
       ["systemd", /Could not set up the Wisp server on raspberrypi: The systemd user session/],
     ] as const) {
       process.env.FAKE_SSH_INSTALL = mode;
@@ -973,9 +980,9 @@ describe("desktop connections", () => {
 
     // Setting up the server in use shows the step that failed; nothing after it runs.
     await app.invoke(WISP_IPC_CHANNELS.activateConnection, { id: ssh.id });
-    process.env.FAKE_SSH_INSTALL = "no-node";
+    process.env.FAKE_SSH_INSTALL = "checksum";
     expect(await app.call(WISP_IPC_CHANNELS.installServer, { id: ssh.id })).toMatchObject({ ok: false });
-    expect((await app.view()).status).toMatchObject({ phase: "error", failure: "node" });
+    expect((await app.view()).status).toMatchObject({ phase: "error", failure: "install" });
     expect(stepsOf(await app.view())).toEqual([
       ["reach", "done"],
       ["sign_in", "done"],
