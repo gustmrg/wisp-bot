@@ -84,8 +84,10 @@ function ChatAvatar({ chat, size = "default", state }: ChatAvatarProps) {
     const visibleMembers = members.slice(0, members.length > 3 ? 2 : 3);
     // With a count, the two Wisps keep the bunch's places and the count takes the third.
     const slots = CLUSTER_SLOTS[members.length > 3 ? 3 : (visibleMembers.length as 1 | 2 | 3)];
+    // `inline-block`: as an inline span, a parent that is not flex or grid would drop the tile's size,
+    // and the Wisps placed in percentages would all collapse onto one point.
     return (
-      <span className={cn("relative flex-none overflow-hidden bg-muted", tileSize)} aria-hidden="true">
+      <span className={cn("relative inline-block flex-none overflow-hidden bg-muted", tileSize)} aria-hidden="true">
         {/* The count sits behind the Wisps, which come first. */}
         {members.length > 3 ? (
           <span
