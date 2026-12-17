@@ -247,6 +247,13 @@ archive to `~/.local/lib/wisp-server/versions/<version>` and points
 `~/.local/lib/wisp-server/current` at it; the service and `wispctl` run
 through `current`, with the archive's Node.js. The downloaded folder can be
 deleted afterwards. To update, run the setup of a newer archive the same way.
+
+The desktop app has these steps as one command for its own version: open
+**Settings → Connections**, expand **How to set up a Wisp server**, and choose
+**Copy command**. Paste it into a terminal on the machine. It checks the
+download against the SHA-256 the app carries instead of `SHA256SUMS.txt`, and
+installs the archive the way the app does [over SSH](#from-the-desktop-app),
+then runs the setup, which prints a pairing code.
 `wispctl version --check` shows the version and checks that the machine can
 run it.
 

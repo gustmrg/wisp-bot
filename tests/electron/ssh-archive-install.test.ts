@@ -6,7 +6,12 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { archiveInstallCommand, explainInstallFailure } from "../../electron/connections/ssh-install.js";
+import {
+  archiveInstallCommand,
+  CONNECTED_MESSAGE,
+  explainInstallFailure,
+  manualInstallCommand,
+} from "../../electron/connections/ssh-install.js";
 import type { SshConnectionProfile } from "../../shared/connections.js";
 
 const VERSION = "1.2.3";
@@ -64,11 +69,15 @@ esac
     .digest("hex");
   const hashes = { version: VERSION, sha256: { x64: sha, arm64: "0".repeat(64) } };
 
-  const run = (env: Record<string, string> = {}, hashesOverride = hashes) =>
+  const run = (
+    env: Record<string, string> = {},
+    hashesOverride = hashes,
+    command = archiveInstallCommand(VERSION, 8787, UPDATE_ID, hashesOverride),
+  ) =>
     new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
       execFile(
         "sh",
-        ["-c", archiveInstallCommand(VERSION, 8787, UPDATE_ID, hashesOverride)],
+        ["-c", command],
         {
           env: {
             HOME: home,
@@ -113,6 +122,14 @@ describe("installing a server archive over SSH", () => {
     // No lock and no download left behind.
     expect(await readdir(versions)).toEqual([VERSION]);
     await expect(stat(path.join(versions, "../.install.lock"))).rejects.toThrow();
+  });
+
+  it("runs the setup as by hand when the command is pasted into a terminal", async () => {
+    const { versions, run, logged, hashes } = await machine();
+    const result = await run({}, hashes, manualInstallCommand(VERSION, hashes));
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.stderr).not.toContain(CONNECTED_MESSAGE);
+    expect((await logged()).at(-1)).toBe(`setup from ${versions}/${VERSION} setup`);
   });
 
   it("reuses a version installed completely, and replaces one an interrupted run left", async () => {

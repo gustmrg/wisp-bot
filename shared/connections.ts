@@ -219,6 +219,12 @@ export interface ConnectionsView {
    * the person to name this device. The code itself never leaves the bridge.
    */
   pairingLink?: { deviceName: string };
+  /**
+   * A command that installs this app's server version from its archive, for
+   * a person to paste into a terminal on a Linux machine. Unset when the app
+   * carries no archive hashes (development builds) and in the browser app.
+   */
+  serverInstallCommand?: string;
 }
 
 /**

@@ -109,6 +109,7 @@ export function ConnectionsPanel({
         profile={editedProfile}
         backLabel={onExit && editing === initialEditing ? "Back" : "Connections"}
         bare={bare}
+        installCommand={view.serverInstallCommand}
         {...(connectOnSave && editing === "new"
           ? { connectTo: (saved: ConnectionsView) => newProfileId(view, saved) }
           : {})}
@@ -189,7 +190,7 @@ export function ConnectionsPanel({
           <span className="mt-1 block text-sm text-dim">Use Wisps running on a Wisp server over SSH or HTTPS.</span>
         </span>
       </button>
-      <ServerSetupGuide />
+      <ServerSetupGuide installCommand={view.serverInstallCommand} />
       {error ? (
         <p role="alert" className="mt-3 text-xs text-destructive">
           {error}
@@ -254,12 +255,14 @@ function ConnectionForm({
   profile,
   backLabel,
   bare,
+  installCommand,
   connectTo,
   onDone,
 }: {
   profile?: Exclude<ConnectionProfileView, { kind: "local" }>;
   backLabel: string;
   bare: boolean;
+  installCommand: string | undefined;
   /** When set, connects to the connection it names in the saved view instead of going back. */
   connectTo?: (saved: ConnectionsView) => string | undefined;
   /** Goes back after saving, removing, or going back. */
@@ -482,7 +485,7 @@ function ConnectionForm({
           />
         </div>
       ) : null}
-      {profile ? null : <ServerSetupGuide />}
+      {profile ? null : <ServerSetupGuide installCommand={installCommand} />}
     </form>
   );
 }

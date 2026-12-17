@@ -99,6 +99,37 @@ export function archiveInstallCommand(
   releasesUrl = SERVER_RELEASES_URL,
 ): string {
   validate(version, serverPort, updateId);
+  return archiveInstallScript(
+    version,
+    archives,
+    releasesUrl,
+    `setup --json --no-pair --until-stdin-closes --port ${serverPort}${updateId ? ` --update-id ${updateId}` : ""}`,
+    true,
+  );
+}
+
+/**
+ * The same install as `archiveInstallCommand`, for a person to paste into a
+ * terminal on the server: the setup then runs as it does by hand, and prints
+ * a pairing code.
+ */
+export function manualInstallCommand(
+  version: string,
+  archives: ServerArchiveHashes,
+  releasesUrl = SERVER_RELEASES_URL,
+): string {
+  if (!SERVER_VERSION_PATTERN.test(version))
+    throw new FatalTransportError(`${version} is not a version Wisp can install.`);
+  return archiveInstallScript(version, archives, releasesUrl, "setup", false);
+}
+
+function archiveInstallScript(
+  version: string,
+  archives: ServerArchiveHashes,
+  releasesUrl: string,
+  setupArguments: string,
+  announceConnected: boolean,
+): string {
   if (archives.version !== version) throw new FatalTransportError(`This app carries no server archive for ${version}.`);
   const hashes = Object.values(archives.sha256);
   if (!hashes.every((hash) => /^[0-9a-f]{64}$/.test(hash)))
@@ -113,7 +144,7 @@ export function archiveInstallCommand(
   const name = serverArchiveName(version, "x64").replace(/x64$/, "$a");
   const script = [
     `PATH="$HOME/.local/bin:$PATH"`,
-    `echo "${CONNECTED_MESSAGE}" >&2`,
+    ...(announceConnected ? [`echo "${CONNECTED_MESSAGE}" >&2`] : []),
     `fail() { echo "wisp-install: $*" >&2; exit 1; }`,
     `case "$(uname -s) $(uname -m)" in`,
     `  "Linux x86_64"|"Linux amd64") a=x64; h=${archives.sha256.x64} ;;`,
@@ -154,7 +185,7 @@ export function archiveInstallCommand(
     `  echo "${version}" >"$t/$n/.install-complete"`,
     `  rm -rf "$v"; mv "$t/$n" "$v" || fail no-space "$d"`,
     `fi`,
-    `"$v/bin/wispctl" setup --json --no-pair --until-stdin-closes --port ${serverPort}${updateId ? ` --update-id ${updateId}` : ""}`,
+    `"$v/bin/wispctl" ${setupArguments}`,
   ].join("\n");
   if (script.includes("'")) throw new FatalTransportError("The install script cannot be quoted.");
   return `sh -c '${script}'`;
