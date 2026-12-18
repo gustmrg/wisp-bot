@@ -586,6 +586,15 @@ export class ModelService {
     await this.voiceCredentials.delete(CALL_CREDENTIAL_ID);
   }
 
+  /** The ElevenLabs voice calls speak with; undefined lets the call's language choose. */
+  getCallVoice(): Promise<string | undefined> {
+    return this.settings.getCallVoice();
+  }
+
+  setCallVoice(voiceId: string | undefined): Promise<void> {
+    return this.settings.setCallVoice(voiceId);
+  }
+
   async listCredentialProviders(): Promise<ReadonlySet<string>> {
     return new Set((await this.credentials.list()).map(({ providerId }) => providerId));
   }

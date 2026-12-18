@@ -77,11 +77,45 @@ export interface VoiceSettingsView {
   secureStorageAvailable: boolean;
   providers: ReadonlyArray<VoiceProviderStatus>;
   /** Voice calls speak through ElevenLabs, with a key of their own. */
-  calls: { credentialConfigured: boolean };
+  calls: {
+    credentialConfigured: boolean;
+    /** The ElevenLabs voice calls speak with; absent, the call's language picks one. */
+    voiceId?: string;
+  };
 }
 
 export interface SaveCallCredentialRequest {
   apiKey: string;
+}
+
+/** A voice in the environment's ElevenLabs account that a call can speak with. */
+export interface CallVoice {
+  id: string;
+  name: string;
+  /** Such as its accent, gender, and age, or where it came from. */
+  description?: string;
+}
+
+export interface SaveCallVoiceRequest {
+  /** Null lets the call's language pick the voice. */
+  voiceId: string | null;
+}
+
+export interface PreviewCallVoiceRequest {
+  /** Null previews the voice the call's language picks. */
+  voiceId: string | null;
+  /** The call's language on this device: it picks the automatic voice and, when the voice has one, the sample's language. */
+  language: VoiceLanguage;
+}
+
+/** ElevenLabs' recorded sample of a voice, as an encoded audio file such as MP3. */
+export interface CallVoicePreview {
+  audio: Uint8Array;
+}
+
+/** ElevenLabs voice IDs are short and alphanumeric; anything else never reaches its URL. */
+export function isCallVoiceId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9]{1,64}$/.test(value);
 }
 
 export interface SaveVoiceCredentialRequest {

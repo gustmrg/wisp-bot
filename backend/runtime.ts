@@ -74,7 +74,7 @@ import { ToolAuditStore } from "./tool-audit-store.js";
 import { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
 import { fakeTranscriptionFetch, TranscriptionService } from "./transcription-service.js";
 import { CallService } from "./voice-call/call-service.js";
-import { fakeCallSpeech } from "./voice-call/fake-call-speech.js";
+import { fakeCallSpeech, fakeCallVoices } from "./voice-call/fake-call-speech.js";
 import { StorageService } from "./storage-service.js";
 import { SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
 import { WispTemplateStore } from "./wisp-template-store.js";
@@ -850,6 +850,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   messageQueue = queue;
   const calls = new CallService({
     getApiKey: () => modelService.getCallKey(),
+    getVoiceId: () => modelService.getCallVoice(),
     isWispConversation: (conversationId) => conversationRepository.readChat(conversationId)?.kind === "wisp",
     enqueue: (conversationId, text, enqueueOptions) => queue.enqueue(conversationId, text, enqueueOptions),
     logger,
@@ -982,7 +983,12 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const transcriptionService = new TranscriptionService({
     credentials: modelService,
     logger,
-    ...(options.agentMode === "fake" ? { fetch: fakeTranscriptionFetch() } : {}),
+    ...(options.agentMode === "fake"
+      ? {
+          fetch: fakeTranscriptionFetch(),
+          callVoices: fakeCallVoices,
+        }
+      : {}),
   });
   // Ready again after `claude update` or a sign-in, or no longer ready: Wisps re-apply their models.
   const stopFollowingClaudeCode = claudeCodeStatus.onChange(() => {

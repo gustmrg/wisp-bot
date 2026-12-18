@@ -1,8 +1,12 @@
 import {
   VOICE_PROVIDERS,
   voiceProvider,
+  type CallVoice,
+  type CallVoicePreview,
+  type PreviewCallVoiceRequest,
   type RemoveVoiceCredentialRequest,
   type SaveCallCredentialRequest,
+  type SaveCallVoiceRequest,
   type SaveVoiceCredentialRequest,
   type TranscribeAudioRequest,
   type TranscriptionResult,
@@ -12,10 +16,20 @@ import {
 import { WispBackendError } from "./backend-error.js";
 import type { ModelService } from "./model-service.js";
 import type { StructuredLogger } from "./structured-logger.js";
+import { callVoice } from "./voice-call/call-service.js";
+import {
+  type ElevenLabsVoice,
+  fetchElevenLabsPreview,
+  getElevenLabsVoice,
+  listElevenLabsVoices,
+  noPreview,
+} from "./voice-call/elevenlabs.js";
 
 const TRANSCRIPTION_TIMEOUT_MS = 60_000;
 /** How long one provider gets when a fallback waits behind it. */
 const FALLBACK_ATTEMPT_TIMEOUT_MS = 30_000;
+/** Samples kept, so playing a voice again downloads nothing. */
+const MAX_CACHED_PREVIEWS = 24;
 
 type VoiceCredentials = Pick<
   ModelService,
@@ -27,6 +41,8 @@ type VoiceCredentials = Pick<
   | "getCallKey"
   | "saveCallKey"
   | "removeCallKey"
+  | "getCallVoice"
+  | "setCallVoice"
 >;
 
 interface TranscriptionServiceOptions {
@@ -34,6 +50,17 @@ interface TranscriptionServiceOptions {
   fetch?: typeof fetch;
   logger?: Pick<StructuredLogger, "warn">;
   timeoutMs?: number;
+  /** The call voices ElevenLabs offers and their samples; the fake agent mode replaces it. */
+  callVoices?: CallVoiceSource;
+}
+
+export interface CallVoiceSource {
+  /** The account's voices that have a recorded sample. */
+  list(apiKey: string): Promise<ElevenLabsVoice[]>;
+  /** A voice the account has not saved, such as the one a call's language picks. */
+  get(apiKey: string, voiceId: string): Promise<ElevenLabsVoice | undefined>;
+  /** A sample's audio file. */
+  fetchPreview(url: string): Promise<Uint8Array>;
 }
 
 const FILE_EXTENSIONS: Record<TranscribeAudioRequest["mimeType"], string> = {
@@ -53,6 +80,10 @@ export class TranscriptionService {
   private readonly fetch: typeof fetch;
   private readonly logger: Pick<StructuredLogger, "warn"> | undefined;
   private readonly timeoutMs: number;
+  private readonly voices: CallVoiceSource;
+  /** The last listing, for the key it was made with, so a preview finds its sample without listing again. */
+  private listed: { apiKey: string; voices: Map<string, ElevenLabsVoice> } | undefined;
+  private readonly previews = new Map<string, Uint8Array>();
   private readonly inFlight = new Set<AbortController>();
 
   constructor(options: TranscriptionServiceOptions) {
@@ -60,6 +91,11 @@ export class TranscriptionService {
     this.fetch = options.fetch ?? fetch;
     this.logger = options.logger;
     this.timeoutMs = options.timeoutMs ?? TRANSCRIPTION_TIMEOUT_MS;
+    this.voices = options.callVoices ?? {
+      list: (apiKey) => listElevenLabsVoices({ apiKey, fetch: this.fetch }),
+      get: (apiKey, voiceId) => getElevenLabsVoice({ apiKey, fetch: this.fetch }, voiceId),
+      fetchPreview: (url) => fetchElevenLabsPreview(url, this.fetch),
+    };
   }
 
   async getView(): Promise<VoiceSettingsView> {
@@ -76,17 +112,77 @@ export class TranscriptionService {
           ...(source ? { credentialSource: source } : {}),
         };
       }),
-      calls: { credentialConfigured: (await this.credentials.getCallKey()) !== undefined },
+      calls: await this.getCallsView(),
     };
+  }
+
+  async listCallVoices(): Promise<CallVoice[]> {
+    const voices = await this.listVoices(await this.requireCallKey());
+    return [...voices.values()].map(({ id, name, description }) => ({
+      id,
+      name,
+      ...(description ? { description } : {}),
+    }));
+  }
+
+  /**
+   * ElevenLabs' recorded sample of a voice, in the call's language when the
+   * voice was verified in it. Free to play: nothing is generated.
+   */
+  async previewCallVoice(request: PreviewCallVoiceRequest): Promise<CallVoicePreview> {
+    const apiKey = await this.requireCallKey();
+    const voiceId = request.voiceId ?? callVoice(request.language === "auto" ? undefined : request.language);
+    const listed =
+      this.listed?.apiKey === apiKey && this.listed.voices.has(voiceId)
+        ? this.listed.voices
+        : await this.listVoices(apiKey);
+    const voice = listed.get(voiceId) ?? (await this.voices.get(apiKey, voiceId));
+    const url = voice?.previews.byLanguage[request.language] ?? voice?.previews.default;
+    if (!url) throw noPreview();
+    const cached = this.previews.get(url);
+    if (cached) return { audio: cached };
+    const audio = await this.voices.fetchPreview(url);
+    this.previews.set(url, audio);
+    if (this.previews.size > MAX_CACHED_PREVIEWS) {
+      const [oldest] = this.previews.keys();
+      if (oldest) this.previews.delete(oldest);
+    }
+    return { audio };
+  }
+
+  private async listVoices(apiKey: string): Promise<Map<string, ElevenLabsVoice>> {
+    const voices = new Map((await this.voices.list(apiKey)).map((voice) => [voice.id, voice]));
+    this.listed = { apiKey, voices };
+    return voices;
+  }
+
+  private async requireCallKey(): Promise<string> {
+    const apiKey = await this.credentials.getCallKey();
+    if (!apiKey) {
+      throw new WispBackendError("configuration_required", "Add an ElevenLabs API key to choose a voice for calls.");
+    }
+    return apiKey;
+  }
+
+  async saveCallVoice(request: SaveCallVoiceRequest): Promise<VoiceSettingsView> {
+    await this.credentials.setCallVoice(request.voiceId ?? undefined);
+    return this.getView();
+  }
+
+  private async getCallsView(): Promise<VoiceSettingsView["calls"]> {
+    const [apiKey, voiceId] = await Promise.all([this.credentials.getCallKey(), this.credentials.getCallVoice()]);
+    return { credentialConfigured: apiKey !== undefined, ...(voiceId ? { voiceId } : {}) };
   }
 
   async saveCallCredential(request: SaveCallCredentialRequest): Promise<VoiceSettingsView> {
     await this.credentials.saveCallKey(request.apiKey);
+    this.listed = undefined;
     return this.getView();
   }
 
   async removeCallCredential(): Promise<VoiceSettingsView> {
     await this.credentials.removeCallKey();
+    this.listed = undefined;
     return this.getView();
   }
 

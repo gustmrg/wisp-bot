@@ -133,6 +133,9 @@ export const RUNTIME_OPERATIONS = [
   "transcribeAudio",
   "saveCallCredential",
   "removeCallCredential",
+  "listCallVoices",
+  "saveCallVoice",
+  "previewCallVoice",
 ] as const satisfies ReadonlyArray<keyof typeof WISP_IPC_CHANNELS>;
 
 export type RuntimeOperation = (typeof RUNTIME_OPERATIONS)[number];

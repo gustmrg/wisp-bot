@@ -71,6 +71,7 @@ import {
   type SaveWispToolPolicyRequest,
 } from "../shared/tool-policy.js";
 import {
+  isCallVoiceId,
   isVoiceLanguage,
   isVoiceModel,
   isVoiceProviderId,
@@ -79,6 +80,8 @@ import {
   VOICE_AUDIO_MIME_TYPES,
   type RemoveVoiceCredentialRequest,
   type SaveCallCredentialRequest,
+  type PreviewCallVoiceRequest,
+  type SaveCallVoiceRequest,
   type SaveVoiceCredentialRequest,
   type TranscribeAudioRequest,
   type VoiceAudioMimeType,
@@ -653,6 +656,26 @@ export function parseSaveCallCredentialRequest(value: unknown): SaveCallCredenti
   const request = asRecord(value);
   if (typeof request.apiKey !== "string" || request.apiKey.length > 20_000) throw invalidRequest();
   return { apiKey: request.apiKey };
+}
+
+export function parsePreviewCallVoiceRequest(value: unknown): PreviewCallVoiceRequest {
+  const request = asRecord(value);
+  if (
+    Object.keys(request).length !== 2 ||
+    (request.voiceId !== null && !isCallVoiceId(request.voiceId)) ||
+    !isVoiceLanguage(request.language)
+  ) {
+    throw invalidRequest();
+  }
+  return { voiceId: request.voiceId, language: request.language };
+}
+
+export function parseSaveCallVoiceRequest(value: unknown): SaveCallVoiceRequest {
+  const request = asRecord(value);
+  if (Object.keys(request).length !== 1 || (request.voiceId !== null && !isCallVoiceId(request.voiceId))) {
+    throw invalidRequest();
+  }
+  return { voiceId: request.voiceId };
 }
 
 export function parseRemoveVoiceCredentialRequest(value: unknown): RemoveVoiceCredentialRequest {

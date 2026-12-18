@@ -48,7 +48,7 @@ environment, or in the browser app, no selector is shown.
 | **AI Model** | **Default model**, **Reasoning**, **Maximum output tokens**, **Fallback**, **Background tasks** | Environment |
 | **Providers** | API keys, subscription sign-in, Claude Code's status | Environment |
 | **Voice input** | **Microphone** (device-local), **Send automatically**, **Provider**, **Model**, **Language**, **Fallback model** | Device |
-| **Voice input** | API key, **Calls** ElevenLabs API key | Environment |
+| **Voice input** | API key, **Calls** ElevenLabs API key and **Voice** | Environment |
 | **Profile & memory** | **Name**, **About you** | Environment |
 | **Plugins** | Connections and their keys, **Default web providers**, which Wisps can use each one | Environment |
 | **MCP servers** | Servers, their credentials, which Wisps can use each one | Environment |
@@ -177,6 +177,17 @@ ElevenLabs API key in **Settings → Voice input → Calls**; the phone button t
 appears at the top of each Wisp's conversation. The key stays on the server:
 ElevenLabs transcribes what you say and speaks the Wisp's replies, and the
 Wisp answers with its usual model, tools, and memory.
+
+Once the key is saved, **Voice** under **Calls** lists the voices in that
+ElevenLabs account that have a recorded sample: the default voices and any you
+added or made there. The chosen voice speaks for every Wisp, on every device
+connected to the environment. Press the play button on a voice in the list, or
+beside the picker, to hear its sample before you choose. The sample is in the
+**Language** set on this device when ElevenLabs has one in it; otherwise it is
+the voice's usual sample, most often in English. Playing samples spends no ElevenLabs credit. **Automatic** picks a
+voice that sounds native in the call's **Language**. If the chosen voice
+leaves the account, the picker marks it unavailable, and a call says so
+instead of speaking.
 
 During a call, a pill takes the composer's place. It shows what was last said,
 whether the Wisp is listening, working, or speaking, and how long the call has

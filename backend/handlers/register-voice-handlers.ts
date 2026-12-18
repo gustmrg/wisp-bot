@@ -4,6 +4,8 @@ import { registerGuardedHandlers, type HandlerRouter, type SenderAuthorizer } fr
 import {
   parseRemoveVoiceCredentialRequest,
   parseSaveCallCredentialRequest,
+  parsePreviewCallVoiceRequest,
+  parseSaveCallVoiceRequest,
   parseSaveVoiceCredentialRequest,
   parseTranscribeAudioRequest,
 } from "../validators.js";
@@ -38,5 +40,8 @@ export function registerVoiceHandlers(
       (payload) => service.saveCallCredential(parseSaveCallCredentialRequest(payload)),
     ],
     [WISP_IPC_CHANNELS.removeCallCredential, () => service.removeCallCredential()],
+    [WISP_IPC_CHANNELS.listCallVoices, () => service.listCallVoices()],
+    [WISP_IPC_CHANNELS.saveCallVoice, (payload) => service.saveCallVoice(parseSaveCallVoiceRequest(payload))],
+    [WISP_IPC_CHANNELS.previewCallVoice, (payload) => service.previewCallVoice(parsePreviewCallVoiceRequest(payload))],
   ]);
 }

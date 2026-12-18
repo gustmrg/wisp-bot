@@ -21,6 +21,8 @@ import {
   parseSaveAuxiliaryModelRequest,
   parseSaveFallbackModelRequest,
   parseApplyFallbackModelRequest,
+  parsePreviewCallVoiceRequest,
+  parseSaveCallVoiceRequest,
   parseSaveVoiceCredentialRequest,
   parseSendMessageRequest,
   parseSaveWispExecutionRequest,
@@ -102,6 +104,20 @@ describe("voice request validators", () => {
       expect(() => parseTranscribeAudioRequest(request)).toThrow("The backend request is invalid.");
     }
     expect(() => parseSaveVoiceCredentialRequest({ providerId: "openrouter", apiKey: "key" })).toThrow();
+  });
+
+  it("accepts an ElevenLabs voice ID or none for calls, and nothing that could leave its URL path", () => {
+    expect(parseSaveCallVoiceRequest({ voiceId: "JBFqnCBsd6RMkjVDRZzb" })).toEqual({ voiceId: "JBFqnCBsd6RMkjVDRZzb" });
+    expect(parseSaveCallVoiceRequest({ voiceId: null })).toEqual({ voiceId: null });
+    for (const request of [{}, { voiceId: "" }, { voiceId: "../v1/user" }, { voiceId: "a?b" }, { voiceId: 7 }]) {
+      expect(() => parseSaveCallVoiceRequest(request)).toThrow("The backend request is invalid.");
+      expect(() => parsePreviewCallVoiceRequest({ ...request, language: "pt" })).toThrow();
+    }
+    expect(parsePreviewCallVoiceRequest({ voiceId: null, language: "auto" })).toEqual({
+      voiceId: null,
+      language: "auto",
+    });
+    expect(() => parsePreviewCallVoiceRequest({ voiceId: "voiceA", language: "xx" })).toThrow();
   });
 
   it("accepts one fallback model, a known provider and one of its models", () => {

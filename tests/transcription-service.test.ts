@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { TranscriptionService } from "../backend/transcription-service.js";
+import { callVoice } from "../backend/voice-call/call-service.js";
 import type { TranscribeAudioRequest, VoiceCredentialSource } from "../shared/voice.js";
+
+const sample = (name: string) => `https://storage.googleapis.com/eleven-public-prod/${name}.mp3`;
 
 function createService(
   options: {
@@ -29,11 +32,32 @@ function createService(
     getCallKey: vi.fn(async () => keys.get("elevenlabs")),
     saveCallKey: vi.fn(async (apiKey: string) => void keys.set("elevenlabs", apiKey)),
     removeCallKey: vi.fn(async () => void keys.delete("elevenlabs")),
+    getCallVoice: vi.fn(async () => keys.get("elevenlabs-voice")),
+    setCallVoice: vi.fn(async (voiceId: string | undefined) => {
+      if (voiceId) keys.set("elevenlabs-voice", voiceId);
+      else keys.delete("elevenlabs-voice");
+    }),
     isSecureStorageAvailable: () => true,
   };
   const logger = { warn: vi.fn() };
-  const service = new TranscriptionService({ credentials, fetch: fetch as unknown as typeof globalThis.fetch, logger });
-  return { service, fetch, credentials, logger };
+  const callVoices = {
+    list: vi.fn(async (_apiKey: string) => [
+      { id: "voiceA", name: "Aria", previews: { default: sample("aria"), byLanguage: { pt: sample("aria-pt") } } },
+    ]),
+    get: vi.fn(async (_apiKey: string, voiceId: string) =>
+      voiceId === callVoice(undefined)
+        ? { id: voiceId, name: "Automatic", previews: { default: sample("automatic"), byLanguage: {} } }
+        : undefined,
+    ),
+    fetchPreview: vi.fn(async (url: string) => new TextEncoder().encode(url)),
+  };
+  const service = new TranscriptionService({
+    credentials,
+    fetch: fetch as unknown as typeof globalThis.fetch,
+    logger,
+    callVoices,
+  });
+  return { service, fetch, credentials, logger, callVoices };
 }
 
 const request: TranscribeAudioRequest = {
@@ -213,6 +237,45 @@ describe("TranscriptionService", () => {
     expect((await service.saveCallCredential({ apiKey: "eleven-key" })).calls).toEqual({ credentialConfigured: true });
     expect(credentials.saveCallKey).toHaveBeenCalledWith("eleven-key");
     expect((await service.removeCallCredential()).calls).toEqual({ credentialConfigured: false });
+  });
+
+  it("lists the call key's voices and saves the chosen one", async () => {
+    const { service, callVoices } = createService();
+    await expect(service.listCallVoices()).rejects.toMatchObject({ code: "configuration_required" });
+    expect(callVoices.list).not.toHaveBeenCalled();
+
+    await service.saveCallCredential({ apiKey: "eleven-key" });
+    await expect(service.listCallVoices()).resolves.toEqual([{ id: "voiceA", name: "Aria" }]);
+    expect(callVoices.list).toHaveBeenCalledWith("eleven-key");
+
+    expect((await service.saveCallVoice({ voiceId: "voiceA" })).calls).toEqual({
+      credentialConfigured: true,
+      voiceId: "voiceA",
+    });
+    expect((await service.saveCallVoice({ voiceId: null })).calls).toEqual({ credentialConfigured: true });
+  });
+
+  it("plays ElevenLabs' sample of a voice, in the call's language when it has one, downloading each once", async () => {
+    const { service, callVoices } = createService({ keys: {} });
+    await expect(service.previewCallVoice({ voiceId: "voiceA", language: "pt" })).rejects.toMatchObject({
+      code: "configuration_required",
+    });
+    await service.saveCallCredential({ apiKey: "eleven-key" });
+    const heard = async (request: Parameters<typeof service.previewCallVoice>[0]) =>
+      new TextDecoder().decode((await service.previewCallVoice(request)).audio);
+
+    expect(await heard({ voiceId: "voiceA", language: "pt" })).toBe(sample("aria-pt"));
+    expect(await heard({ voiceId: "voiceA", language: "pt" })).toBe(sample("aria-pt"));
+    expect(await heard({ voiceId: "voiceA", language: "de" })).toBe(sample("aria"));
+    expect(callVoices.list).toHaveBeenCalledTimes(1);
+    expect(callVoices.fetchPreview).toHaveBeenCalledTimes(2);
+
+    // The automatic voice need not be saved in the account.
+    expect(await heard({ voiceId: null, language: "auto" })).toBe(sample("automatic"));
+    expect(callVoices.get).toHaveBeenCalledWith("eleven-key", callVoice(undefined));
+    await expect(service.previewCallVoice({ voiceId: "goneId", language: "pt" })).rejects.toMatchObject({
+      code: "not_found",
+    });
   });
 
   it("transcribes with a key kept for voice input alone and removes it", async () => {

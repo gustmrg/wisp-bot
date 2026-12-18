@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { type ReactNode, type SyntheticEvent, useRef, useState } from "react";
 import { Combobox } from "@base-ui/react/combobox";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
 
@@ -31,7 +31,12 @@ interface SearchableComboboxProps {
   className?: string;
   /** Makes the popup as wide as the trigger, for a trigger that fills its row. */
   popupMatchesTrigger?: boolean;
+  /** A control at the end of an option, such as a button that plays it; using it does not choose the option. */
+  optionAction?: (option: SearchableOption) => ReactNode;
 }
+
+/** Keeps a press on an option's own control from reaching the option, which would choose it. */
+const keepFromOption = (event: SyntheticEvent) => event.stopPropagation();
 
 function searchText(option: SearchableOption): string {
   return `${option.label} ${option.description ?? ""} ${option.value}`.replaceAll("_", " ");
@@ -50,6 +55,7 @@ function SearchableCombobox({
   placeholder,
   className,
   popupMatchesTrigger = false,
+  optionAction,
 }: SearchableComboboxProps) {
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -128,6 +134,18 @@ function SearchableCombobox({
                       <span className="block break-all text-sm text-dim">{option.description}</span>
                     ) : null}
                   </span>
+                  {optionAction ? (
+                    <span
+                      className="-my-1 shrink-0"
+                      onPointerDown={keepFromOption}
+                      onPointerUp={keepFromOption}
+                      onMouseDown={keepFromOption}
+                      onMouseUp={keepFromOption}
+                      onClick={keepFromOption}
+                    >
+                      {optionAction(option)}
+                    </span>
+                  ) : null}
                   <span className="flex size-4 shrink-0 items-center justify-center">
                     <Combobox.ItemIndicator>
                       <CheckIcon aria-hidden="true" className="size-4" />
