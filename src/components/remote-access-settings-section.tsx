@@ -142,7 +142,7 @@ export function RemoteAccessSettingsSection() {
       id="remote-access-settings-panel"
       aria-labelledby="remote-access-settings-title"
     >
-      <h2 id="remote-access-settings-title" className="mb-1 mt-0 text-lg font-semibold">
+      <h2 id="remote-access-settings-title" className="mb-3 mt-0 text-lg font-semibold">
         Remote access
       </h2>
       <p className="mb-4 text-xs leading-relaxed text-dim">

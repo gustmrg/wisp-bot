@@ -42,12 +42,15 @@ function DialogContent({
   mobileFullscreen = false,
   backdropClassName,
   viewportClassName,
+  closeButtonClassName,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean;
   mobileFullscreen?: boolean;
   backdropClassName?: string;
   viewportClassName?: string;
+  /** Moves the close button, for dialogs whose heading row does not sit at the default top padding. */
+  closeButtonClassName?: string;
 }) {
   return (
     <DialogPortal>
@@ -69,7 +72,10 @@ function DialogContent({
           {showCloseButton ? (
             <DialogPrimitive.Close
               aria-label="Close"
-              className="dialog-close-button absolute top-3 right-3 inline-flex size-7 items-center justify-center rounded-md text-dim outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-4"
+              className={cn(
+                "dialog-close-button absolute top-3 right-3 inline-flex size-7 items-center justify-center rounded-md text-dim outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-4",
+                closeButtonClassName,
+              )}
             >
               <XIcon />
             </DialogPrimitive.Close>
