@@ -904,6 +904,18 @@
   .app-settings-dialog > section > h2 {
     display: none;
   }
+  /* The mobile header already shows the panel title: keep only the environment selector, or nothing. */
+  .app-settings-dialog .settings-panel-title > h2,
+  .app-settings-dialog .settings-panel-title:not(:has([data-slot="select-trigger"])) {
+    display: none;
+  }
+  .app-settings-dialog .settings-panel-title {
+    padding-right: 0;
+  }
+  .app-settings-dialog .settings-panel-title > [data-slot="select-trigger"] {
+    width: 100%;
+    max-width: 100%;
+  }
   .search-dialog > [role="group"] {
     flex: none;
     flex-wrap: wrap;

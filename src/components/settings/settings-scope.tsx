@@ -25,7 +25,12 @@ export function SettingsPanelTitle({
   children: ReactNode;
 }) {
   return (
-    <div className={cn("mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pr-9", className)}>
+    <div
+      className={cn(
+        "settings-panel-title mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pr-9",
+        className,
+      )}
+    >
       <h2 id={id} className="m-0 text-lg font-semibold">
         {children}
       </h2>

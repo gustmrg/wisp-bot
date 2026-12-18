@@ -189,7 +189,12 @@ export function OfflineEnvironmentPanel({
         sectionClassName ?? "overflow-y-auto px-[30px] py-6 max-[620px]:px-4 max-[620px]:py-5 [&>*]:max-w-[760px]"
       }
     >
-      <div className={titleClassName ?? "mb-[22px] flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pr-9"}>
+      <div
+        className={cn(
+          "settings-panel-title",
+          titleClassName ?? "mb-[22px] flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pr-9",
+        )}
+      >
         <h2 id={titleId} className="m-0 text-lg font-semibold">
           {title}
         </h2>
