@@ -1,3 +1,4 @@
+import { LoaderCircleIcon, PlayIcon, SquareIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { PreferenceSwitch, SettingsSelect, type SettingsOption } from "@/components/general-settings-sections";
@@ -14,6 +15,7 @@ import {
 import { SettingsPanelTitle } from "@/components/settings/settings-scope";
 import { Button } from "@/components/ui/button";
 import { SecretInput } from "@/components/ui/secret-input";
+import { useVoicePreview } from "@/hooks/use-voice-preview";
 import type { AppPreferences } from "@/lib/app-preferences";
 import { useWispApi } from "@/lib/environment-api";
 import { formatShortcut } from "@/lib/shortcuts";
@@ -26,6 +28,8 @@ import {
   VOICE_LANGUAGES,
   VOICE_PROVIDERS,
   voiceProvider,
+  type CallVoice,
+  type VoiceLanguage,
   type VoiceModelChoice,
   type VoiceSettingsView,
 } from "../../shared/voice";
@@ -322,7 +326,7 @@ function VoiceSettingsSection({
             {saved ? <p className="m-0 text-xs text-dim">{provider.name} key saved.</p> : null}
           </div>
         </div>
-        <CallSettings view={view} onViewChange={setView} />
+        <CallSettings active={active} language={preferences.voiceLanguage} view={view} onViewChange={setView} />
       </div>
     </section>
   );
@@ -333,9 +337,13 @@ function VoiceSettingsSection({
  * on the server; calls start from the phone button in a Wisp's conversation.
  */
 function CallSettings({
+  active,
+  language,
   view,
   onViewChange,
 }: {
+  active: boolean;
+  language: VoiceLanguage;
   view: VoiceSettingsView | null;
   onViewChange: (view: VoiceSettingsView) => void;
 }) {
@@ -367,7 +375,7 @@ function CallSettings({
 
   return (
     <SettingsGroup label="Calls">
-      <SettingsCard>
+      <SettingsCard variant="stacked">
         <div className="flex flex-col gap-3 px-3.5 py-3.5">
           <div className="flex flex-wrap items-start gap-3">
             <SettingsRowCopy>
@@ -417,8 +425,145 @@ function CallSettings({
             </p>
           ) : null}
         </div>
+        {configured && view ? (
+          <CallVoiceRow active={active} language={language} view={view} onViewChange={onViewChange} />
+        ) : null}
       </SettingsCard>
     </SettingsGroup>
+  );
+}
+
+const AUTOMATIC_VOICE = "automatic";
+
+/**
+ * Chooses the voice calls speak with from the voices in the ElevenLabs
+ * account. Automatic keeps the voice that sounds native in the call's
+ * language. Each voice plays ElevenLabs' recorded sample before it is chosen.
+ */
+function CallVoiceRow({
+  active,
+  language,
+  view,
+  onViewChange,
+}: {
+  active: boolean;
+  language: VoiceLanguage;
+  view: VoiceSettingsView;
+  onViewChange: (view: VoiceSettingsView) => void;
+}) {
+  const api = useWispApi();
+  const voicePreview = useVoicePreview(language);
+  const { stop: stopPreview } = voicePreview;
+  useEffect(() => {
+    if (!active) stopPreview();
+  }, [active, stopPreview]);
+  const [voices, setVoices] = useState<CallVoice[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selected = view.calls.voiceId;
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    setVoices(null);
+    setError(null);
+    void api
+      .listCallVoices()
+      .then((result) => {
+        if (cancelled) return;
+        if (result.ok) setVoices(result.value);
+        else setError(result.error.message);
+      })
+      .catch(() => {
+        if (!cancelled) setError("Could not load your ElevenLabs voices.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active, api]);
+
+  async function choose(value: string): Promise<void> {
+    const voiceId = value === AUTOMATIC_VOICE ? null : value;
+    if (voiceId === (selected ?? null)) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const result = await api.saveCallVoice({ voiceId });
+      if (result.ok) onViewChange(result.value);
+      else setError(result.error.message);
+    } catch {
+      setError("Could not save the voice.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const options = [
+    { value: AUTOMATIC_VOICE, label: "Automatic", description: "A voice that suits the call's language" },
+    ...(voices ?? []).map((voice) => ({
+      value: voice.id,
+      label: voice.name,
+      ...(voice.description ? { description: voice.description } : {}),
+    })),
+  ];
+  if (selected && !options.some(({ value }) => value === selected)) {
+    // Until the voices load, or after the voice left the account.
+    options.push({ value: selected, label: voices ? "Saved voice (unavailable)" : "Saved voice" });
+  }
+  const playButton = (voiceId: string | null, label: string, inList: boolean) => {
+    const status = voicePreview.preview?.voiceId === voiceId ? voicePreview.preview.status : null;
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        // Inside the list, arrow keys move between voices; the button beside the picker plays the chosen one.
+        tabIndex={inList ? -1 : undefined}
+        aria-label={`${status ? "Stop" : "Play"} ${label}`}
+        className="shrink-0 text-dim hover:text-foreground"
+        onClick={() => void voicePreview.toggle(voiceId)}
+      >
+        {status === "loading" ? (
+          <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
+        ) : status === "playing" ? (
+          <SquareIcon aria-hidden="true" className="size-3 fill-current" />
+        ) : (
+          <PlayIcon aria-hidden="true" className="size-3.5 fill-current" />
+        )}
+      </Button>
+    );
+  };
+  const voiceIdOf = (value: string) => (value === AUTOMATIC_VOICE ? null : value);
+  const failure = error ?? voicePreview.error;
+  return (
+    <SettingsRow>
+      <SettingsRowCopy>
+        <SettingsRowTitle htmlFor="call-voice">Voice</SettingsRowTitle>
+        <SettingsRowDescription>
+          The voice your Wisps speak with in calls. Press play to hear one.
+        </SettingsRowDescription>
+        {failure ? (
+          <span role="alert" className="text-xs leading-relaxed text-destructive">
+            {failure}
+          </span>
+        ) : null}
+      </SettingsRowCopy>
+      <div className="flex max-w-[62%] shrink-0 items-center gap-1 max-[620px]:max-w-full">
+        <SearchableCombobox
+          id="call-voice"
+          value={selected ?? AUTOMATIC_VOICE}
+          options={options}
+          disabled={saving}
+          className="h-8 w-[260px] min-w-0 text-base"
+          searchLabel="Search voices"
+          searchPlaceholder="Search voice name…"
+          emptyText={voices ? "No voices match." : "Loading voices…"}
+          onChange={(value) => void choose(value)}
+          optionAction={(option) => playButton(voiceIdOf(option.value), option.label, true)}
+        />
+        {playButton(selected ?? null, "the chosen voice", false)}
+      </div>
+    </SettingsRow>
   );
 }
 

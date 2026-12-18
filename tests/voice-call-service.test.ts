@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CallService } from "../backend/voice-call/call-service.js";
+import { CallService, callVoice } from "../backend/voice-call/call-service.js";
 import { wispCallTurns } from "../backend/voice-call/call-turns.js";
 import { FAKE_CALL_UTTERANCE, fakeCallSpeech } from "../backend/voice-call/fake-call-speech.js";
 import type { ConversationAgentEvent } from "../shared/contracts.js";
@@ -101,12 +101,17 @@ describe("wispCallTurns", () => {
   });
 });
 
-function createService(options: { kind?: "wisp" | "circle"; apiKey?: string } = {}) {
+function createService(options: { kind?: "wisp" | "circle"; apiKey?: string; voiceId?: string } = {}) {
   const enqueued: Array<{ conversationId: string; text: string; id: string }> = [];
+  const voices: string[] = [];
   const service: CallService = new CallService({
     getApiKey: async () => ("apiKey" in options ? options.apiKey : "test-key"),
+    getVoiceId: async () => options.voiceId,
     isWispConversation: () => (options.kind ?? "wisp") === "wisp",
-    speech: fakeCallSpeech,
+    speech: (_apiKey, _language, voiceId) => {
+      voices.push(voiceId);
+      return fakeCallSpeech();
+    },
     enqueue: async (conversationId, text, { id }) => {
       enqueued.push({ conversationId, text, id });
       queueMicrotask(() => {
@@ -116,7 +121,7 @@ function createService(options: { kind?: "wisp" | "circle"; apiKey?: string } = 
       });
     },
   });
-  return { service, enqueued };
+  return { service, enqueued, voices };
 }
 
 function createClient() {
@@ -167,6 +172,18 @@ describe("CallService", () => {
     await expect(
       createService({ apiKey: undefined }).service.open({ conversationId: "chat" }, createClient().client),
     ).rejects.toMatchObject({ code: "configuration_required" });
+  });
+
+  it("speaks with the voice chosen in Settings, or one that suits the call's language", async () => {
+    const chosen = createService({ voiceId: "chosenVoice" });
+    (await chosen.service.open({ conversationId: "chat", language: "pt" }, createClient().client)).end();
+    expect(chosen.voices).toEqual(["chosenVoice"]);
+
+    const automatic = createService();
+    (await automatic.service.open({ conversationId: "chat", language: "pt" }, createClient().client)).end();
+    (await automatic.service.open({ conversationId: "chat", language: "en" }, createClient().client)).end();
+    expect(automatic.voices).toEqual([callVoice("pt"), callVoice(undefined)]);
+    expect(callVoice("pt")).not.toBe(callVoice(undefined));
   });
 
   it("ends the earlier call when the conversation is called again", async () => {

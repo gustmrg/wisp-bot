@@ -476,6 +476,12 @@ function createApi(initialState: ConversationStateView): WispApi {
       ok: true as const,
       value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
     })),
+    listCallVoices: vi.fn(async () => ({ ok: true as const, value: [] })),
+    previewCallVoice: vi.fn(async () => ({ ok: true as const, value: { audio: new Uint8Array() } })),
+    saveCallVoice: vi.fn(async () => ({
+      ok: true as const,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: true } },
+    })),
     startCall: vi.fn(async () => ({ ok: true as const, value: {} })),
     sendCallAudio: vi.fn(),
     sendCallMessage: vi.fn(),

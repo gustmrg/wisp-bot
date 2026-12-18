@@ -116,6 +116,23 @@ describe("AiSettingsStore", () => {
     await expect(new AiSettingsStore(filePath).getFallback()).resolves.toBeNull();
   });
 
+  it("keeps the call voice in version 1 and drops one that is not an ElevenLabs voice ID", async () => {
+    const { filePath, store } = await createStore();
+
+    await store.setCallVoice("JBFqnCBsd6RMkjVDRZzb");
+    await expect(new AiSettingsStore(filePath).getCallVoice()).resolves.toBe("JBFqnCBsd6RMkjVDRZzb");
+    expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({
+      schemaVersion: 1,
+      selection: null,
+      callVoice: "JBFqnCBsd6RMkjVDRZzb",
+    });
+
+    await store.setCallVoice(undefined);
+    expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ schemaVersion: 1, selection: null });
+    await writeFile(filePath, JSON.stringify({ schemaVersion: 1, selection: null, callVoice: "../voices" }));
+    await expect(new AiSettingsStore(filePath).getCallVoice()).resolves.toBeUndefined();
+  });
+
   it("reads files without auxiliary models, or with malformed ones, as off", async () => {
     const { filePath } = await createStore();
     const selection = { providerId: "anthropic", modelId: "claude-example" };

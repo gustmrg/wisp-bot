@@ -361,6 +361,12 @@ function completeBridge(): WispApi {
       ok: true,
       value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: false } },
     }),
+    listCallVoices: async () => ({ ok: true, value: [] }),
+    previewCallVoice: async () => ({ ok: true, value: { audio: new Uint8Array() } }),
+    saveCallVoice: async () => ({
+      ok: true,
+      value: { secureStorageAvailable: true, providers: [], calls: { credentialConfigured: true } },
+    }),
     startCall: async () => ({ ok: true, value: {} }),
     sendCallAudio: () => undefined,
     sendCallMessage: () => undefined,

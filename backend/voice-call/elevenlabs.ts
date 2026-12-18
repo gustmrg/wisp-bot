@@ -1,3 +1,4 @@
+import { type CallVoice, isCallVoiceId } from "../../shared/voice.js";
 import { CALL_INPUT_SAMPLE_RATE } from "../../shared/voice-call.js";
 import { sanitizeBackendError, WispBackendError } from "../backend-error.js";
 import type { StructuredLogger } from "../structured-logger.js";
@@ -9,6 +10,16 @@ const REALTIME_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 export const ELEVENLABS_STT_MODEL = "scribe_v3_live";
 export const ELEVENLABS_TTS_MODEL = "eleven_flash_v2_5";
 const OPEN_TIMEOUT_MS = 10_000;
+const VOICES_TIMEOUT_MS = 15_000;
+/** ElevenLabs' largest page of voices; an account rarely has more than a page or two. */
+const VOICES_PAGE_SIZE = 100;
+const MAX_VOICE_PAGES = 5;
+const VOICE_CATEGORIES: Record<string, string> = {
+  premade: "Default",
+  cloned: "Cloned",
+  generated: "Designed",
+  professional: "Professional",
+};
 
 /** Errors after which the transcription cannot go on, by Scribe message type. */
 const FATAL_MESSAGES: Record<string, () => WispBackendError> = {
@@ -148,6 +159,138 @@ export function elevenLabsTextToSpeech(options: ElevenLabsOptions & { voiceId: s
   };
 }
 
+/** Where ElevenLabs keeps its recorded voice samples; the server fetches nothing else from a voice's details. */
+const PREVIEW_ORIGIN = "https://storage.googleapis.com";
+const PREVIEW_PATH_PREFIX = "/eleven-";
+/** A sample is a few seconds of MP3; anything larger is not one. */
+const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
+
+/** A voice that can be previewed, with the URLs of its recorded samples. */
+export interface ElevenLabsVoice extends CallVoice {
+  /** Recorded samples: `default`, and one per ISO-639-1 language the voice was verified in. */
+  previews: { default?: string; byLanguage: Record<string, string> };
+}
+
+/**
+ * The voices in the key's account, by name: the defaults, and the ones saved
+ * from the library or made there. Voices without a recorded sample are left
+ * out, so every voice listed can be heard before it is chosen.
+ */
+export async function listElevenLabsVoices(
+  options: Pick<ElevenLabsOptions, "apiKey" | "fetch">,
+): Promise<ElevenLabsVoice[]> {
+  const doFetch = options.fetch ?? fetch;
+  const signal = AbortSignal.timeout(VOICES_TIMEOUT_MS);
+  const voices = new Map<string, ElevenLabsVoice>();
+  let pageToken: string | undefined;
+  for (let page = 0; page < MAX_VOICE_PAGES; page++) {
+    const params = new URLSearchParams({ page_size: String(VOICES_PAGE_SIZE), include_total_count: "false" });
+    if (pageToken) params.set("next_page_token", pageToken);
+    const response = await request(
+      doFetch,
+      `${API_ORIGIN}/v2/voices?${params}`,
+      { method: "GET", headers: { "xi-api-key": options.apiKey } },
+      signal,
+    );
+    const body = (await response.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+    if (!body || !Array.isArray(body.voices)) throw unavailable();
+    for (const item of body.voices) {
+      const voice = parseVoice(item);
+      if (voice) voices.set(voice.id, voice);
+    }
+    pageToken = body.has_more === true && typeof body.next_page_token === "string" ? body.next_page_token : undefined;
+    if (!pageToken) break;
+  }
+  return [...voices.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * One voice by ID, for a voice the account has not saved, such as the one a
+ * call's language picks. Undefined when ElevenLabs has no such voice or no
+ * sample of it.
+ */
+export async function getElevenLabsVoice(
+  options: Pick<ElevenLabsOptions, "apiKey" | "fetch">,
+  voiceId: string,
+): Promise<ElevenLabsVoice | undefined> {
+  if (!isCallVoiceId(voiceId)) return undefined;
+  const doFetch = options.fetch ?? fetch;
+  let response: Response;
+  try {
+    response = await doFetch(`${API_ORIGIN}/v1/voices/${voiceId}`, {
+      method: "GET",
+      headers: { "xi-api-key": options.apiKey },
+      signal: AbortSignal.timeout(VOICES_TIMEOUT_MS),
+    });
+  } catch {
+    throw unavailable();
+  }
+  if (response.status === 401 || response.status === 403) throw rejectedKey();
+  if (response.status === 402) throw noCredit();
+  if (!response.ok) return undefined;
+  return parseVoice(await response.json().catch(() => undefined));
+}
+
+/** Downloads a recorded sample, only from where ElevenLabs keeps them. */
+export async function fetchElevenLabsPreview(url: string, doFetch: typeof fetch = fetch): Promise<Uint8Array> {
+  if (!isPreviewUrl(url)) throw noPreview();
+  const signal = AbortSignal.timeout(VOICES_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await doFetch(url, { method: "GET", redirect: "error", signal });
+  } catch {
+    throw unavailable();
+  }
+  if (!response.ok) throw unavailable();
+  const declared = Number(response.headers.get("content-length"));
+  if (declared > MAX_PREVIEW_BYTES) throw noPreview();
+  const audio = new Uint8Array(await response.arrayBuffer());
+  if (audio.length === 0 || audio.length > MAX_PREVIEW_BYTES) throw noPreview();
+  return audio;
+}
+
+export function noPreview(): WispBackendError {
+  return new WispBackendError("not_found", "ElevenLabs has no sample of this voice.");
+}
+
+function isPreviewUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return url.origin === PREVIEW_ORIGIN && url.pathname.startsWith(PREVIEW_PATH_PREFIX) && !url.username;
+  } catch {
+    return false;
+  }
+}
+
+function parseVoice(value: unknown): ElevenLabsVoice | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { voice_id: id, name, category, labels, preview_url, verified_languages } = value as Record<string, unknown>;
+  if (!isCallVoiceId(id) || typeof name !== "string" || !name.trim()) return undefined;
+  const byLanguage: Record<string, string> = {};
+  for (const entry of Array.isArray(verified_languages) ? verified_languages : []) {
+    const { language, preview_url: url } = (entry ?? {}) as Record<string, unknown>;
+    const code = typeof language === "string" ? /^([a-z]{2})(?:[-_]|$)/i.exec(language)?.[1]?.toLowerCase() : undefined;
+    if (code && isPreviewUrl(url)) byLanguage[code] ??= url;
+  }
+  const previews = { ...(isPreviewUrl(preview_url) ? { default: preview_url } : {}), byLanguage };
+  if (!previews.default && Object.keys(byLanguage).length === 0) return undefined;
+  const traits = labels && typeof labels === "object" ? (labels as Record<string, unknown>) : {};
+  const parts = [
+    typeof category === "string" ? VOICE_CATEGORIES[category] : undefined,
+    ...[traits.accent, traits.gender, traits.age].map((trait) =>
+      typeof trait === "string" && trait.trim() ? trait.trim().replaceAll("_", " ") : undefined,
+    ),
+  ].filter((part): part is string => part !== undefined);
+  const description = parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" · ");
+  return {
+    id,
+    name: name.trim().slice(0, 200),
+    ...(description ? { description: description.slice(0, 200) } : {}),
+    previews,
+  };
+}
+
 async function request(doFetch: typeof fetch, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
   let response: Response;
   try {
@@ -159,7 +302,18 @@ async function request(doFetch: typeof fetch, url: string, init: RequestInit, si
   if (response.ok) return response;
   if (response.status === 401 || response.status === 403) throw rejectedKey();
   if (response.status === 402) throw noCredit();
+  if ((response.status === 400 || response.status === 404) && (await isVoiceNotFound(response))) {
+    throw new WispBackendError(
+      "configuration_required",
+      "The call's voice is not in your ElevenLabs account. Choose another in Settings → Voice input → Calls.",
+    );
+  }
   throw unavailable();
+}
+
+async function isVoiceNotFound(response: Response): Promise<boolean> {
+  const body = (await response.json().catch(() => undefined)) as { detail?: { status?: unknown } } | undefined;
+  return body?.detail?.status === "voice_not_found";
 }
 
 function parseMessage(data: unknown): Record<string, unknown> | undefined {

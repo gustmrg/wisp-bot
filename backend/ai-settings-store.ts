@@ -8,10 +8,11 @@ import {
   type ModelSelection,
   type WispFallback,
 } from "../shared/contracts.js";
+import { isCallVoiceId } from "../shared/voice.js";
 import { writeFileAtomically } from "./atomic-file.js";
 
 /**
- * Version 1 gained `auxiliary`, `fallback`, and `installationId` as optional
+ * Version 1 gained `auxiliary`, `fallback`, `installationId`, and `callVoice` as optional
  * fields rather than a new version: earlier releases discard files whose
  * version they do not know, which would lose the main selection after a
  * downgrade.
@@ -22,6 +23,8 @@ interface SettingsFile {
   auxiliary?: AuxiliaryModelSelections;
   fallback?: ModelSelection;
   installationId?: string;
+  /** The ElevenLabs voice ID voice calls speak with. */
+  callVoice?: string;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -82,6 +85,7 @@ export class AiSettingsStore {
   private auxiliary: AuxiliaryModelSelections = normalizeAuxiliary(undefined);
   private fallback: ModelSelection | null = null;
   private installationId: string | undefined;
+  private callVoice: string | undefined;
   private loaded = false;
 
   constructor(filePath: string) {
@@ -139,6 +143,18 @@ export class AiSettingsStore {
     return this.installationId;
   }
 
+  /** The voice calls speak with, or undefined to let the call's language choose. */
+  async getCallVoice(): Promise<string | undefined> {
+    await this.load();
+    return this.callVoice;
+  }
+
+  async setCallVoice(voiceId: string | undefined): Promise<void> {
+    await this.load();
+    this.callVoice = isCallVoiceId(voiceId) ? voiceId : undefined;
+    await this.write();
+  }
+
   private async write(): Promise<void> {
     const configured = Object.values(this.auxiliary).some(Boolean);
     const file: SettingsFile = {
@@ -147,6 +163,7 @@ export class AiSettingsStore {
       ...(configured ? { auxiliary: this.auxiliary } : {}),
       ...(this.fallback ? { fallback: this.fallback } : {}),
       ...(this.installationId ? { installationId: this.installationId } : {}),
+      ...(this.callVoice ? { callVoice: this.callVoice } : {}),
     };
     await writeFileAtomically(this.filePath, `${JSON.stringify(file, null, 2)}\n`);
   }
@@ -163,6 +180,7 @@ export class AiSettingsStore {
           typeof parsed.installationId === "string" && UUID_PATTERN.test(parsed.installationId)
             ? parsed.installationId
             : undefined;
+        this.callVoice = isCallVoiceId(parsed.callVoice) ? parsed.callVoice : undefined;
       }
       this.loaded = true;
     } catch (error) {

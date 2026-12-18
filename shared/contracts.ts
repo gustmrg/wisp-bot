@@ -104,8 +104,12 @@ import type {
   WispToolPolicyView,
 } from "./tool-policy.js";
 import type {
+  CallVoice,
+  CallVoicePreview,
+  PreviewCallVoiceRequest,
   RemoveVoiceCredentialRequest,
   SaveCallCredentialRequest,
+  SaveCallVoiceRequest,
   SaveVoiceCredentialRequest,
   TranscribeAudioRequest,
   TranscriptionResult,
@@ -269,6 +273,9 @@ export const WISP_IPC_CHANNELS = {
   transcribeAudio: "wisp:voice:transcribe",
   saveCallCredential: "wisp:voice:save-call-credential",
   removeCallCredential: "wisp:voice:remove-call-credential",
+  listCallVoices: "wisp:voice:list-call-voices",
+  saveCallVoice: "wisp:voice:save-call-voice",
+  previewCallVoice: "wisp:voice:preview-call-voice",
   startCall: "wisp:call:start",
   sendCallAudio: "wisp:call:audio",
   sendCallMessage: "wisp:call:message",
@@ -1190,6 +1197,12 @@ export interface WispApi {
   /** Saves the ElevenLabs key voice calls use; it is kept apart from every other key. */
   saveCallCredential(request: SaveCallCredentialRequest): Promise<BackendResult<VoiceSettingsView>>;
   removeCallCredential(): Promise<BackendResult<VoiceSettingsView>>;
+  /** The voices in the ElevenLabs account of the saved call key, by name. */
+  listCallVoices(): Promise<BackendResult<CallVoice[]>>;
+  /** Chooses the voice calls speak with, or lets the call's language choose it. */
+  saveCallVoice(request: SaveCallVoiceRequest): Promise<BackendResult<VoiceSettingsView>>;
+  /** Speaks a short sample with a voice, as a call in `language` would. */
+  previewCallVoice(request: PreviewCallVoiceRequest): Promise<BackendResult<CallVoicePreview>>;
   /**
    * Calls a Wisp on the active server, ending a call this app already has.
    * Resolves once the call is connecting; what follows arrives on

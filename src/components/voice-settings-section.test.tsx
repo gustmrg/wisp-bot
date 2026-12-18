@@ -1,13 +1,17 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { VoiceSettingsSection } from "@/components/voice-settings-section";
 import { DEFAULT_PREFERENCES, type AppPreferences } from "@/lib/app-preferences";
 import type { VoiceSettingsView } from "../../shared/voice";
 
 /** `voiceOnly` lists providers whose key is kept for voice input alone, beside a subscription sign-in. */
-function view(configured: ReadonlyArray<string>, voiceOnly: ReadonlyArray<string> = []): VoiceSettingsView {
+function view(
+  configured: ReadonlyArray<string>,
+  voiceOnly: ReadonlyArray<string> = [],
+  callVoice?: string,
+): VoiceSettingsView {
   const status = (id: "groq" | "openai" | "mistral", name: string) => ({
     id,
     name,
@@ -17,7 +21,7 @@ function view(configured: ReadonlyArray<string>, voiceOnly: ReadonlyArray<string
   return {
     secureStorageAvailable: true,
     providers: [status("groq", "Groq"), status("openai", "OpenAI"), status("mistral", "Mistral")],
-    calls: { credentialConfigured: configured.includes("elevenlabs") },
+    calls: { credentialConfigured: configured.includes("elevenlabs"), ...(callVoice ? { voiceId: callVoice } : {}) },
   } as VoiceSettingsView;
 }
 
@@ -25,32 +29,53 @@ function renderSection(
   preferences: AppPreferences = DEFAULT_PREFERENCES,
   configured: ReadonlyArray<string> = [],
   voiceOnly: ReadonlyArray<string> = [],
+  initialCallVoice?: string,
 ) {
   let saved = [...configured];
+  let callVoice = initialCallVoice;
+  const current = () => view(saved, voiceOnly, callVoice);
   const saveVoiceCredential = vi.fn(async () => {
     saved = [...saved, "groq"];
-    return { ok: true as const, value: view(saved, voiceOnly) };
+    return { ok: true as const, value: current() };
   });
   const removeVoiceCredential = vi.fn(async ({ providerId }: { providerId: string }) => {
     saved = saved.filter((id) => id !== providerId);
-    return { ok: true as const, value: view(saved, voiceOnly) };
+    return { ok: true as const, value: current() };
   });
   const saveCallCredential = vi.fn(async (_request: { apiKey: string }) => {
     saved = [...saved, "elevenlabs"];
-    return { ok: true as const, value: view(saved, voiceOnly) };
+    return { ok: true as const, value: current() };
   });
   const removeCallCredential = vi.fn(async () => {
     saved = saved.filter((id) => id !== "elevenlabs");
-    return { ok: true as const, value: view(saved, voiceOnly) };
+    return { ok: true as const, value: current() };
+  });
+  const listCallVoices = vi.fn(async () => ({
+    ok: true as const,
+    value: [
+      { id: "ariaId", name: "Aria", description: "Default · American · Female" },
+      { id: "georgeId", name: "George", description: "Default · British · Male" },
+    ],
+  }));
+  const previewCallVoice = vi.fn(async (_request: { voiceId: string | null; language: string }) => ({
+    ok: true as const,
+    value: { audio: new Uint8Array([1, 2, 3]) },
+  }));
+  const saveCallVoice = vi.fn(async ({ voiceId }: { voiceId: string | null }) => {
+    callVoice = voiceId ?? undefined;
+    return { ok: true as const, value: current() };
   });
   Object.defineProperty(window, "wisp", {
     configurable: true,
     value: {
-      getVoiceSettings: vi.fn(async () => ({ ok: true as const, value: view(saved, voiceOnly) })),
+      getVoiceSettings: vi.fn(async () => ({ ok: true as const, value: current() })),
       saveVoiceCredential,
       removeVoiceCredential,
       saveCallCredential,
       removeCallCredential,
+      listCallVoices,
+      saveCallVoice,
+      previewCallVoice,
     },
   });
   const onPreferencesChange = vi.fn();
@@ -70,8 +95,37 @@ function renderSection(
     removeVoiceCredential,
     saveCallCredential,
     removeCallCredential,
+    listCallVoices,
+    saveCallVoice,
+    previewCallVoice,
   };
 }
+
+/** Web Audio's output, enough to start a sample, stop it, and say it ended. */
+function stubAudio() {
+  const sources: Array<{
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+    onended: (() => void) | null;
+  }> = [];
+  class FakeAudioContext {
+    destination = {};
+    resume = vi.fn(async () => undefined);
+    close = vi.fn(async () => undefined);
+    decodeAudioData = vi.fn(async (_audio: ArrayBuffer) => ({ duration: 1 }));
+    createBufferSource() {
+      const source = { buffer: null, connect: vi.fn(), start: vi.fn(), stop: vi.fn(), onended: null };
+      sources.push(source);
+      return source;
+    }
+  }
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  return sources;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("VoiceSettingsSection", () => {
   it("saves and removes the ElevenLabs key for calls", async () => {
@@ -88,6 +142,74 @@ describe("VoiceSettingsSection", () => {
     await user.click(screen.getAllByRole("button", { name: "Remove key" }).at(-1)!);
     expect(removeCallCredential).toHaveBeenCalled();
     expect(await screen.findByText(/Add an ElevenLabs key to call your Wisps/)).toBeInTheDocument();
+  });
+
+  it("chooses the call voice from the ElevenLabs account once a key is saved", async () => {
+    const user = userEvent.setup();
+    const { saveCallVoice } = renderSection(DEFAULT_PREFERENCES, ["elevenlabs"]);
+    const picker = await screen.findByRole("combobox", { name: "Voice" });
+    expect(picker).toHaveTextContent("Automatic");
+
+    await user.click(picker);
+    await user.click(await screen.findByRole("option", { name: /George/ }));
+    expect(saveCallVoice).toHaveBeenCalledWith({ voiceId: "georgeId" });
+    expect(await screen.findByRole("combobox", { name: "Voice" })).toHaveTextContent("George");
+
+    await user.click(screen.getByRole("combobox", { name: "Voice" }));
+    await user.click(await screen.findByRole("option", { name: /Automatic/ }));
+    expect(saveCallVoice).toHaveBeenLastCalledWith({ voiceId: null });
+  });
+
+  it("plays a voice from the list in the call's language without choosing it, and stops it", async () => {
+    const user = userEvent.setup();
+    const sources = stubAudio();
+    const { previewCallVoice, saveCallVoice } = renderSection({ ...DEFAULT_PREFERENCES, voiceLanguage: "pt" }, [
+      "elevenlabs",
+    ]);
+
+    await user.click(await screen.findByRole("combobox", { name: "Voice" }));
+    await user.click(await screen.findByRole("button", { name: "Play George" }));
+
+    expect(previewCallVoice).toHaveBeenCalledWith({ voiceId: "georgeId", language: "pt" });
+    expect(await screen.findByRole("button", { name: "Stop George" })).toBeInTheDocument();
+    expect(sources[0]!.start).toHaveBeenCalled();
+    expect(saveCallVoice).not.toHaveBeenCalled();
+    expect(screen.getByRole("combobox", { name: "Voice" })).toHaveTextContent("Automatic");
+
+    await user.click(screen.getByRole("button", { name: "Stop George" }));
+    expect(sources[0]!.stop).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Play George" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Play Aria" }));
+    sources[1]!.onended?.();
+    expect(await screen.findByRole("button", { name: "Play Aria" })).toBeInTheDocument();
+  });
+
+  it("plays the chosen voice from beside the picker and shows why a sample failed", async () => {
+    const user = userEvent.setup();
+    stubAudio();
+    const { previewCallVoice } = renderSection(DEFAULT_PREFERENCES, ["elevenlabs"]);
+    previewCallVoice.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "configuration_required", message: "ElevenLabs has no credit left.", retryable: false },
+    } as never);
+
+    await user.click(await screen.findByRole("button", { name: "Play the chosen voice" }));
+
+    expect(previewCallVoice).toHaveBeenCalledWith({ voiceId: null, language: "auto" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("ElevenLabs has no credit left.");
+  });
+
+  it("marks a saved call voice that left the account", async () => {
+    renderSection(DEFAULT_PREFERENCES, ["elevenlabs"], [], "goneId");
+    expect(await screen.findByText("Saved voice (unavailable)")).toBeInTheDocument();
+  });
+
+  it("offers no call voice without an ElevenLabs key", async () => {
+    const { listCallVoices } = renderSection();
+    expect(await screen.findByLabelText("ElevenLabs API key")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Voice" })).not.toBeInTheDocument();
+    expect(listCallVoices).not.toHaveBeenCalled();
   });
 
   it("leaves auto-send off by default and turns it on", async () => {
