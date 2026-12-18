@@ -909,6 +909,13 @@
   .app-settings-dialog .settings-panel-title:not(:has([data-slot="select-trigger"])) {
     display: none;
   }
+  .app-settings-dialog .settings-panel-title {
+    padding-right: 0;
+  }
+  .app-settings-dialog .settings-panel-title > [data-slot="select-trigger"] {
+    width: 100%;
+    max-width: 100%;
+  }
   .search-dialog > [role="group"] {
     flex: none;
     flex-wrap: wrap;
