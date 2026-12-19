@@ -244,6 +244,11 @@ describe("message schedules", () => {
     expect(() => parseScheduleMessageRequest({ ...request, timeZone: "Mars/Olympus_Mons" })).toThrow();
     expect(() => parseScheduleMessageRequest({ ...request, schedule: { kind: "weekly" } })).toThrow();
     expect(() => parseScheduleMessageRequest({ ...request, text: "  " })).toThrow();
+    // A waiting message would reach the Wisp as "/new …"; only a message sent now starts a new topic.
+    expect(() => parseScheduleMessageRequest({ ...request, text: "/new Morning summary" })).toThrow(/send now/);
+    expect(() => parseUpdateScheduledMessageRequest({ scheduledMessageId: "scheduled-1", text: "/new" })).toThrow(
+      /send now/,
+    );
     expect(parseUpdateScheduledMessageRequest({ scheduledMessageId: "scheduled-1", text: "New" })).toEqual({
       scheduledMessageId: "scheduled-1",
       text: "New",

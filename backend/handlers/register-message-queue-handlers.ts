@@ -14,7 +14,7 @@ export function registerMessageQueueHandlers(
       WISP_IPC_CHANNELS.queueMessage,
       (payload) => {
         const request = parseQueueMessageRequest(payload);
-        return queue.enqueue(request.conversationId, request.text);
+        return queue.send(request.conversationId, request.text);
       },
     ],
     [

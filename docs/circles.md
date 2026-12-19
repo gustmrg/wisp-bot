@@ -74,7 +74,9 @@ A circle with one member offers only what fits one Wisp.
 ## New topics
 
 The composer's **+** menu offers **New topic**, as in a Wisp's own
-conversation. It starts a new topic for every member with a model, once
+conversation, and a message that begins with
+[`/new`](context-and-memory.md#summarize-context-and-new-topics) does the same
+before it is sent. It starts a new topic for every member with a model, once
 they are all idle: each answers your next message without the circle's
 context so far, and is told nothing said before it. Every message stays on
 screen, a **New topic** line marks where it began, and members can still

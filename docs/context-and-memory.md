@@ -32,6 +32,13 @@ memory. A timeline marker explains each boundary. The composer's **+** menu
 offers **New topic** too, in a Wisp's conversation and in a
 [circle](circles.md#new-topics).
 
+To start a new topic as you send a message, begin it with `/new`, as in
+`/new What should I pack for Lisbon?`. `/new` alone only starts the topic.
+It works in the app, on desktop and in the browser, when the Wisp (or every
+Wisp in a circle) is idle. Messages from WhatsApp, scheduled messages, and
+messages waiting in the queue are sent as written, so a scheduled or queued
+message cannot start with `/new`.
+
 ## Memory
 
 **Memory** is a list of one-line entries, stored locally and included in every

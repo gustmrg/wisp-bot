@@ -853,6 +853,9 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         ...(callService?.isVoiceMessage(message.id) ? { voice: true as const } : {}),
       }),
     withdrawFollowUps: (conversationId) => registry.withdrawFollowUps(conversationId),
+    startNewTopic: async (conversationId) => {
+      await registry.manageContext({ conversationId, command: { action: "new_topic" } });
+    },
     onChanged: options.onMessageQueueChanged,
     logger,
   });

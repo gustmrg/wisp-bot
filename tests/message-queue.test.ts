@@ -58,6 +58,43 @@ describe("MessageQueue", () => {
     await harness.close();
   });
 
+  it("starts a new topic before a message sent with /new, and only for messages sent from the app", async () => {
+    const harness = await setupMessaging();
+    await harness.queue.send("one", "/new Plan the trip");
+    await vi.waitFor(async () => {
+      expect(summary(await harness.transcript())).toEqual([
+        "time:New topic · History preserved:complete",
+        "outgoing:Plan the trip:complete",
+        "incoming:Fake response to: Plan the trip:complete",
+      ]);
+    });
+
+    expect(await harness.queue.send("one", "/NEW")).toEqual({ messages: [] });
+    await vi.waitFor(async () => expect(summary(await harness.transcript())).toHaveLength(4));
+    // WhatsApp, calls, and schedules queue what they were given.
+    await harness.queue.enqueue("one", "/new as written");
+    await vi.waitFor(async () => {
+      expect(summary(await harness.transcript()).slice(3)).toEqual([
+        "time:New topic · History preserved:complete",
+        "outgoing:/new as written:complete",
+        "incoming:Fake response to: /new as written:complete",
+      ]);
+    });
+    await harness.close();
+  });
+
+  it("refuses /new while the Wisp is busy, without queuing the message", async () => {
+    const harness = await setupMessaging({ latencyMs: 1_000 });
+    await harness.queue.enqueue("one", "First");
+    await vi.waitFor(async () => expect(summary(await harness.transcript())).toContain("outgoing:First:complete"));
+
+    await expect(harness.queue.send("one", "/new Next")).rejects.toMatchObject({ code: "invalid_request" });
+    await harness.queue.enqueue("one", "Second");
+    await expect(harness.queue.send("one", "/new Next")).rejects.toThrow(/Wait for the Wisp/);
+    expect((await harness.queue.getView()).messages.map(({ text }) => text)).toEqual(["Second"]);
+    await harness.close();
+  });
+
   it("edits and cancels a message only while it waits", async () => {
     const harness = await setupMessaging({ model: null });
     await harness.queue.enqueue("one", "Draft");

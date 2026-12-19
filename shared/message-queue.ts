@@ -25,6 +25,18 @@ export interface QueuedMessage {
   followUp?: true;
 }
 
+const NEW_TOPIC_COMMAND = /^\/new(?:\s+|$)/i;
+
+/**
+ * The rest of a message sent from the app that starts with `/new`, which
+ * starts a new topic before it; undefined for any other message. Empty for
+ * `/new` alone.
+ */
+export function newTopicMessage(text: string): string | undefined {
+  const command = NEW_TOPIC_COMMAND.exec(text.trimStart());
+  return command ? text.trimStart().slice(command[0].length) : undefined;
+}
+
 export interface MessageQueueView {
   /** Every waiting message, oldest first; each Wisp takes its own in this order. */
   messages: ReadonlyArray<QueuedMessage>;

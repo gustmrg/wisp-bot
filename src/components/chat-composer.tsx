@@ -695,6 +695,7 @@ export const ChatComposer = memo(function ChatComposer({
                   ? "Every Wisp here answers your next message without the current conversation context. Chat history and saved memory remain available."
                   : "Your next message starts without the current conversation context. Chat history and saved memory remain available."}
               </p>
+              <p className="px-2 text-xs text-dim">Or start your message with /new.</p>
               {newTopicError ? (
                 <p role="alert" className="px-2 text-xs text-destructive">
                   {newTopicError}
