@@ -86,6 +86,9 @@ export async function setupMessaging(
     steer: (message) =>
       registry.steer({ conversationId: message.conversationId, requestId: message.id, text: message.text }),
     withdrawFollowUps: (conversationId) => registry.withdrawFollowUps(conversationId),
+    startNewTopic: async (conversationId) => {
+      await registry.manageContext({ conversationId, command: { action: "new_topic" } });
+    },
     onChanged: (view) => queueViews.push(view),
     now: () => now,
     createId: () => `queued-${(queueIds += 1)}`,

@@ -87,7 +87,12 @@ import {
   type VoiceAudioMimeType,
   type VoiceModelChoice,
 } from "../shared/voice.js";
-import type { QueuedMessageRequest, QueueMessageRequest, UpdateQueuedMessageRequest } from "../shared/message-queue.js";
+import {
+  newTopicMessage,
+  type QueuedMessageRequest,
+  type QueueMessageRequest,
+  type UpdateQueuedMessageRequest,
+} from "../shared/message-queue.js";
 import type {
   ScheduledMessageRequest,
   ScheduleMessageRequest,
@@ -728,6 +733,14 @@ function parseMessageText(value: unknown): string {
   return value;
 }
 
+/** The text of a message that waits to be sent, where `/new` would reach the Wisp as written instead of starting a new topic. */
+function parseWaitingMessageText(value: unknown): string {
+  const text = parseMessageText(value);
+  if (newTopicMessage(text) !== undefined)
+    throw new WispBackendError("invalid_request", "/new starts a new topic only in a message you send now.");
+  return text;
+}
+
 function parseTimeZone(value: unknown): string {
   if (!isTimeZone(value)) throw invalidRequest();
   return value;
@@ -747,7 +760,7 @@ export function parseScheduleMessageRequest(value: unknown): ScheduleMessageRequ
   const request = asRecord(value);
   return {
     conversationId: parseId(request.conversationId),
-    text: parseMessageText(request.text),
+    text: parseWaitingMessageText(request.text),
     schedule: parseMessageSchedule(request.schedule),
     timeZone: parseTimeZone(request.timeZone),
   };
@@ -757,7 +770,7 @@ export function parseUpdateScheduledMessageRequest(value: unknown): UpdateSchedu
   const request = asRecord(value);
   return {
     scheduledMessageId: parseId(request.scheduledMessageId),
-    ...(request.text === undefined ? {} : { text: parseMessageText(request.text) }),
+    ...(request.text === undefined ? {} : { text: parseWaitingMessageText(request.text) }),
     ...(request.schedule === undefined ? {} : { schedule: parseMessageSchedule(request.schedule) }),
     ...(request.timeZone === undefined ? {} : { timeZone: parseTimeZone(request.timeZone) }),
   };
@@ -794,7 +807,7 @@ export function parseQueueMessageRequest(value: unknown): QueueMessageRequest {
 
 export function parseUpdateQueuedMessageRequest(value: unknown): UpdateQueuedMessageRequest {
   const request = asRecord(value);
-  return { queuedMessageId: parseId(request.queuedMessageId), text: parseMessageText(request.text) };
+  return { queuedMessageId: parseId(request.queuedMessageId), text: parseWaitingMessageText(request.text) };
 }
 
 export function parseQueuedMessageRequest(value: unknown): QueuedMessageRequest {

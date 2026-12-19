@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 
 import type { ScheduledOrigin } from "../shared/conversations.js";
-import { MAX_QUEUED_MESSAGES_PER_WISP, type MessageQueueView, type QueuedMessage } from "../shared/message-queue.js";
+import {
+  MAX_QUEUED_MESSAGES_PER_WISP,
+  type MessageQueueView,
+  newTopicMessage,
+  type QueuedMessage,
+} from "../shared/message-queue.js";
 import { sanitizeBackendError, WispBackendError } from "./backend-error.js";
 import type { ConversationRepository } from "./conversation-repository.js";
 import { normalizeScheduledOrigin } from "./conversation-normalizer.js";
@@ -26,6 +31,8 @@ export interface MessageQueueOptions {
   steer?: (message: QueuedMessage) => Promise<boolean>;
   /** Takes back the follow-ups handed to the Wisp's running turn that it has not read; see `AgentRegistry`. */
   withdrawFollowUps?: (conversationId: string) => string[];
+  /** Starts a new topic, as **New topic** in the composer does; throws while the Wisp is busy. */
+  startNewTopic?: (conversationId: string) => Promise<void>;
   /** Receives every queued message after any change, including a message being taken. */
   onChanged: (view: MessageQueueView) => void;
   logger?: Pick<StructuredLogger, "warn">;
@@ -46,6 +53,7 @@ export class MessageQueue {
   private readonly deliverNext: MessageQueueOptions["deliverNext"];
   private readonly steer: NonNullable<MessageQueueOptions["steer"]>;
   private readonly withdrawFollowUps: NonNullable<MessageQueueOptions["withdrawFollowUps"]>;
+  private readonly startNewTopic: MessageQueueOptions["startNewTopic"];
   private readonly onChanged: MessageQueueOptions["onChanged"];
   private readonly logger: MessageQueueOptions["logger"];
   private readonly now: () => Date;
@@ -65,6 +73,7 @@ export class MessageQueue {
     this.deliverNext = options.deliverNext;
     this.steer = options.steer ?? (async () => false);
     this.withdrawFollowUps = options.withdrawFollowUps ?? (() => []);
+    this.startNewTopic = options.startNewTopic;
     this.onChanged = options.onChanged;
     this.logger = options.logger;
     this.now = options.now ?? (() => new Date());
@@ -107,6 +116,24 @@ export class MessageQueue {
     this.pump(conversationId);
     await this.offerFollowUps(conversationId);
     return this.changed();
+  }
+
+  /**
+   * Queues a message the person sent from the app. One that starts with
+   * `/new` first starts a new topic, which waits for nothing, so the Wisp
+   * must be free with nothing queued; `/new` alone only starts it. Messages
+   * from WhatsApp, calls, and schedules are queued with `enqueue`, as written.
+   */
+  async send(conversationId: string, text: string): Promise<MessageQueueView> {
+    const rest = this.startNewTopic ? newTopicMessage(text) : undefined;
+    if (rest === undefined) return this.enqueue(conversationId, text);
+    const waiting = (await this.repository.listQueuedMessages()).some(
+      (message) => message.conversationId === conversationId,
+    );
+    if (waiting)
+      throw new WispBackendError("invalid_request", "Wait for the Wisp to finish before starting a new topic.");
+    await this.startNewTopic!(conversationId);
+    return rest ? this.enqueue(conversationId, rest) : this.getView();
   }
 
   async update(queuedMessageId: string, text: string): Promise<MessageQueueView> {
