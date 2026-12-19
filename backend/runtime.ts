@@ -27,7 +27,7 @@ import type { ScheduledMessagesView } from "../shared/scheduled-messages.js";
 import type { AgentMode } from "./agent-mode.js";
 import { AgentRegistry } from "./agent-registry.js";
 import { CircleAgentFactory } from "./circle-conversation-agent.js";
-import { appendDecisionUsage, CircleRouter } from "./circle-router.js";
+import { appendAuxiliaryUsage, CircleRouter } from "./circle-router.js";
 import { sanitizeBackendError, WispBackendError } from "./backend-error.js";
 import { isCircleContext, type ConversationAgentFactory } from "./conversation-agent.js";
 import { normalizeChat, normalizeChatChanges, normalizeWisp, normalizeWispChanges } from "./conversation-normalizer.js";
@@ -38,6 +38,9 @@ import { FakeConversationAgentFactory } from "./fake-conversation-agent.js";
 import { CompositeIntegrationToolSource } from "./integration-tool-source.js";
 import { jobCardItems, jobResultContext } from "./job-host.js";
 import { BackgroundRunPool, MAX_CONCURRENT_BACKGROUND_RUNS } from "./background-run-pool.js";
+import { DreamScheduler } from "./dream-scheduler.js";
+import { DREAMING_USAGE_DIRECTORY } from "./storage-layout.js";
+import { Dreamer } from "./dreamer.js";
 import { JobRunner } from "./job-runner.js";
 import { JobScheduler, type JobRunOutcome } from "./job-scheduler.js";
 import type { JobToolHost } from "./job-tools.js";
@@ -746,7 +749,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     getSelection: () => modelService.getAuxiliaryModel("decision"),
     runtime: modelService.getModelRuntime(),
     recordUsage: (conversationId, entry) =>
-      appendDecisionUsage(conversationRepository.circleDecisionUsageDirectory(conversationId), entry),
+      appendAuxiliaryUsage(conversationRepository.circleDecisionUsageDirectory(conversationId), entry),
     onFailed: (conversationId) => logger.warn("circle_routing_failed", { conversationId }),
   });
   const registry = new AgentRegistry(
@@ -957,6 +960,26 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   });
   triggerScheduler = triggers;
 
+  const dreamer = new Dreamer({
+    getSelection: () => modelService.getAuxiliaryModel("dreaming"),
+    runtime: modelService.getModelRuntime(),
+    repository: conversationRepository,
+    notify: (conversationId, text) => service.addJobNotice(conversationId, text, `dream-notice-${randomUUID()}`),
+    recordUsage: (conversationId, entry) =>
+      appendAuxiliaryUsage(
+        path.join(conversationRepository.getAgentContext(conversationId).sessionDirectory, DREAMING_USAGE_DIRECTORY),
+        entry,
+      ),
+  });
+  const dreams = new DreamScheduler({
+    repository: conversationRepository,
+    hasModel: async () => (await modelService.getAuxiliaryModel("dreaming")) !== null,
+    isBusy: (conversationId) => registry.isBusy(conversationId),
+    dream: (wispId, signal) => dreamer.dream(wispId, signal),
+    runPool: backgroundRunPool,
+    logger,
+  });
+
   const sessionReportService = new SessionReportService(
     conversationRepository,
     new ModelPricingService({ cacheFilePath: path.join(dataDirectory, "model-pricing.json") }),
@@ -1022,6 +1045,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     scheduler.start();
     jobs.start();
     await triggers.start();
+    dreams.start();
     // Startup used the cached catalog; network updates land after the host is ready, and keep
     // landing while it runs, so a server that is never restarted still sees new models.
     if (options.allowModelNetwork ?? true) {
@@ -1091,6 +1115,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       stopCatalogRefresh();
       await jobs.dispose();
       await triggers.dispose();
+      await dreams.dispose();
       await scheduler.dispose();
       queue.dispose();
       modelService.dispose();

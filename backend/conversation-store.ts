@@ -45,7 +45,10 @@ import type { ConversationRecord, ParticipantSession, WispRecord, WorkspaceRecor
 // FTS5 update trigger so metadata-only message updates skip reindexing.
 // Version 20 adds the voice each Wisp's calls speak with; older writers leave
 // it alone, and a Wisp they create speaks with the environment's voice.
-const STORE_VERSION = 20;
+// Version 21 adds whether a Wisp dreams, and a table of where each Wisp's last
+// dream stopped reading; older writers leave both alone, and a Wisp they
+// create dreams.
+const STORE_VERSION = 21;
 const MIN_READER_VERSION = 12;
 /** The first layout whose job runs name their session files under the runtime-neutral folders. */
 const WISP_FOLDERS_VERSION = 12;
@@ -160,6 +163,7 @@ const RECORD_SCHEMA = `
     fallback_model_id TEXT,
     memory_off INTEGER NOT NULL DEFAULT 0 CHECK (memory_off IN (0, 1)),
     call_voice TEXT,
+    dreaming_off INTEGER NOT NULL DEFAULT 0 CHECK (dreaming_off IN (0, 1)),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     CHECK ((model_provider_id IS NULL) = (model_id IS NULL)),
@@ -358,6 +362,16 @@ const TRIGGERS_SCHEMA = `
   CREATE INDEX IF NOT EXISTS trigger_runs_by_trigger ON trigger_runs (trigger_id, seq);
 `;
 
+// Where each Wisp's last dream stopped reading its own conversation: the
+// position of the last message it read. Goes with the Wisp.
+const DREAMS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS wisp_dreams (
+    wisp_id TEXT PRIMARY KEY REFERENCES wisps (id) ON DELETE CASCADE,
+    last_seq INTEGER NOT NULL,
+    dreamed_at TEXT NOT NULL
+  ) STRICT;
+`;
+
 // Builds of layout 5 made before Wisp appearances stored a single shape. Each
 // Wisp keeps the closest body and the flat look it had, with no trail; this
 // matches `appearanceFromLegacyShape`.
@@ -406,6 +420,9 @@ const ADD_WISP_MEMORY_OFF =
 
 // Builds before version 20 had one call voice for every Wisp; their Wisps keep it.
 const ADD_WISP_CALL_VOICE = "ALTER TABLE wisps ADD COLUMN call_voice TEXT;";
+// Builds before version 21 could not turn a Wisp's dreaming off; its Wisps dream.
+const ADD_WISP_DREAMING_OFF =
+  "ALTER TABLE wisps ADD COLUMN dreaming_off INTEGER NOT NULL DEFAULT 0 CHECK (dreaming_off IN (0, 1));";
 
 // Builds before version 15 gave every job run the Wisp's memory; their jobs now run without it.
 const ADD_JOB_MEMORY =
@@ -460,7 +477,7 @@ export interface StoredMessagePage {
   newerCursor: number | null;
 }
 
-interface MessageRow {
+export interface MessageRow {
   seq: number;
   body: unknown;
 }
@@ -494,6 +511,7 @@ function wispRecordOf(row: Row): unknown {
       ...(color === undefined ? {} : { color }),
       ...(row.memory_off === 1 ? { memoryOff: true } : {}),
       ...(callVoice === undefined ? {} : { callVoice }),
+      ...(row.dreaming_off === 1 ? { dreamingOff: true } : {}),
     },
     storageId: row.storage_id,
     modelOverride:
@@ -755,7 +773,8 @@ export class ConversationStore {
         );
       }
       const jsonRecords = version !== undefined && Number(version) < COLUMN_RECORDS_VERSION;
-      if (!jsonRecords) db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}`);
+      if (!jsonRecords)
+        db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${DREAMS_SCHEMA}`);
       db.exec(`${MESSAGES_SCHEMA}${SEARCH_SCHEMA}`);
       if (!jsonRecords) db.exec(MESSAGES_QUEUED_OUTGOING_INDEX);
       const store = new ConversationStore(db, jsonRecords);
@@ -770,6 +789,7 @@ export class ConversationStore {
         store.addWispMemoryOff();
         store.addWispCallVoice();
         store.addJobMemory();
+        store.addWispDreamingOff();
         if (version !== undefined) store.renameJobRunSessionFiles(Number(version) < WISP_FOLDERS_VERSION);
         if (version !== undefined && Number(version) < AUTHOR_NAMES_VERSION) store.nameMessageAuthors();
         if (version !== undefined && Number(version) < 19) store.upgradeSearchTriggerAndQueuedIndex();
@@ -921,7 +941,7 @@ export class ConversationStore {
       this.transaction(() => {
         this.statements.clear();
         this.db.exec(JSON_RECORD_TABLES.map((table) => `DROP TABLE IF EXISTS ${table};`).join("\n"));
-        this.db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}`);
+        this.db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${DREAMS_SCHEMA}`);
         for (const column of MESSAGE_COLUMNS) this.db.exec(`ALTER TABLE messages ADD COLUMN ${column}`);
         this.db.exec(MESSAGES_QUEUED_OUTGOING_INDEX);
         this.db.exec(`DROP TRIGGER IF EXISTS message_search_update; ${MESSAGE_SEARCH_UPDATE_TRIGGER}`);
@@ -966,8 +986,9 @@ export class ConversationStore {
     this.statement(
       `INSERT INTO wisps (id, name, role, soul, body, trail, tone, eyes, eye_ink, finish, mark, color,
         storage_id, model_provider_id, model_id, model_max_output_tokens, model_thinking_level,
-        fallback_mode, fallback_provider_id, fallback_model_id, memory_off, call_voice, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        fallback_mode, fallback_provider_id, fallback_model_id, memory_off, call_voice, dreaming_off, created_at,
+        updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET
         name = excluded.name, role = excluded.role, soul = excluded.soul,
         body = excluded.body, trail = excluded.trail, tone = excluded.tone, eyes = excluded.eyes,
@@ -978,7 +999,7 @@ export class ConversationStore {
         model_thinking_level = excluded.model_thinking_level,
         fallback_mode = excluded.fallback_mode, fallback_provider_id = excluded.fallback_provider_id,
         fallback_model_id = excluded.fallback_model_id, memory_off = excluded.memory_off,
-        call_voice = excluded.call_voice,
+        call_voice = excluded.call_voice, dreaming_off = excluded.dreaming_off,
         created_at = excluded.created_at, updated_at = excluded.updated_at`,
     ).run(
       wisp.id,
@@ -1003,6 +1024,7 @@ export class ConversationStore {
       typeof fallback === "object" ? fallback.modelId : null,
       wisp.memoryOff ? 1 : 0,
       wisp.callVoice ?? null,
+      wisp.dreamingOff ? 1 : 0,
       record.createdAt,
       record.updatedAt,
     );
@@ -1568,6 +1590,40 @@ export class ConversationStore {
     ).run("initialized", initialized ? "1" : "0");
   }
 
+  /** The position of the last message a Wisp's last dream read, or undefined before its first dream. */
+  getDreamMarker(wispId: string): number | undefined {
+    const row = this.statement("SELECT last_seq FROM wisp_dreams WHERE wisp_id = ?").get(wispId);
+    return row ? Number(row.last_seq) : undefined;
+  }
+
+  putDreamMarker(wispId: string, lastSeq: number, dreamedAt: string): void {
+    this.statement(
+      `INSERT INTO wisp_dreams (wisp_id, last_seq, dreamed_at) VALUES (?, ?, ?)
+      ON CONFLICT (wisp_id) DO UPDATE SET last_seq = excluded.last_seq, dreamed_at = excluded.dreamed_at`,
+    ).run(wispId, lastSeq, dreamedAt);
+  }
+
+  /** Where a first dream starts reading: just before the conversation's newest `count` messages. */
+  dreamStartBefore(conversationId: string, count: number): number {
+    const row = this.statement(
+      "SELECT seq FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?",
+    ).get(conversationId, count - 1);
+    return row ? Number(row.seq) - 1 : 0;
+  }
+
+  /** Up to `limit` messages after the position `afterSeq`, oldest first, with their positions. */
+  readMessagesAfter(conversationId: string, afterSeq: number, limit: number): ReadonlyArray<MessageRow> {
+    return this.rows(this.messagesSelect("AND seq > ? ORDER BY seq ASC LIMIT ?"), conversationId, afterSeq, limit);
+  }
+
+  /** How many messages the person wrote after the position `afterSeq`. */
+  countOutgoingAfter(conversationId: string, afterSeq: number): number {
+    const row = this.statement(
+      "SELECT count(*) AS count FROM messages WHERE conversation_id = ? AND seq > ? AND type = 'outgoing'",
+    ).get(conversationId, afterSeq);
+    return Number(row?.count ?? 0);
+  }
+
   /** The open connection, for stores that keep their own tables in this file, such as memory. */
   get database(): DatabaseSync {
     return this.db;
@@ -1760,6 +1816,20 @@ export class ConversationStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db.exec(ADD_WISP_CALL_VOICE);
+      this.raiseVersions();
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  private addWispDreamingOff(): void {
+    const columns = this.db.prepare("SELECT name FROM pragma_table_info('wisps')").all();
+    if (columns.some((column) => column.name === "dreaming_off")) return;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec(ADD_WISP_DREAMING_OFF);
       this.raiseVersions();
       this.db.exec("COMMIT");
     } catch (error) {

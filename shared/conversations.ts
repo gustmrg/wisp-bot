@@ -32,6 +32,11 @@ export interface Wisp {
   memoryOff?: boolean;
   /** The ElevenLabs voice its calls speak with; absent, the environment's call voice. */
   callVoice?: string;
+  /**
+   * Set when the Wisp does not review its recent conversation while idle to
+   * update its memory. Dreaming is on unless this is set.
+   */
+  dreamingOff?: boolean;
 }
 
 export type WispCollection = Record<WispId, Wisp>;

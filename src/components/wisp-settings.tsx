@@ -124,6 +124,8 @@ export function WispSettingsSectionContent({
                 conversationId={id}
                 memoryOff={chat.wisp.memoryOff === true}
                 onChangeMemoryOff={(memoryOff) => onChangeWisp({ memoryOff })}
+                dreamingOff={chat.wisp.dreamingOff === true}
+                onChangeDreamingOff={(dreamingOff) => onChangeWisp({ dreamingOff })}
                 onOpenAboutYou={onOpenSettings ? () => onOpenSettings({ section: "profile" }) : undefined}
               />
               <div className="border-t border-border pt-4">

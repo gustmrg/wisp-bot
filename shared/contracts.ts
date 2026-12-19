@@ -385,10 +385,11 @@ export interface ProviderSignInView {
 
 /**
  * Tasks a separately chosen model does apart from a Wisp's own turns: reading
- * images for Wisps whose model cannot, and deciding, with a classifier rather
- * than a model that writes text.
+ * images for Wisps whose model cannot, deciding, with a classifier rather
+ * than a model that writes text, and dreaming: updating a Wisp's memory from
+ * its recent conversation while it is idle.
  */
-export type AuxiliaryTask = "imageUnderstanding" | "decision";
+export type AuxiliaryTask = "imageUnderstanding" | "decision" | "dreaming";
 
 export type AuxiliaryModelSelections = Record<AuxiliaryTask, ModelSelection | null>;
 
@@ -446,8 +447,11 @@ export interface DecisionProviderSummary {
 export interface AiSettingsView {
   /** The global model; a Claude Code one stays while Claude Code cannot run, which `claudeCode` says. */
   selection: ModelSelection | null;
-  /** `decision` is missing from servers before decision models. */
-  auxiliary: Record<Exclude<AuxiliaryTask, "decision">, AuxiliaryModelView> & { decision?: AuxiliaryModelView };
+  /** `decision` and `dreaming` are missing from servers before those tasks. */
+  auxiliary: Record<Exclude<AuxiliaryTask, "decision" | "dreaming">, AuxiliaryModelView> & {
+    decision?: AuxiliaryModelView;
+    dreaming?: AuxiliaryModelView;
+  };
   /** The model Wisps on the global model answer with when it fails for good. */
   fallback: FallbackModelView;
   secureStorageAvailable: boolean;
@@ -869,6 +873,8 @@ export interface ModelUsageRow {
   auxiliaryCalls: number;
   /** Calls the model made to decide who answers in a circle. */
   decisionCalls?: number;
+  /** Calls the model made to update a Wisp's memory while it was idle. */
+  dreamCalls?: number;
   totals: SessionReportTotals;
 }
 

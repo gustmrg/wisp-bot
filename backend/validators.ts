@@ -332,7 +332,8 @@ export function parseSaveAiSettingsRequest(value: unknown): SaveAiSettingsReques
 
 export function parseSaveAuxiliaryModelRequest(value: unknown): SaveAuxiliaryModelRequest {
   const request = asRecord(value);
-  if (request.task !== "imageUnderstanding" && request.task !== "decision") throw invalidRequest();
+  if (request.task !== "imageUnderstanding" && request.task !== "decision" && request.task !== "dreaming")
+    throw invalidRequest();
   if (request.selection === null) return { task: request.task, selection: null };
   const { providerId, modelId } = parseModelSelection(request.selection);
   return { task: request.task, selection: { providerId, modelId } };

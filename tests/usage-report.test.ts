@@ -2,9 +2,11 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { appendAuxiliaryUsage } from "../backend/circle-router.js";
 import { claudeCodeFallbackEntry, claudeCodeUsageEntry } from "../backend/claude-code/claude-code-usage-log.js";
 import { ConversationRepository } from "../backend/conversation-repository.js";
 import { SessionReportService } from "../backend/session-report-service.js";
+import { DREAMING_USAGE_DIRECTORY } from "../backend/storage-layout.js";
 import { ModelPricingService } from "../backend/model-pricing-service.js";
 import type { Chat, CircleChat } from "../shared/conversations.js";
 import { seedConversations } from "./helpers/seed-conversations.js";
@@ -145,6 +147,31 @@ describe("usage history", () => {
     expect(report.models?.[2]?.totals.cacheSavingsUsd).toBe(0);
     // An unpriced model keeps the totals' cost unknown, as before.
     expect(report.totals.costUsd).toBeNull();
+  });
+
+  it("counts a Wisp's dreams in its own row, outside the folder Pi resumes sessions from (SWE-154)", async () => {
+    const { repository, service } = await setup();
+    const first = repository.getAgentContext("first");
+    await writeFile(
+      path.join(first.sessionDirectory, "current.jsonl"),
+      `${JSON.stringify(entry(new Date().toISOString()))}\n`,
+    );
+    await appendAuxiliaryUsage(path.join(first.sessionDirectory, DREAMING_USAGE_DIRECTORY), {
+      version: 1,
+      task: "dreaming",
+      providerId: "openrouter",
+      modelId: "test/model",
+      outcome: "ok",
+      usage: { input: 400, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 500 } as never,
+    });
+
+    const report = await service.getUsageReport({ period: "all" });
+    expect(report.wisps[0]).toMatchObject({ conversationId: "first", sessions: 1 });
+    expect(report.wisps[0]!.totals.totalTokens).toBe(1850);
+    // The same model answering turns and dreaming shares one row.
+    expect(report.wisps[0]!.models).toEqual([
+      expect.objectContaining({ key: "openrouter:test/model", turns: 1, auxiliaryCalls: 0, dreamCalls: 1 }),
+    ]);
   });
 
   it("reports a circle's members' usage in that circle alone, one row per member", async () => {

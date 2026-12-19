@@ -379,7 +379,7 @@ interface AuxiliaryEntryUsage {
 function auxiliaryEntryUsage(data: unknown): AuxiliaryEntryUsage | null {
   if (!data || typeof data !== "object") return null;
   const record = data as { task?: unknown; providerId?: unknown; modelId?: unknown; usage?: unknown };
-  if (record.task !== "imageUnderstanding" && record.task !== "decision") return null;
+  if (record.task !== "imageUnderstanding" && record.task !== "decision" && record.task !== "dreaming") return null;
   if (typeof record.providerId !== "string" || !record.providerId || record.providerId.length > 256) return null;
   if (typeof record.modelId !== "string" || !record.modelId || record.modelId.length > 256) return null;
   if (!record.usage || typeof record.usage !== "object") return null;

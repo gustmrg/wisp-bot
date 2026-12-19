@@ -59,6 +59,18 @@ function mockWisp(overrides: Record<string, unknown> = {}) {
   return { api, emit: (event: SequencedConversationAgentEvent) => listener?.(event) };
 }
 
+const props = {
+  conversationId: "one",
+  memoryOff: false,
+  onChangeMemoryOff: vi.fn(),
+  dreamingOff: false,
+  onChangeDreamingOff: vi.fn(),
+};
+
+function aiSettings(dreaming?: { selection: { providerId: string; modelId: string } | null }) {
+  return vi.fn(async () => ({ ok: true as const, value: { auxiliary: { dreaming } } }));
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -67,14 +79,7 @@ it("lists the Wisp's own memory with its use, origin and history, and points to 
   const user = userEvent.setup();
   mockWisp();
   const onOpenAboutYou = vi.fn();
-  render(
-    <WispMemorySettings
-      conversationId="one"
-      memoryOff={false}
-      onChangeMemoryOff={vi.fn()}
-      onOpenAboutYou={onOpenAboutYou}
-    />,
-  );
+  render(<WispMemorySettings {...props} onOpenAboutYou={onOpenAboutYou} />);
 
   const wisp = await screen.findByRole("region", { name: "This Wisp" });
   expect(within(wisp).getByText("Works on Wisp Bot.")).toBeInTheDocument();
@@ -104,9 +109,7 @@ it("turns the Wisp's memory off and on, keeping its entries, and says when it co
   const user = userEvent.setup();
   mockWisp();
   const onChangeMemoryOff = vi.fn(async () => true);
-  const { rerender } = render(
-    <WispMemorySettings conversationId="one" memoryOff={false} onChangeMemoryOff={onChangeMemoryOff} />,
-  );
+  const { rerender } = render(<WispMemorySettings {...props} onChangeMemoryOff={onChangeMemoryOff} />);
   await screen.findByRole("region", { name: "This Wisp" });
 
   const toggle = screen.getByRole("switch", { name: "Use memory" });
@@ -114,7 +117,7 @@ it("turns the Wisp's memory off and on, keeping its entries, and says when it co
   await user.click(toggle);
   expect(onChangeMemoryOff).toHaveBeenLastCalledWith(true);
 
-  rerender(<WispMemorySettings conversationId="one" memoryOff onChangeMemoryOff={onChangeMemoryOff} />);
+  rerender(<WispMemorySettings {...props} memoryOff onChangeMemoryOff={onChangeMemoryOff} />);
   expect(screen.getByRole("switch", { name: "Use memory" })).toHaveAttribute("aria-checked", "false");
   expect(screen.getByText(/Every entry is kept for when you turn it back on/)).toBeInTheDocument();
   // The entries stay, to read and edit while memory is off.
@@ -126,10 +129,42 @@ it("turns the Wisp's memory off and on, keeping its entries, and says when it co
   expect(await screen.findByText("Could not change memory. Please try again.")).toBeInTheDocument();
 });
 
+it("turns dreaming off and on while memory is on, and says it needs a dreaming model (SWE-154)", async () => {
+  const user = userEvent.setup();
+  mockWisp({ getAiSettings: aiSettings({ selection: null }) });
+  const onChangeDreamingOff = vi.fn(async () => true);
+  const { rerender } = render(<WispMemorySettings {...props} onChangeDreamingOff={onChangeDreamingOff} />);
+
+  const toggle = await screen.findByRole("switch", { name: "Dreaming" });
+  expect(toggle).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByText(/Needs a dreaming model, chosen in Settings → AI Model/)).toBeInTheDocument();
+  await user.click(toggle);
+  expect(onChangeDreamingOff).toHaveBeenLastCalledWith(true);
+
+  rerender(<WispMemorySettings {...props} dreamingOff onChangeDreamingOff={onChangeDreamingOff} />);
+  expect(screen.getByRole("switch", { name: "Dreaming" })).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByText(/saves to memory only when you ask/)).toBeInTheDocument();
+
+  onChangeDreamingOff.mockResolvedValueOnce(false);
+  await user.click(screen.getByRole("switch", { name: "Dreaming" }));
+  expect(await screen.findByText("Could not change dreaming. Please try again.")).toBeInTheDocument();
+
+  // Without memory there is nothing to dream into.
+  rerender(<WispMemorySettings {...props} memoryOff />);
+  expect(screen.queryByRole("switch", { name: "Dreaming" })).not.toBeInTheDocument();
+});
+
+it("hides dreaming on a server from before it", async () => {
+  mockWisp({ getAiSettings: aiSettings() });
+  render(<WispMemorySettings {...props} />);
+  await screen.findByRole("region", { name: "This Wisp" });
+  expect(screen.queryByRole("switch", { name: "Dreaming" })).not.toBeInTheDocument();
+});
+
 it("adds, edits, removes and restores entries", async () => {
   const user = userEvent.setup();
   const { api } = mockWisp();
-  render(<WispMemorySettings conversationId="one" memoryOff={false} onChangeMemoryOff={vi.fn()} />);
+  render(<WispMemorySettings {...props} />);
   const wisp = await screen.findByRole("region", { name: "This Wisp" });
 
   await user.type(within(wisp).getByRole("textbox", { name: "New entry for This Wisp" }), "Ships on Fridays.");
@@ -190,7 +225,7 @@ it("shows why a change was refused", async () => {
       error: { code: "invalid_request", message: "Memory already has this as m1." },
     })),
   });
-  render(<WispMemorySettings conversationId="one" memoryOff={false} onChangeMemoryOff={vi.fn()} />);
+  render(<WispMemorySettings {...props} />);
   const wisp = await screen.findByRole("region", { name: "This Wisp" });
   await user.type(within(wisp).getByRole("textbox", { name: "New entry for This Wisp" }), "x");
   await user.click(within(wisp).getByRole("button", { name: "Add" }));
@@ -204,7 +239,7 @@ it("exports a scope as a Markdown file", async () => {
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   const { api } = mockWisp();
-  render(<WispMemorySettings conversationId="one" memoryOff={false} onChangeMemoryOff={vi.fn()} />);
+  render(<WispMemorySettings {...props} />);
   const wisp = await screen.findByRole("region", { name: "This Wisp" });
 
   await user.click(within(wisp).getByRole("button", { name: "Export MEMORY.md" }));
@@ -215,7 +250,7 @@ it("exports a scope as a Markdown file", async () => {
 
 it("reloads when the Wisp saves a memory", async () => {
   const { api, emit } = mockWisp();
-  render(<WispMemorySettings conversationId="one" memoryOff={false} onChangeMemoryOff={vi.fn()} />);
+  render(<WispMemorySettings {...props} />);
   await screen.findByRole("region", { name: "This Wisp" });
   expect(api.getMemory).toHaveBeenCalledTimes(1);
   await act(async () => {

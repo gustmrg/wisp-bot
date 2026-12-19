@@ -542,6 +542,25 @@ describe("ModelService auxiliary models", () => {
     await expect(service.getAuxiliaryModel("imageUnderstanding")).resolves.toBeNull();
   });
 
+  it("leaves dreaming off until any text model with a saved key is chosen for it (SWE-154)", async () => {
+    const { service } = await createService();
+    const text = { providerId: "provider-b", modelId: "model-b" };
+    expect((await service.getView()).auxiliary.dreaming).toEqual({ selection: null, unavailable: null });
+    await expect(service.saveAuxiliary("dreaming", text)).rejects.toMatchObject({ code: "invalid_configuration" });
+    await service.saveVoiceKey("provider-b", "secret-key");
+
+    expect((await service.saveAuxiliary("dreaming", text)).auxiliary.dreaming).toEqual({
+      selection: text,
+      unavailable: null,
+    });
+    await expect(service.getAuxiliaryModel("dreaming")).resolves.toEqual(text);
+    expect((await service.removeCredential("provider-b")).auxiliary.dreaming).toEqual({
+      selection: text,
+      unavailable: "missing_key",
+    });
+    await expect(service.getAuxiliaryModel("dreaming")).resolves.toBeNull();
+  });
+
   it("reports a saved model that left the catalog as unavailable instead of replacing it", async () => {
     const { service, settings } = await createService();
     await service.saveVoiceKey("provider-b", "secret-key");

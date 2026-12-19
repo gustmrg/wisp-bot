@@ -4,7 +4,7 @@ import path from "node:path";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent" with { "resolution-mode": "import" };
 
 import type { ModelSelection } from "../shared/contracts.js";
-import { AUXILIARY_USAGE_ENTRY } from "./image-transcriber.js";
+import { AUXILIARY_USAGE_ENTRY, type AuxiliaryUsageEntry } from "./image-transcriber.js";
 
 /** How long a message waits for the decision; after this the lead answers. */
 const ROUTING_TIMEOUT_MS = 3_000;
@@ -171,8 +171,14 @@ export class CircleRouter {
   }
 }
 
-/** Adds a call to a circle's usage, as a session entry so usage reports read it like any other. */
-export async function appendDecisionUsage(directory: string, entry: DecisionUsageEntry): Promise<void> {
+/**
+ * Adds an auxiliary model's call to a usage folder, such as a circle's decision
+ * usage, as a session entry so usage reports read it like any other.
+ */
+export async function appendAuxiliaryUsage(
+  directory: string,
+  entry: DecisionUsageEntry | AuxiliaryUsageEntry,
+): Promise<void> {
   await mkdir(directory, { recursive: true });
   const line = {
     type: "custom",

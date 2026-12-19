@@ -9,6 +9,17 @@ const DEFAULT_TYPING_REFRESH_MS = 8_000;
 /** Matches the backend message length limit enforced on client-originated messages. */
 export const MAX_MESSAGE_LENGTH = 32_000;
 
+/**
+ * Starts the ID of every message that arrives from WhatsApp, which becomes the
+ * stored message's ID. Anyone on the allowlist may have written it, so dreams
+ * never learn from it.
+ */
+export const WHATSAPP_MESSAGE_ID_PREFIX = "wa-";
+
+export function isWhatsAppMessageId(id: string): boolean {
+  return id.startsWith(WHATSAPP_MESSAGE_ID_PREFIX);
+}
+
 export interface WhatsAppChatBridgeOptions {
   /** Enqueues an inbound WhatsApp message into the Wisp's real conversation under `requestId`. */
   enqueueMessage: (conversationId: string, text: string, requestId: string) => Promise<void>;
@@ -53,7 +64,7 @@ export class WhatsAppChatBridge {
 
   constructor(options: WhatsAppChatBridgeOptions) {
     this.options = options;
-    this.createId = options.createId ?? (() => `wa-${randomUUID()}`);
+    this.createId = options.createId ?? (() => `${WHATSAPP_MESSAGE_ID_PREFIX}${randomUUID()}`);
     this.typingRefreshMs = options.typingRefreshMs ?? DEFAULT_TYPING_REFRESH_MS;
   }
 

@@ -163,6 +163,8 @@ export function WispDetails({
                 conversationId={chat.id}
                 memoryOff={chat.wisp.memoryOff === true}
                 onChangeMemoryOff={(memoryOff) => onChangeWisp({ memoryOff })}
+                dreamingOff={chat.wisp.dreamingOff === true}
+                onChangeDreamingOff={(dreamingOff) => onChangeWisp({ dreamingOff })}
                 onOpenAboutYou={onOpenSettings ? () => onOpenSettings({ section: "general" }) : undefined}
               />
             </SettingsAccordionSection>

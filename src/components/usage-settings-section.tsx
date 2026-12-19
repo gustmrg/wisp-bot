@@ -416,10 +416,12 @@ function modelLabel(model: ModelUsageRow): string {
 /** What a model did: turns it answered and calls it ran for a Wisp, or the summaries it wrote. */
 function modelActivity(model: ModelUsageRow): string {
   if (model.kind === "compaction") return "summaries of long conversations";
+  const calls = model.auxiliaryCalls + (model.decisionCalls ?? 0) + (model.dreamCalls ?? 0);
   const parts = [
-    ...(model.turns > 0 || (model.auxiliaryCalls === 0 && !model.decisionCalls) ? [plural(model.turns, "turn")] : []),
+    ...(model.turns > 0 || calls === 0 ? [plural(model.turns, "turn")] : []),
     ...(model.auxiliaryCalls > 0 ? [plural(model.auxiliaryCalls, "image read")] : []),
     ...(model.decisionCalls ? [plural(model.decisionCalls, "decision")] : []),
+    ...(model.dreamCalls ? [plural(model.dreamCalls, "dream")] : []),
   ];
   return parts.join(" · ");
 }
