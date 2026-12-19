@@ -60,7 +60,7 @@ import { splitLegacyChat } from "./legacy-conversations.js";
 import { normalizeTrigger, normalizeTriggerEvent, normalizeTriggerRun } from "./trigger-records.js";
 import { normalizeQueuedMessage } from "./message-queue.js";
 import { normalizeScheduledMessage } from "./message-schedule.js";
-import { buildSnippet, MessageSearchWorker } from "./message-search.js";
+import { buildSnippet, type HistoryScope, MessageSearchWorker } from "./message-search.js";
 import {
   exportMemoryMarkdown,
   MEMORY_FILE_NAMES,
@@ -159,6 +159,13 @@ function putChangedRecords(store: ConversationStore, previous: WorkspaceRecords,
 export interface MessageChange {
   message: Message;
   added: boolean;
+}
+
+/** A message a Wisp's history search matched, with the other half of its exchange. */
+export interface HistoryHit {
+  seq: number;
+  message: Message;
+  exchange?: { seq: number; message: Message };
 }
 
 export interface ConversationRepositoryOptions {
@@ -914,6 +921,25 @@ export class ConversationRepository {
           ...(message.createdAt ? { createdAt: message.createdAt } : {}),
         },
       ];
+    });
+  }
+
+  /**
+   * One conversation's messages that `match`, an FTS5 query of phrases quoted
+   * with `quotePhrase`, most relevant first, each with the other half of its
+   * exchange. Empty for a conversation that does not exist.
+   */
+  async searchHistory(match: string, scope: HistoryScope, limit: number): Promise<ReadonlyArray<HistoryHit>> {
+    if (!this.state.conversations[scope.conversationId]) return [];
+    const store = await this.openStore();
+    this.searchWorker ??= new MessageSearchWorker(this.databasePath);
+    const hits = await this.searchWorker.searchHistory(match, scope, limit);
+    return hits.flatMap(({ seq, body }) => {
+      const message = readableMessage(body);
+      if (!message) return [];
+      const stored = store.readExchange(scope.conversationId, seq, message.type);
+      const exchange = stored && readableMessage(stored.body);
+      return [{ seq, message, ...(stored && exchange ? { exchange: { seq: stored.seq, message: exchange } } : {}) }];
     });
   }
 

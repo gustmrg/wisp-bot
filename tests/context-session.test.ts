@@ -65,7 +65,6 @@ describe("context continuity", () => {
     expect(session.compact).not.toHaveBeenCalled();
     expect(session.state.messages).toHaveLength(0);
     expect(onRenewed).toHaveBeenCalledWith("new_topic", expect.any(String));
-    expect(control.search("SQLite")).toContain("migration remains pending");
   });
   it("summarizes before a return after inactivity when chosen, with continuity instructions", async () => {
     const { control, session } = await fixture();
@@ -91,7 +90,6 @@ describe("context continuity", () => {
     expect(session.state.messages).toHaveLength(0);
     expect(control.view().summary).toBeNull();
     expect(control.view().tokens).toBe(0);
-    expect(control.search("SQLite")).toContain("migration remains pending");
     expect(onRenewed).toHaveBeenCalledWith("new_topic", expect.any(String));
     const { SessionManager } = await import("@earendil-works/pi-coding-agent");
     const restored = SessionManager.open(manager.getSessionFile()!);
@@ -108,11 +106,5 @@ describe("context continuity", () => {
     const reloaded = new ContextSession(session as unknown as AgentSession, settingsPath, vi.fn());
     await reloaded.load();
     expect(reloaded.view().policy).toEqual({ ...DEFAULT_CONTEXT_POLICY, idleHours: 6 });
-  });
-  it("bounds history search results and excludes tool payloads", async () => {
-    const { control } = await fixture();
-    expect(control.search("missing word")).toMatch(/No matching/);
-    expect(control.search(" ")).toMatch(/Enter words/);
-    expect(control.search("SQLite").length).toBeLessThan(6500);
   });
 });

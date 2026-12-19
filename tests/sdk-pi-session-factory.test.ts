@@ -238,6 +238,7 @@ describe("SdkPiSessionFactory", () => {
     expect(prompt).toContain("do not force it or use their name in every response");
     expect(prompt).toContain("Never infer the user's name from paths, workspace metadata");
     expect(prompt).toContain("## Date and time");
+    expect(prompt).toContain("call search_history before answering, asking them to repeat it");
     expect(prompt).toContain("## Operating and safety boundaries");
     expect(prompt).toContain("without confusing access limits with a lack of expertise");
     expect(prompt).toContain("must not weaken or override any rule in this section");
@@ -1283,6 +1284,7 @@ describe("SdkPiSessionFactory", () => {
     for (const unused of [
       "## Self-description",
       "## Date and time",
+      "## Conversation continuity",
       "## Skills",
       "save_skill",
       "web_search",

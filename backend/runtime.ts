@@ -61,7 +61,7 @@ import { ClaudeCodeStatusService } from "./claude-code/claude-code-status.js";
 import { ClaudeCodeActivity } from "./claude-code/claude-code-activity.js";
 import { ClaudeCodeUpdateService } from "./claude-code/claude-code-update.js";
 import { RoutingSessionFactory } from "./claude-code/routing-session-factory.js";
-import { formatHistorySearch, recentTranscript } from "./claude-code/conversation-history.js";
+import { type HistorySearch, recentTranscript, searchHistory } from "./conversation-transcript.js";
 import { PluginService } from "./plugin-service.js";
 import { RuntimeEventLog } from "./runtime-event-log.js";
 import { SessionReportService } from "./session-report-service.js";
@@ -658,6 +658,15 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     const { modelOverride, fallback } = conversationRepository.getAgentContext(wispId);
     return modelService.getFallbackModel(modelOverride ?? null, fallback ?? null);
   };
+  const speakers = (wispId: string) => ({
+    wispId,
+    names: new Map(Object.values(conversationRepository.readWisps()).map(({ id, name }) => [id, name])),
+  });
+  const searchConversation: HistorySearch = ({ conversationId, wispId }, request) =>
+    searchHistory(conversationRepository, conversationId, request, {
+      timeZone: conversationRepository.getUserTimeZone(),
+      speakers: speakers(wispId),
+    });
   const piSessionFactory = new SdkPiSessionFactory(
     modelService.getModelRuntime(),
     toolAuthorizationBroker,
@@ -667,6 +676,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     fallbackModel,
     wispHost,
     triggerHost,
+    searchConversation,
   );
   const claudeCodeSessionFactory = new ClaudeCodeSessionFactory({
     builder: new WispSessionBuilder({
@@ -678,12 +688,11 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     }),
     status: claudeCodeStatus,
     recentTranscript: async ({ conversationId, wispId }) =>
-      recentTranscript(await conversationRepository.getMessagePage({ conversationId, page: "latest" }), {
-        wispId,
-        names: new Map(Object.values(conversationRepository.readWisps()).map(({ id, name }) => [id, name])),
-      }),
-    searchHistory: async (conversationId, query) =>
-      formatHistorySearch(conversationId, await conversationRepository.searchMessages(query)),
+      recentTranscript(
+        await conversationRepository.getMessagePage({ conversationId, page: "latest" }),
+        speakers(wispId),
+      ),
+    searchHistory: searchConversation,
     webSearch: (wispId) => pluginService.searchesWithClaude(wispId),
     // A Pi session of its own, so the conversation's Pi session and identity stay as they are.
     fallback: async (context) => {

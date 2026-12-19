@@ -85,10 +85,20 @@ lists, imports, deletes, and opens the folder holding them.
 
 ## History search
 
-The `search_history` tool can retrieve bounded excerpts from this Wisp's
-earlier user/assistant messages when needed, including before compaction or a
-new topic. It is a model-invoked tool, separate from the application-wide
-search dialog (`Cmd/Ctrl+K`), which searches chats and messages directly.
+A Wisp's context can hold only the current topic, but the conversation keeps
+going. When you mention something the Wisp no longer has in context, it looks
+it up with `search_history` before saying it doesn't know.
+
+`search_history` searches this conversation's transcript, including messages
+from before a new topic, a summary, or a change between Pi and Claude Code.
+Messages that contain every word come first; when none does, messages with any
+of the words are returned. Each result shows the question or reply around it,
+with the time it was sent in your time zone. The Wisp can also limit a search
+to days, for example when you ask about "last Tuesday". Words need at least 3
+characters.
+
+It is a tool the Wisp calls, separate from the app's search dialog
+(`Cmd/Ctrl+K`), which searches every conversation for the exact text you type.
 
 ## Usage
 
