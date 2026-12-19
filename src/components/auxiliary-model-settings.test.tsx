@@ -97,6 +97,7 @@ describe("AuxiliaryModelSettings", () => {
       renderSettings(view());
 
       expect(screen.queryByRole("combobox", { name: "Decision model" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "Dreaming" })).not.toBeInTheDocument();
       expect(screen.queryByLabelText("TypeSafe API key")).not.toBeInTheDocument();
     });
 
@@ -133,6 +134,27 @@ describe("AuxiliaryModelSettings", () => {
         "Add an API key for TypeSafe to use this model. Until then, circles answer with their lead.",
       );
       expect(screen.getByRole("combobox", { name: "Decision model" })).toHaveTextContent("jev-latest (unavailable)");
+    });
+  });
+
+  it("offers any keyed text model for dreaming, only on a server that dreams (SWE-154)", async () => {
+    const user = userEvent.setup();
+    const { saveAuxiliaryModel } = renderSettings({
+      ...view(),
+      auxiliary: {
+        imageUnderstanding: { selection: null, unavailable: null },
+        dreaming: { selection: null, unavailable: null },
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Dreaming" }));
+    expect(await screen.findByRole("option", { name: /TEXT-ONLY/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /GEMINI/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: /VISION/ }));
+
+    expect(saveAuxiliaryModel).toHaveBeenCalledWith({
+      task: "dreaming",
+      selection: { providerId: "openai", modelId: "vision" },
     });
   });
 

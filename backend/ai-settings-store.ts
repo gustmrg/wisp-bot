@@ -76,6 +76,7 @@ function normalizeAuxiliary(value: unknown): AuxiliaryModelSelections {
   return {
     imageUnderstanding: normalizeModelChoice(record.imageUnderstanding),
     decision: normalizeModelChoice(record.decision),
+    dreaming: normalizeModelChoice(record.dreaming),
   };
 }
 

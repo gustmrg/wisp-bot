@@ -1205,7 +1205,7 @@ describe("ConversationRepository upgrades", () => {
     expect(await upgraded.listScheduledMessages()).toEqual([scheduled]);
     expect(storedRows(directory, "SELECT key, value FROM meta WHERE key LIKE '%version'")).toEqual(
       expect.arrayContaining([
-        { key: "store_version", value: "20" },
+        { key: "store_version", value: "21" },
         { key: "min_reader_version", value: "12" },
       ]),
     );

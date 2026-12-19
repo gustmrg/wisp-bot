@@ -44,7 +44,7 @@ export type TranscriptionOutcome =
 
 export interface AuxiliaryUsageEntry {
   version: 1;
-  task: "imageUnderstanding";
+  task: "imageUnderstanding" | "dreaming";
   providerId: string;
   modelId: string;
   outcome: "ok" | "error";

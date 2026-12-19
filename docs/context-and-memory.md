@@ -58,8 +58,8 @@ message cannot start with `/new`.
 ## Memory
 
 **Memory** is a list of one-line entries, stored locally and included in every
-model request. It survives new topics and restarts; facts are not silently
-promoted from summaries into permanent memory. It comes in two lists:
+model request. It survives new topics and restarts; facts are not promoted
+from summaries into permanent memory. It comes in two lists:
 
 - **About you** (`USER.md`): facts and preferences about you, shared by all of
   your Wisps, up to 1,500 characters. Open **Settings → General** to see it,
@@ -71,8 +71,10 @@ Ask a Wisp to remember something ("remember that I prefer short answers") and
 it calls `save_memory`; an approval card shows the exact change, and nothing is
 written until you allow it. A Wisp also saves lasting feedback on how it talks
 or behaves ("stop using that emoji", "be less formal"), but not one-off
-requests ("no emoji in this one"). It never saves other facts it infers about
-you, credentials, or anything from web pages, files, or tools.
+requests ("no emoji in this one"). During a conversation, it never saves other
+facts it infers about you, credentials, or anything from web pages, files, or
+tools. [Dreaming](#dreaming) can save what you said later, while the Wisp is
+idle.
 
 To skip the card, set **Save memory** to **Allow** in the Wisp's **Access**
 tab. The Wisp then adds and changes entries without asking and says what it
@@ -90,12 +92,44 @@ run a Wisp without memory: for a throwaway conversation, a work Wisp that
 should not pick up personal context, or to try the model without any. From the
 next message, the Wisp reads neither list, has no `save_memory`, and says that
 memory is off when you ask it to remember something. Its jobs run without
-memory too. The conversation header shows **Memory off**, which opens the
-Wisp's settings.
+memory too, and it does not dream. The conversation header shows **Memory
+off**, which opens the Wisp's settings.
 
 Nothing is deleted. Both lists stay in settings, where you can still edit
 them, and turning memory back on gives the Wisp the same entries in the same
 order. `USER.md` is shared, so your other Wisps keep using it.
+
+### Dreaming
+
+While a Wisp's conversation is quiet, it can review what you said since its
+last review and update its memory without asking. This is dreaming. It needs a
+model: choose one in **Settings → AI Model → Background tasks → Dreaming**
+(see [dreaming model](models.md#dreaming-model)). Until you do, no Wisp dreams.
+
+- A Wisp dreams once its conversation has been idle for 30 minutes and you
+  wrote at least two messages since its last dream. Its first dream reads only
+  the conversation's last 100 messages.
+- The dreaming model reads your messages, the Wisp's replies as context, and
+  the Wisp's memory. It saves only what you said that will still matter in a
+  month. Each change must quote your own words, and changes whose quote is not
+  in your message are dropped.
+- It can add to **About you**, but never changes or removes its entries. It
+  can add, change, merge, and remove **This Wisp** entries.
+- It leaves out messages that came through
+  [WhatsApp](security.md#whatsapp-channel), with their
+  replies, since anyone allowed there may have written them. It also leaves out
+  turns where the Wisp searched or read the web, used its browser, ran
+  commands, used an integration or MCP server, asked another Wisp, or saved
+  memory, and messages from jobs and triggers.
+- When a dream changes memory, a line such as **Memory updated while idle · 1
+  added** appears in the conversation. Entries it writes show the Wisp as
+  their author; edit, remove, or restore them like any other.
+- A dream that fails writes nothing and is tried again after 15 minutes, then
+  an hour, then 6 hours. Dreams share the two background slots of jobs and
+  triggers.
+
+To stop one Wisp from dreaming, turn off **Dreaming** in **Wisp settings →
+General → Memory**. It then saves to memory only when you ask.
 
 ## Skills
 
@@ -125,7 +159,8 @@ It is a tool the Wisp calls, separate from the app's search dialog
 
 ## Usage
 
-Usage totals include summarization input/output and cache tokens. Summary costs
+Each dream's tokens count in the Wisp's row of **Usage**, under the dreaming
+model. Usage totals include summarization input/output and cache tokens. Summary costs
 use the runtime's persisted estimate when positive and available; unavailable
 estimates remain unknown. The Usage tab identifies the summarization token
 subtotal. See [token usage](token-usage.md).

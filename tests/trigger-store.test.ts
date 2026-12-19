@@ -117,7 +117,7 @@ describe("Trigger persistence", () => {
         .map((row) => [String(row.key), String(row.value)]),
     );
     verify.close();
-    expect(meta).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta).toMatchObject({ store_version: "21", min_reader_version: "12" });
   });
 
   it("persists triggers, deduplicates events by dedupeKey, enforces pending caps, and cascades on delete", async () => {

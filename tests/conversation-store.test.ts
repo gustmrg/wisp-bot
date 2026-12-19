@@ -84,6 +84,37 @@ async function storeWith(messageCount: number): Promise<ConversationStore> {
 
 const ids = (page: StoredMessagePage) => page.messages.map((message) => (message as { id: string }).id);
 
+describe("ConversationStore dream positions (SWE-154)", () => {
+  it("reads messages after a position, counts what the person wrote there, and starts a first dream at the newest", async () => {
+    const store = await storeWith(0);
+    store.transaction(() =>
+      store.putMessages("one", [
+        { id: "u1", type: "outgoing", text: "One", status: "complete" },
+        { id: "w1", type: "incoming", text: "Reply one" },
+        { id: "u2", type: "outgoing", text: "Two", status: "complete" },
+        { id: "w2", type: "incoming", text: "Reply two" },
+      ]),
+    );
+    const rows = store.readMessagesAfter("one", 0, 10);
+    const id = (row: { body: unknown }) => (row.body as { id: string }).id;
+    expect(rows.map(id)).toEqual(["u1", "w1", "u2", "w2"]);
+    expect(store.countOutgoingAfter("one", 0)).toBe(2);
+
+    const afterFirst = rows[1]!.seq;
+    expect(store.readMessagesAfter("one", afterFirst, 1).map(id)).toEqual(["u2"]);
+    expect(store.countOutgoingAfter("one", afterFirst)).toBe(1);
+    // An edit keeps a message's position.
+    store.transaction(() =>
+      store.putMessages("one", [{ id: "u1", type: "outgoing", text: "Edited", status: "complete" }]),
+    );
+    expect(store.readMessagesAfter("one", 0, 10).map(id)).toEqual(["u1", "w1", "u2", "w2"]);
+
+    expect(store.readMessagesAfter("one", store.dreamStartBefore("one", 2), 10).map(id)).toEqual(["u2", "w2"]);
+    expect(store.dreamStartBefore("one", 100)).toBe(0);
+    store.close();
+  });
+});
+
 describe("ConversationStore pages", () => {
   it("reads the newest page with a cursor to older messages", async () => {
     const store = await storeWith(120);
@@ -293,7 +324,7 @@ describe("ConversationStore versions", () => {
     upgraded.transaction(() =>
       upgraded.putConversation({ ...record, chat: { ...record.chat, responder: "auto" } } as ConversationRecord),
     );
-    expect(meta(file)).toMatchObject({ store_version: "20" });
+    expect(meta(file)).toMatchObject({ store_version: "21" });
     upgraded.close();
   });
 
@@ -318,7 +349,7 @@ describe("ConversationStore versions", () => {
     const reopened = ConversationStore.open(file);
     const stored = reopened.read().conversations as Record<string, { projectDirectory?: string }>;
     expect(stored.crew?.projectDirectory).toBe("/srv/repos/demo");
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
     reopened.transaction(() => reopened.putConversation({ ...record, projectDirectory: null } as ConversationRecord));
     const cleared = reopened.read().conversations as Record<string, { projectDirectory?: string }>;
     expect(cleared.crew?.projectDirectory).toBeUndefined();
@@ -356,7 +387,7 @@ describe("ConversationStore versions", () => {
 
     const upgraded = ConversationStore.open(file);
     expect((await readdir(path.dirname(file))).some((name) => name.endsWith(".v18.backup"))).toBe(true);
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
 
     // Partial index is created and used by readQueuedOutgoingMessages.
     const plan = upgraded.database
@@ -423,7 +454,7 @@ describe("ConversationStore versions", () => {
       upgraded.database.prepare("SELECT rowid FROM message_search WHERE message_search MATCH ?").all('"Confirmed"'),
     ).toHaveLength(1);
 
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
     upgraded.close();
 
     // Reopening an already-v19 database skips meta writes completely on subsequent transactions.
@@ -520,19 +551,19 @@ describe("ConversationStore versions", () => {
       db.close();
     };
 
-    raise(readable, "21", "12");
+    raise(readable, "22", "12");
     const newer = ConversationStore.open(readable);
     expect(newer.read().initialized).toBe(true);
     // Writing here must not lower the markers the newer build set.
     newer.transaction(() => newer.setInitialized(true));
     newer.close();
-    expect(meta(readable)).toMatchObject({ store_version: "21", min_reader_version: "12" });
+    expect(meta(readable)).toMatchObject({ store_version: "22", min_reader_version: "12" });
 
-    raise(readable, "22", "21");
+    raise(readable, "23", "22");
     expect(() => ConversationStore.open(readable)).toThrow(IntactDatabaseError);
     expect(() => ConversationStore.open(readable)).toThrow("saved by a newer version of Wisp Bot");
     // Refusing leaves the newer build's layout exactly as it was.
-    expect(meta(readable)).toMatchObject({ store_version: "22", min_reader_version: "21" });
+    expect(meta(readable)).toMatchObject({ store_version: "23", min_reader_version: "22" });
   });
 
   it("upgrades a version 1 store: builds the search index and backfills last activity", async () => {
@@ -644,7 +675,7 @@ describe("ConversationStore versions", () => {
         .map(({ name }) => name),
     ).not.toContain("avatar_image");
     columns.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
   });
 
   it("adds unread counts to a version 6 store, keeping which conversations are unread", async () => {
@@ -674,7 +705,7 @@ describe("ConversationStore versions", () => {
     expect(conversations.one).toMatchObject({ chat: { unread: true, unreadCount: 1 } });
     expect(conversations.two).toMatchObject({ chat: { unread: false, unreadCount: 0 } });
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
   });
 
   it("trusts unread over a count that a version 6 build left behind", async () => {
@@ -716,7 +747,7 @@ describe("ConversationStore versions", () => {
     const pinned = { ...record("one"), chat: { ...record("one").chat, pinned: true } };
     upgraded.transaction(() => upgraded.putConversation(pinned));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
 
     const reopened = ConversationStore.open(file);
     expect(reopened.read().conversations.one).toEqual(pinned);
@@ -744,7 +775,7 @@ describe("ConversationStore versions", () => {
     const thinking: WispRecord = { ...own, modelOverride: { ...own.modelOverride!, thinkingLevel: "high" } };
     upgraded.transaction(() => upgraded.putWisp(thinking));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
 
     const reopened = ConversationStore.open(file);
     expect(reopened.read().wisps.one).toEqual(thinking);
@@ -799,7 +830,7 @@ describe("ConversationStore versions", () => {
     expect(store.read()).toEqual({ initialized: true, wisps: { one }, conversations: { one: conversation } });
     expect(store.readPage("one", { page: "latest" }).messages).toEqual([expect.objectContaining({ text: "Kept" })]);
     store.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
     const db = new DatabaseSync(file, { readOnly: true });
     expect(db.prepare("SELECT conversation_id, type, author_id FROM messages").all()).toEqual([
       { conversation_id: "one", type: "incoming", author_id: "one" },
@@ -831,7 +862,7 @@ describe("ConversationStore versions", () => {
     const chosen: WispRecord = { ...own, fallback: { providerId: "openrouter", modelId: "backup" } };
     upgraded.transaction(() => upgraded.putWisp(chosen));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
 
     const reopened = ConversationStore.open(file);
     expect(reopened.read().wisps.one).toEqual(chosen);
@@ -877,7 +908,7 @@ describe("ConversationStore versions", () => {
     expect(upgraded.readJobs()).toEqual([job]);
     upgraded.transaction(() => upgraded.putJob({ ...job, useMemory: true }));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
 
     // A version 14 build changes the job without naming the column.
     const older = new DatabaseSync(file);
@@ -910,7 +941,7 @@ describe("ConversationStore versions", () => {
     const off: WispRecord = { ...one, wisp: { ...one.wisp, memoryOff: true } };
     upgraded.transaction(() => upgraded.putWisp(off));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
 
     // A version 13 build renames the Wisp without naming the column.
     const older = new DatabaseSync(file);
@@ -945,7 +976,7 @@ describe("ConversationStore versions", () => {
     const voiced: WispRecord = { ...one, wisp: { ...one.wisp, callVoice: "fakeVoiceGeorge" } };
     upgraded.transaction(() => upgraded.putWisp(voiced));
     upgraded.close();
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
 
     // A version 19 build renames the Wisp without naming the column.
     const older = new DatabaseSync(file);
@@ -955,6 +986,47 @@ describe("ConversationStore versions", () => {
     expect(reopened.read().wisps.one?.wisp).toEqual({ ...voiced.wisp, name: "Renamed" });
     reopened.transaction(() => reopened.putWisp(one));
     expect(reopened.read().wisps.one).toEqual(one);
+    reopened.close();
+  });
+
+  it("adds dreaming to a version 20 store, and older writers leave it alone (SWE-154)", async () => {
+    const file = await databasePath();
+    const store = ConversationStore.open(file);
+    const one = wispRecord("one");
+    store.transaction(() =>
+      store.replaceAll({ initialized: true, wisps: { one }, conversations: { one: record("one") } }),
+    );
+    store.close();
+    // Recreate the layout version 20 wrote: no dreaming column or positions.
+    const db = new DatabaseSync(file);
+    db.exec(`
+      ALTER TABLE wisps DROP COLUMN dreaming_off;
+      DROP TABLE wisp_dreams;
+      UPDATE meta SET value = '20' WHERE key = 'store_version';
+    `);
+    db.close();
+
+    const upgraded = ConversationStore.open(file);
+    // A Wisp from before dreams.
+    expect(upgraded.read().wisps.one).toEqual(one);
+    const off: WispRecord = { ...one, wisp: { ...one.wisp, dreamingOff: true } };
+    upgraded.transaction(() => {
+      upgraded.putWisp(off);
+      upgraded.putDreamMarker("one", 7, "2026-12-19T00:00:00.000Z");
+    });
+    upgraded.close();
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
+
+    // A version 20 build renames the Wisp without naming the column.
+    const older = new DatabaseSync(file);
+    older.prepare("UPDATE wisps SET name = ? WHERE id = ?").run("Renamed", "one");
+    older.close();
+    const reopened = ConversationStore.open(file);
+    expect(reopened.read().wisps.one?.wisp).toEqual({ ...off.wisp, name: "Renamed" });
+    expect(reopened.getDreamMarker("one")).toBe(7);
+    // The position goes with its Wisp.
+    reopened.transaction(() => reopened.deleteWisp("one"));
+    expect(reopened.getDreamMarker("one")).toBeUndefined();
     reopened.close();
   });
 
@@ -1012,11 +1084,11 @@ describe("ConversationStore versions", () => {
       windows: "C:\\data\\wisp-sessions\\session-1\\jobs\\job-1\\windows.jsonl",
       none: undefined,
     });
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
     expect(meta(`${file}.v11.backup`)).toMatchObject({ store_version: "11" });
     // A reader that predates the new names must not open it and find no sessions.
     const older = new DatabaseSync(file);
-    older.exec("UPDATE meta SET value = '21' WHERE key IN ('store_version', 'min_reader_version')");
+    older.exec("UPDATE meta SET value = '22' WHERE key IN ('store_version', 'min_reader_version')");
     older.close();
     expect(() => ConversationStore.open(file)).toThrow("saved by a newer version of Wisp Bot");
   });
@@ -1047,7 +1119,7 @@ describe("ConversationStore versions", () => {
       { id: "3", type: "incoming", text: "Named.", authorId: "one", authorName: "Earlier" },
       { id: "4", type: "outgoing", text: "Hi." },
     ]);
-    expect(meta(file)).toMatchObject({ store_version: "20", min_reader_version: "12" });
+    expect(meta(file)).toMatchObject({ store_version: "21", min_reader_version: "12" });
   });
 
   it("finishes naming job run files that an interrupted upgrade left under the old folder", async () => {
@@ -1101,6 +1173,6 @@ describe("ConversationStore versions", () => {
       "conversations.sqlite.v9.backup",
     ]);
     expect(meta(`${file}.v9.backup`)).toMatchObject({ store_version: "9", initialized: "1" });
-    expect(meta(file)).toMatchObject({ store_version: "20" });
+    expect(meta(file)).toMatchObject({ store_version: "21" });
   });
 });

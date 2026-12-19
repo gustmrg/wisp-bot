@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  appendDecisionUsage,
+  appendAuxiliaryUsage,
   CircleRouter,
   routingContext,
   type CircleRoutingInput,
@@ -234,7 +234,7 @@ describe("decision usage", () => {
     await expect(names()).resolves.toEqual(["atlas"]);
     await expect(names("crew")).resolves.toEqual(["atlas"]);
 
-    await appendDecisionUsage(repository.circleDecisionUsageDirectory("crew"), {
+    await appendAuxiliaryUsage(repository.circleDecisionUsageDirectory("crew"), {
       version: 1,
       task: "decision",
       providerId: "typesafe",
@@ -256,7 +256,7 @@ describe("decision usage", () => {
     directories.push(directory);
     const target = path.join(directory, "nested");
 
-    await appendDecisionUsage(target, {
+    await appendAuxiliaryUsage(target, {
       version: 1,
       task: "decision",
       providerId: "typesafe",

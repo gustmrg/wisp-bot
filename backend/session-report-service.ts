@@ -11,6 +11,7 @@ import type { ModelPricingService } from "./model-pricing-service.js";
 import { addModelUsage, addTotals, createUsageReport, mergeModelUsage, type ModelUsage } from "./usage-report.js";
 import { buildSessionReport, emptyUsage, type SessionPricingLookup } from "./pi-session-report.js";
 import { CLAUDE_CODE_USAGE_FILE, claudeCodeFallbackSessionFiles } from "./claude-code/claude-code-usage-log.js";
+import { DREAMING_USAGE_DIRECTORY } from "./storage-layout.js";
 
 const MAX_SESSION_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_USAGE_CACHE_ENTRIES = 500;
@@ -96,7 +97,7 @@ export class SessionReportService {
       );
     } else {
       for (const context of this.repository.listAgentContexts()) {
-        // The Wisp's sessions in circles count as its own; one not started has no folder yet.
+        // The Wisp's sessions in circles and its dreams count as its own; one not started has no folder yet.
         rows.push(
           await this.usageRow(
             report,
@@ -105,7 +106,10 @@ export class SessionReportService {
             context.workspaceDirectory,
             {
               required: [context.sessionDirectory],
-              optional: this.repository.listCircleSessionDirectories(context.wispId),
+              optional: [
+                ...this.repository.listCircleSessionDirectories(context.wispId),
+                path.join(context.sessionDirectory, DREAMING_USAGE_DIRECTORY),
+              ],
             },
             periodStartMs,
             seenFiles,

@@ -125,10 +125,12 @@ describe("normalizeMessage for circle changes", () => {
 });
 
 describe("normalizeWispChanges", () => {
-  it("turns a Wisp's memory off and on, and rejects anything but a boolean (SWE-228)", () => {
+  it("turns a Wisp's memory and dreaming off and on, and rejects anything but a boolean (SWE-228, SWE-154)", () => {
     expect(normalizeWispChanges({ memoryOff: true })).toEqual({ memoryOff: true });
     expect(normalizeWispChanges({ memoryOff: false })).toEqual({ memoryOff: false });
     expect(() => normalizeWispChanges({ memoryOff: "yes" })).toThrow();
+    expect(normalizeWispChanges({ dreamingOff: true })).toEqual({ dreamingOff: true });
+    expect(() => normalizeWispChanges({ dreamingOff: 1 })).toThrow();
     const wisp = {
       id: "one",
       name: "Atlas",
@@ -148,6 +150,8 @@ describe("normalizeWispChanges", () => {
     expect(off).toMatchObject({ memoryOff: true });
     // Memory on is the default, so the field is left out rather than stored as false.
     expect(applyWispChanges(off, { memoryOff: false })).not.toHaveProperty("memoryOff");
+    const awake = applyWispChanges(applyWispChanges(wisp, { dreamingOff: true }), { dreamingOff: false });
+    expect(awake).not.toHaveProperty("dreamingOff");
   });
 
   it("gives a Wisp a call voice of its own, clears it with null, and rejects anything but a voice ID", () => {

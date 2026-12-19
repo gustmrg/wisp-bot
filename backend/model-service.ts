@@ -64,6 +64,8 @@ export interface ModelRuntimeLike {
   getModelsOfType: ModelRuntime["getModelsOfType"];
   getModelOfType: ModelRuntime["getModelOfType"];
   classify: ModelRuntime["classify"];
+  /** One request outside any session, for an auxiliary task such as dreaming. */
+  completeSimple: ModelRuntime["completeSimple"];
   getError(): string | undefined;
   hasConfiguredAuth(providerId: string): boolean;
   setRuntimeApiKey(providerId: string, apiKey: string): Promise<void>;
@@ -335,6 +337,7 @@ export class ModelService {
       auxiliary: {
         imageUnderstanding: this.auxiliaryView("imageUnderstanding", auxiliary.imageUnderstanding, credentialProviders),
         decision: this.auxiliaryView("decision", auxiliary.decision, credentialProviders),
+        dreaming: this.auxiliaryView("dreaming", auxiliary.dreaming, credentialProviders),
       },
       fallback: this.fallbackView(await this.settings.getFallback(), credentialProviders, savedSelection),
       secureStorageAvailable: this.credentials.isSecureStorageAvailable(),
@@ -959,7 +962,7 @@ export class ModelService {
     } else {
       const model = this.catalogModel(selection);
       if (!model) return "model_unavailable";
-      if (!model.input.includes("image")) return "no_image_input";
+      if (task === "imageUnderstanding" && !model.input.includes("image")) return "no_image_input";
     }
     return credentialProviders.has(selection.providerId) ? null : "missing_key";
   }

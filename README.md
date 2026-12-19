@@ -120,10 +120,11 @@ backups, and the browser app.
   in with a ChatGPT subscription, or use your Claude plan through Claude Code.
   Use a global default or pick a provider, model, and reasoning level per Wisp,
   plus automatic **fallback models** across providers and **auxiliary models**
-  for reading images and routing circles. See [AI models](docs/models.md).
+  for reading images, routing circles, and dreaming. See [AI models](docs/models.md).
 - **Context and memory** — automatic context renewal, continuity summaries,
-  explicit new topics, and memory you can inspect and edit entry by entry
-  (shared **About you** plus per-Wisp memory). See
+  explicit new topics, memory you can inspect and edit entry by entry
+  (shared **About you** plus per-Wisp memory), and dreaming, which updates
+  memory from what you said while a Wisp is idle. See
   [context and memory](docs/context-and-memory.md).
 - **Skills** — per-Wisp reusable procedures, saved on request after you approve
   them. See [skills](docs/context-and-memory.md#skills).

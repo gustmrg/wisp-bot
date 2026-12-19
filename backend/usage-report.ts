@@ -58,6 +58,7 @@ export function addModelUsage(models: ModelUsage, session: WispSessionReport): v
     }));
     row.turns += model.turns;
     if (model.auxiliary?.task === "decision") row.decisionCalls = (row.decisionCalls ?? 0) + model.auxiliary.calls;
+    else if (model.auxiliary?.task === "dreaming") row.dreamCalls = (row.dreamCalls ?? 0) + model.auxiliary.calls;
     else row.auxiliaryCalls += model.auxiliary?.calls ?? 0;
     addTotals(row.totals, {
       ...model.usage,
@@ -85,6 +86,7 @@ export function mergeModelUsage(target: ModelUsage, source: Iterable<ModelUsageR
     row.turns += other.turns;
     row.auxiliaryCalls += other.auxiliaryCalls;
     if (other.decisionCalls) row.decisionCalls = (row.decisionCalls ?? 0) + other.decisionCalls;
+    if (other.dreamCalls) row.dreamCalls = (row.dreamCalls ?? 0) + other.dreamCalls;
     addTotals(row.totals, other.totals);
   }
 }

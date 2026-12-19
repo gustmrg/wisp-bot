@@ -113,6 +113,14 @@ so text planted in a web page or file cannot silently alter cross-Wisp user
 context. Review saved entries in **Wisp settings → General → Memory** and
 restore or remove them there.
 
+[Dreaming](context-and-memory.md#dreaming) writes memory without asking, once a
+dreaming model is chosen. To keep planted text out, the backend sends the
+dreaming model only the person's own messages in the Wisp's conversation, with
+the Wisp's replies, and leaves out WhatsApp messages and turns whose tools
+brought in outside content. Each change must quote the person's message. The
+backend checks the quote and drops changes that fail. Dreaming can only add to
+**About you**, never change or remove its entries.
+
 Integration access is granted per Wisp (see [plugins](plugins.md) and
 [remote MCP servers](mcp-servers.md)) and rechecked in the backend on every
 call. Linear writes require `write` access plus an approval through the
@@ -327,6 +335,9 @@ dedicated bot phone number; personal-account `self-chat` mode is not supported.
   the unofficial WhatsApp Web protocol with no public webhook port. Use a
   dedicated phone number and conversational traffic; WhatsApp protocol changes
   can require updating Baileys and re-pairing.
+- **No dreaming.** Messages that arrive through WhatsApp, and the Wisp's
+  replies to them, are never sent to the dreaming model, since anyone on the
+  allowlist may have written them.
 
 ## Prohibited patterns
 

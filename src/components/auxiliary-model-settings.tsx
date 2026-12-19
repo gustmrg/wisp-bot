@@ -45,6 +45,17 @@ function decisionUnavailableText(slot: AuxiliaryModelView, providerName: string)
   }
 }
 
+function dreamingUnavailableText(slot: AuxiliaryModelView, providerName: string): string | null {
+  switch (slot.unavailable) {
+    case "missing_key":
+      return `Add an API key for ${providerName} to use this model. Until then, Wisps don't dream.`;
+    case "model_unavailable":
+      return "This model is no longer in the catalog, so Wisps don't dream. Choose another model.";
+    default:
+      return null;
+  }
+}
+
 interface ModelOption {
   value: string;
   label: string;
@@ -142,7 +153,8 @@ function AuxiliaryModelRow({
 
 /**
  * Chooses the models for auxiliary tasks: the one that reads images for Wisps
- * whose own model cannot, and the one that decides who answers in a circle.
+ * whose own model cannot, the one that decides who answers in a circle, and
+ * the one that updates Wisps' memory while they are idle.
  */
 function AuxiliaryModelSettings({ view, onViewChange }: AuxiliaryModelSettingsProps) {
   const [saved, setSaved] = useState<string | null>(null);
@@ -182,6 +194,15 @@ function AuxiliaryModelSettings({ view, onViewChange }: AuxiliaryModelSettingsPr
     });
   }
 
+  const dreaming = view.auxiliary.dreaming;
+  const dreamingOptions = [
+    { value: OFF, label: "Off", description: "Wisps save memory only when you ask" },
+    ...modelOptions(view, () => true, { claudeCode: false }),
+  ];
+  if (dreaming?.selection && !dreamingOptions.some(({ value }) => value === modelOptionValue(dreaming.selection!))) {
+    dreamingOptions.push(unavailableModelOption(view, dreaming.selection));
+  }
+
   return (
     <SettingsGroup label="Background tasks">
       <SettingsCard variant="stacked">
@@ -215,6 +236,25 @@ function AuxiliaryModelSettings({ view, onViewChange }: AuxiliaryModelSettingsPr
             emptyText="No decision models. Connect a provider that offers them."
             savedMessage="Decision model saved."
             saveFailedMessage="Could not save the decision model."
+            onViewChange={onViewChange}
+            onSaved={setSaved}
+          />
+        ) : null}
+        {dreaming ? (
+          <AuxiliaryModelRow
+            task="dreaming"
+            id="ai-auxiliary-dreaming-model"
+            title="Dreaming"
+            description="While a Wisp is idle, reviews what you said since its last review and updates its memory. Sends those messages and the Wisp's memory to the chosen provider."
+            slot={dreaming}
+            options={dreamingOptions}
+            unavailable={
+              dreaming.selection ? dreamingUnavailableText(dreaming, providerName(dreaming.selection.providerId)) : null
+            }
+            searchLabel="Search dreaming models"
+            emptyText="No models. Connect a provider with an API key."
+            savedMessage="Dreaming model saved."
+            saveFailedMessage="Could not save the dreaming model."
             onViewChange={onViewChange}
             onSaved={setSaved}
           />

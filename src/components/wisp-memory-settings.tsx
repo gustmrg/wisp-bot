@@ -151,6 +151,10 @@ interface WispMemorySettingsProps {
   memoryOff: boolean;
   /** Saves the switch; false when it could not be saved. */
   onChangeMemoryOff: (memoryOff: boolean) => Promise<boolean> | void;
+  /** Whether the Wisp skips reviewing its conversation while idle to update its memory (SWE-154). */
+  dreamingOff: boolean;
+  /** Saves the switch; false when it could not be saved. */
+  onChangeDreamingOff: (dreamingOff: boolean) => Promise<boolean> | void;
   /** Opens Settings → Profile & memory, where the person's own memory is kept. */
   onOpenAboutYou?: () => void;
 }
@@ -160,18 +164,48 @@ export function WispMemorySettings(props: WispMemorySettingsProps) {
   return <MemoryPanel key={props.conversationId} {...props} />;
 }
 
-function MemoryPanel({ conversationId, memoryOff, onChangeMemoryOff, onOpenAboutYou }: WispMemorySettingsProps) {
+/** Whether the server dreams at all; false while loading and for a server from before dreaming. */
+function useDreamingSupported(): boolean {
+  const api = useWispApi();
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    let active = true;
+    try {
+      void api
+        .getAiSettings()
+        .then((result) => {
+          if (active && result.ok) setSupported(Boolean(result.value.auxiliary.dreaming));
+        })
+        .catch(() => undefined);
+    } catch {
+      // Without the app bridge there is nothing to report.
+    }
+    return () => {
+      active = false;
+    };
+  }, [api]);
+  return supported;
+}
+
+function MemoryPanel({
+  conversationId,
+  memoryOff,
+  onChangeMemoryOff,
+  dreamingOff,
+  onChangeDreamingOff,
+  onOpenAboutYou,
+}: WispMemorySettingsProps) {
   const memory = useMemory(conversationId);
+  const dreamingSupported = useDreamingSupported();
   const [switching, setSwitching] = useState(false);
 
-  async function toggleMemory() {
+  async function toggle(change: () => Promise<boolean> | void, failure: string) {
     setSwitching(true);
     memory.setError("");
     try {
-      if ((await onChangeMemoryOff(!memoryOff)) === false)
-        memory.setError("Could not change memory. Please try again.");
+      if ((await change()) === false) memory.setError(failure);
     } catch {
-      memory.setError("Could not change memory. Please try again.");
+      memory.setError(failure);
     } finally {
       setSwitching(false);
     }
@@ -184,7 +218,7 @@ function MemoryPanel({ conversationId, memoryOff, onChangeMemoryOff, onOpenAbout
         something and approve the change, or add it here. Memory is stored on this device and included in model
         requests.
       </FieldDescription>
-      <SettingsCard>
+      <SettingsCard variant="stacked">
         <SettingsRow className="min-h-0 p-[11px]">
           <SettingsRowCopy>
             <SettingsRowTitle>Use memory</SettingsRowTitle>
@@ -198,9 +232,31 @@ function MemoryPanel({ conversationId, memoryOff, onChangeMemoryOff, onOpenAbout
             checked={!memoryOff}
             label="Use memory"
             disabled={switching}
-            onChange={() => void toggleMemory()}
+            onChange={() =>
+              void toggle(() => onChangeMemoryOff(!memoryOff), "Could not change memory. Please try again.")
+            }
           />
         </SettingsRow>
+        {!memoryOff && dreamingSupported ? (
+          <SettingsRow className="min-h-0 p-[11px]">
+            <SettingsRowCopy>
+              <SettingsRowTitle>Dreaming</SettingsRowTitle>
+              <SettingsRowDescription>
+                {dreamingOff
+                  ? "Off: this Wisp saves to memory only when you ask."
+                  : "While this Wisp is idle, it reviews what you said and saves what's worth keeping without asking: to its own memory, and new facts to About you. Needs a dreaming model, chosen in Settings → AI Model."}
+              </SettingsRowDescription>
+            </SettingsRowCopy>
+            <ToggleSwitch
+              checked={!dreamingOff}
+              label="Dreaming"
+              disabled={switching}
+              onChange={() =>
+                void toggle(() => onChangeDreamingOff(!dreamingOff), "Could not change dreaming. Please try again.")
+              }
+            />
+          </SettingsRow>
+        ) : null}
       </SettingsCard>
       <MemoryScopePanel scope="wisp" memory={memory} />
       <SettingsCard>

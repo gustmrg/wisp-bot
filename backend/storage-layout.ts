@@ -9,6 +9,11 @@ export const WISP_SESSIONS_DIRECTORY = "wisp-sessions";
 export const CIRCLE_CONFIG_DIRECTORY = "circle-config";
 /** Inside a circle's configuration: what its decision model used. */
 export const CIRCLE_DECISION_USAGE_DIRECTORY = "decision-usage";
+/**
+ * Inside a Wisp's session folder: what its dreaming model used. A folder of
+ * its own, since Pi takes any session file beside its own for a session.
+ */
+export const DREAMING_USAGE_DIRECTORY = "dreaming";
 
 /** The folders' names before they stopped naming a runtime: the first of each pair is the old one. */
 const RENAMED: ReadonlyArray<readonly [string, string]> = [

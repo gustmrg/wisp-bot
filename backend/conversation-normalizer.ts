@@ -393,12 +393,13 @@ export function normalizeWisp(value: unknown): Wisp {
     ...(color === undefined ? {} : { color }),
     ...(raw.memoryOff === true ? { memoryOff: true } : {}),
     ...(isCallVoiceId(raw.callVoice) ? { callVoice: raw.callVoice } : {}),
+    ...(raw.dreamingOff === true ? { dreamingOff: true } : {}),
   };
 }
 
 export function normalizeWispChanges(value: unknown): WispChanges {
   const raw = asRecord(value);
-  const allowed = new Set(["name", "role", "soul", "appearance", "color", "memoryOff", "callVoice"]);
+  const allowed = new Set(["name", "role", "soul", "appearance", "color", "memoryOff", "callVoice", "dreamingOff"]);
   if (Object.keys(raw).some((key) => !allowed.has(key))) throw invalidRequest();
   const result: WispChanges = {};
   if (raw.name !== undefined) result.name = string(raw.name, MAX_WISP_NAME_LENGTH, false);
@@ -415,6 +416,10 @@ export function normalizeWispChanges(value: unknown): WispChanges {
     if (raw.callVoice !== null && !isCallVoiceId(raw.callVoice)) throw invalidRequest();
     result.callVoice = raw.callVoice;
   }
+  if (raw.dreamingOff !== undefined) {
+    if (typeof raw.dreamingOff !== "boolean") throw invalidRequest();
+    result.dreamingOff = raw.dreamingOff;
+  }
   return result;
 }
 
@@ -426,6 +431,7 @@ export function applyWispChanges(wisp: Wisp, changes: WispChanges): Wisp {
   if (next.color === undefined) delete next.color;
   if (!next.memoryOff) delete next.memoryOff;
   if (!next.callVoice) delete next.callVoice;
+  if (!next.dreamingOff) delete next.dreamingOff;
   return next;
 }
 

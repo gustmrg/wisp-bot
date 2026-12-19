@@ -1,6 +1,12 @@
 import { isTimeZone, systemTimeZone } from "../shared/time-zone.js";
 import { EMPTY_USER_PROFILE, normalizeUserProfile, type UserProfile } from "../shared/user-profile.js";
-import type { MemoryExport, MemoryOperationRequest, MemoryScope, MemoryView } from "../shared/memory.js";
+import type {
+  MemoryEntryView,
+  MemoryExport,
+  MemoryOperationRequest,
+  MemoryScope,
+  MemoryView,
+} from "../shared/memory.js";
 import { writeFileAtomically } from "./atomic-file.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm } from "node:fs/promises";
@@ -65,6 +71,7 @@ import {
   exportMemoryMarkdown,
   MEMORY_FILE_NAMES,
   MemoryError,
+  type MemoryErrorDetails,
   MemoryNewerSchemaError,
   MemoryStore,
   renderMemoryForPrompt,
@@ -340,6 +347,83 @@ export class ConversationRepository {
       }
       return { entries: memory.list(wispId), usage: memory.usage(wispId) };
     });
+  }
+
+  /**
+   * Applies a dream's changes to a Wisp's memory as the Wisp's own, in one
+   * transaction. A batch memory refuses writes nothing and says why, so the
+   * dream can drop or rework what failed. Throws when the Wisp's memory or
+   * dreaming was turned off while it dreamed.
+   */
+  async applyDreamedMemory(
+    wispId: string,
+    operations: ReadonlyArray<MemoryOperationRequest>,
+  ): Promise<{ changed: ReadonlyArray<MemoryEntryView> } | { refused: MemoryErrorDetails }> {
+    return this.enqueue(async () => {
+      const { wisp } = this.requireWispConversation(wispId).wispRecord;
+      if (wisp.memoryOff || wisp.dreamingOff)
+        throw new WispBackendError("invalid_request", "This Wisp's memory or dreaming is off.");
+      const memory = await this.openMemory();
+      try {
+        return { changed: memory.apply(operations, { wispId, source: "agent" }) };
+      } catch (error) {
+        if (error instanceof MemoryError) return { refused: error.details };
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * Where a Wisp's next dream starts reading its own conversation: after the
+   * last message its last dream read or, before its first dream, before the
+   * newest `firstMessages` messages, so older history is never all reviewed.
+   */
+  async getDreamStart(wispId: string, firstMessages: number): Promise<number> {
+    this.requireWispConversation(wispId);
+    const store = await this.openStore();
+    return store.getDreamMarker(wispId) ?? store.dreamStartBefore(wispId, firstMessages);
+  }
+
+  /** Records the last message a Wisp's dream read; nothing for a Wisp deleted meanwhile. */
+  async saveDreamMarker(wispId: string, lastSeq: number): Promise<void> {
+    await this.enqueue(async () => {
+      if (!this.state.wisps[wispId]) return;
+      const store = await this.openStore();
+      store.transaction(() => store.putDreamMarker(wispId, lastSeq, this.now().toISOString()));
+    });
+  }
+
+  /**
+   * Up to `limit` messages after the position `afterSeq`, oldest first, with
+   * their positions; the position of the last one read, readable or not; and
+   * whether more follow.
+   */
+  async readMessagesAfter(
+    conversationId: string,
+    afterSeq: number,
+    limit: number,
+  ): Promise<{
+    messages: ReadonlyArray<{ seq: number; message: Message }>;
+    lastSeq: number | undefined;
+    more: boolean;
+  }> {
+    this.require(conversationId);
+    const rows = (await this.openStore()).readMessagesAfter(conversationId, afterSeq, limit + 1);
+    const read = rows.slice(0, limit);
+    return {
+      messages: read.flatMap(({ seq, body }) => {
+        const message = readableMessage(body);
+        return message ? [{ seq, message }] : [];
+      }),
+      lastSeq: read.at(-1)?.seq,
+      more: rows.length > limit,
+    };
+  }
+
+  /** How many messages the person wrote in a conversation after the position `afterSeq`. */
+  async countUserMessagesAfter(conversationId: string, afterSeq: number): Promise<number> {
+    this.require(conversationId);
+    return (await this.openStore()).countOutgoingAfter(conversationId, afterSeq);
   }
 
   /** One scope's active entries as the Markdown file it exports to. */
