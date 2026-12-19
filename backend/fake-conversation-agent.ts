@@ -68,6 +68,14 @@ export class FakeConversationAgent implements ConversationAgent {
   async manageContext(command: ContextCommand): Promise<ContextView> {
     this.assertNotDisposed();
     if (command.action === "save") this.policy = { ...command.policy };
+    if (command.action === "restore") {
+      this.emit({
+        type: "conversation_context_renewed",
+        conversationId: this.conversationId,
+        kind: "restored",
+        createdAt: command.at,
+      });
+    }
     if (command.action === "compact" || command.action === "new_topic") {
       this.lastRenewedAt = new Date().toISOString();
       this.emit({

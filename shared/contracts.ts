@@ -1,5 +1,5 @@
 import type { ClaudeCodeStatusView, ClaudeCodeUpdateView } from "./claude-code.js";
-import type { ContextRequest, ContextView } from "./context-policy.js";
+import type { ContextRenewal, ContextRequest, ContextView } from "./context-policy.js";
 import type {
   PluginSettingsView,
   PluginRequest,
@@ -641,7 +641,13 @@ export type TurnItem = {
 export type ConversationAgentEvent = ConversationAgentEventBody & { wispId?: string };
 
 type ConversationAgentEventBody =
-  | { type: "conversation_context_renewed"; conversationId: string; kind: "compacted" | "new_topic"; createdAt: string }
+  | {
+      type: "conversation_context_renewed";
+      conversationId: string;
+      kind: ContextRenewal;
+      /** When it happened; for `restored`, when the new topic it undid started, which names that topic's line. */
+      createdAt: string;
+    }
   | {
       type: "conversation_model_changed";
       conversationId: string;

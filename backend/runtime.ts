@@ -687,10 +687,11 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       wisps: wispHost,
     }),
     status: claudeCodeStatus,
-    recentTranscript: async ({ conversationId, wispId }) =>
+    recentTranscript: async ({ conversationId, wispId }, since) =>
       recentTranscript(
         await conversationRepository.getMessagePage({ conversationId, page: "latest" }),
         speakers(wispId),
+        since,
       ),
     searchHistory: searchConversation,
     webSearch: (wispId) => pluginService.searchesWithClaude(wispId),

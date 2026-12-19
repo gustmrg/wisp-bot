@@ -275,11 +275,11 @@ describe("ClaudeCodeSessionFactory", () => {
     });
   });
 
-  it("remembers the sessions a new topic replaced, and deletes only the ones asked for", async () => {
+  it("remembers the sessions a new topic replaced, restores one after a restart, and deletes only the ones asked for", async () => {
     const deleteSession = vi.fn(async (sessionId: string) => {
       if (sessionId.startsWith("0")) throw new Error("Session not found");
     });
-    const { factory, context, root } = await setup(READY, { deleteSession });
+    const { factory, context, root, launches } = await setup(READY, { deleteSession });
     expect(await factory.sessionIds(root)).toEqual([]);
     const session = await factory.create(context, { providerId: "claude-code", modelId: "sonnet" });
     await session.prompt("Hello");
@@ -292,6 +292,16 @@ describe("ClaudeCodeSessionFactory", () => {
     const ids = await factory.sessionIds(root);
     expect(ids).toHaveLength(2);
     expect(ids).toContain(first);
+
+    const { restorable } = JSON.parse(await readFile(path.join(root, "claude-code-session.json"), "utf8")) as {
+      restorable: { sessionId: string; at: string };
+    };
+    expect(restorable.sessionId).toBe(first);
+    const restarted = await factory.create(context, { providerId: "claude-code", modelId: "sonnet" });
+    await restarted.manageContext!({ action: "restore", at: restorable.at });
+    await restarted.prompt("Back to it");
+    restarted.dispose();
+    expect(launches.at(-1)).toMatchObject({ resume: first });
 
     await factory.deleteSessions(context.workspaceDirectory, ["00000000-0000-0000-0000-000000000000", ...ids]);
     expect(deleteSession.mock.calls).toEqual([

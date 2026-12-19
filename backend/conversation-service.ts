@@ -226,12 +226,16 @@ export class ConversationService {
         event.kind === "new_topic" &&
         !event.wispId &&
         this.repository.readChat(event.conversationId)?.kind === "circle";
+      // A restore marks the line of the new topic it undid, which shares the time it started.
+      const context = event.kind === "compacted" ? "compacted" : "new_topic";
       this.persistLiveMessage(event.conversationId, {
         id: `context:${event.createdAt}`,
         type: "time",
-        text: event.kind === "compacted" ? "Context summarized · History preserved" : "New topic · History preserved",
+        text: context === "compacted" ? "Context summarized · History preserved" : "New topic · History preserved",
         createdAt: event.createdAt,
+        context,
         ...(circleTopic ? { circleTopic: true as const } : {}),
+        ...(event.kind === "restored" ? { restored: true as const } : {}),
       });
       return;
     }

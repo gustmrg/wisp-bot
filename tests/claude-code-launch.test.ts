@@ -61,12 +61,20 @@ describe("claudeCodeQueryOptions", () => {
     expect(job.resume).toBeUndefined();
   });
 
-  it("rebuilds the system prompt per request and carries a replaced session's latest messages", () => {
-    const options = claudeCodeQueryOptions({ ...base, recoveredContext: "user: earlier question" });
+  it("rebuilds the system prompt per request and carries a replaced or restored session's messages", () => {
+    const options = claudeCodeQueryOptions({
+      ...base,
+      recoveredContext: { kind: "lost", transcript: "user: earlier question" },
+    });
 
     expect(options.extraArgs).toEqual({ restricted: null, "system-prompt-snapshot": "off" });
     expect(options.systemPrompt.append).toMatch(/^Your name is Lumen\.\n\n## Earlier in this conversation\n/);
     expect(options.systemPrompt.append).toMatch(/user: earlier question$/);
+    const restored = claudeCodeQueryOptions({
+      ...base,
+      recoveredContext: { kind: "restored", transcript: "user: later" },
+    });
+    expect(restored.systemPrompt.append).toMatch(/\n\n## Since the new topic\n[\s\S]*user: later$/);
   });
 
   it("offers Claude's WebSearch only when it is the Wisp's search provider", () => {

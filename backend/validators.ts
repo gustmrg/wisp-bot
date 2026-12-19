@@ -645,6 +645,17 @@ export function parseContextRequest(value: unknown): ContextRequest {
       throw invalidRequest();
     return { conversationId, command: { action: "save", policy } };
   }
+  if (command.action === "restore") {
+    const { at } = command;
+    if (
+      Object.keys(command).some((key) => !["action", "at"].includes(key)) ||
+      typeof at !== "string" ||
+      at.length > 64 ||
+      !Number.isFinite(Date.parse(at))
+    )
+      throw invalidRequest();
+    return { conversationId, command: { action: "restore", at } };
+  }
   if (Object.keys(command).length !== 1 || !["get", "compact", "new_topic"].includes(String(command.action)))
     throw invalidRequest();
   return { conversationId, command: { action: command.action as "get" | "compact" | "new_topic" } };

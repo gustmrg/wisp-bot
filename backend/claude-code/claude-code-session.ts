@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { shouldRenewContext, type ContextCommand, type ContextView } from "../../shared/context-policy.js";
+import {
+  shouldRenewContext,
+  type ContextCommand,
+  type ContextRenewal,
+  type ContextView,
+} from "../../shared/context-policy.js";
 import type { ThinkingLevel } from "../../shared/contracts.js";
 import { WispBackendError } from "../backend-error.js";
 import type { ContextSettings } from "../context-session.js";
@@ -9,7 +14,7 @@ import type { PiAgentEvent } from "../pi-event-translator.js";
 import { isRetryableProviderError } from "../provider-error.js";
 import type { ClaudeCodeActivity } from "./claude-code-activity.js";
 import { ClaudeCodeEventConverter, isMissingSession, type ClaudeCodeTurnResult } from "./claude-code-events.js";
-import { claudeCodeUserMessage, type ClaudeCodeQueryOptions } from "./claude-code-launch.js";
+import { claudeCodeUserMessage, type ClaudeCodeQueryOptions, type RecoveredContext } from "./claude-code-launch.js";
 import type { WispToolObserver } from "./wisp-mcp-server.js";
 
 /** A Claude Code process closes after this long without a turn; the next message resumes it. */
@@ -34,8 +39,8 @@ export interface ClaudeCodeLaunch {
   resume: boolean;
   model: string;
   effort?: ClaudeCodeQueryOptions["effort"];
-  /** Set when a session that no longer existed was replaced: what the new one should know. */
-  recoveredContext?: string;
+  /** What the process should know that its session does not hold. */
+  recoveredContext?: RecoveredContext;
   /** Told what the process's Wisp tools report as they run and end. */
   observer: WispToolObserver;
 }
@@ -69,8 +74,8 @@ export interface ClaudeCodeSessionOptions {
   /** Told when the fallback model answers a turn, for the session report. */
   onFallback?: (model: string) => void;
   now?: () => Date;
-  /** The latest of the Wisp's own messages, to carry into a replaced session. */
-  recentTranscript?: () => Promise<string>;
+  /** The latest of the Wisp's own messages, or those since `since`, to carry into a replaced or restored session. */
+  recentTranscript?: (since?: string) => Promise<string>;
   /** Told the outcome of each turn: usage, plan usage, the model the alias resolved to. */
   onTurnResult?: (result: ClaudeCodeTurnResult, converter: ClaudeCodeEventConverter) => void;
   /** Counts running turns, so `claude` is not updated under one. */
@@ -83,6 +88,8 @@ export interface ClaudeCodeContextState {
   lastActivityAt: string | null;
   lastRenewedAt: string | null;
   tokens: number;
+  /** The session the latest new topic replaced, which **Restore context** resumes, and when that topic started. */
+  restorable?: { sessionId: string; at: string; tokens: number };
 }
 
 export interface ClaudeCodeSavedSession extends ClaudeCodeContextState {
@@ -95,7 +102,7 @@ export interface ClaudeCodeContextHooks {
   /** The person's time zone, where the daily renewal hour is read. */
   timeZone(): string;
   /** Tells the conversation its context was renewed, as Pi's sessions do. */
-  onRenewed(kind: "compacted" | "new_topic", at: string): void;
+  onRenewed(kind: ContextRenewal, at: string): void;
 }
 
 const EMPTY_STATE: ClaudeCodeContextState = { lastActivityAt: null, lastRenewedAt: null, tokens: 0 };
@@ -161,8 +168,8 @@ export class ClaudeCodeSession implements RuntimeSession {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Context added since the last turn, such as a job's result; read with the next message. */
   private notes: string[] = [];
-  /** What a replacement for a session that no longer existed should know, until a process starts with it. */
-  private recoveredContext: string | undefined;
+  /** What the next process should know that its session does not hold, until a process starts with it. */
+  private recoveredContext: RecoveredContext | undefined;
   private state: ClaudeCodeContextState;
   private readonly now: () => Date;
   /** The fallback model's session while it answers a turn. */
@@ -252,7 +259,8 @@ export class ClaudeCodeSession implements RuntimeSession {
   /**
    * The context view and commands Pi sessions offer. Claude Code
    * keeps its own summary, so none is shown; compacting asks Claude Code to
-   * `/compact`, and a new topic starts a new Claude Code session.
+   * `/compact`, a new topic starts a new Claude Code session, and restoring
+   * resumes the one it replaced.
    */
   async manageContext(command: ContextCommand): Promise<ContextView> {
     this.assertOpen();
@@ -268,6 +276,7 @@ export class ClaudeCodeSession implements RuntimeSession {
         const { turn, end } = this.beginTurn();
         try {
           if (command.action === "compact") await this.compact(turn);
+          else if (command.action === "restore") await this.restore(command.at);
           else await this.startNewTopic();
         } finally {
           end();
@@ -537,7 +546,8 @@ export class ClaudeCodeSession implements RuntimeSession {
     this.closeProcess();
     this.sessionIdValue = randomUUID();
     this.resume = false;
-    this.recoveredContext = await this.options.recentTranscript?.().catch(() => undefined);
+    const transcript = await this.options.recentTranscript?.().catch(() => undefined);
+    this.recoveredContext = transcript ? { kind: "lost", transcript } : undefined;
   }
 
   /**
@@ -631,19 +641,47 @@ export class ClaudeCodeSession implements RuntimeSession {
   /** Starts a new Claude Code session; the Wisp's transcript keeps the old messages. */
   private async startNewTopic(): Promise<void> {
     this.closeProcess();
+    // Only a session with an answer exists to resume; a new topic over one without undoes to what that one replaced.
+    const previous = this.resume
+      ? { sessionId: this.sessionIdValue, tokens: this.state.tokens }
+      : this.state.restorable;
     this.sessionIdValue = randomUUID();
     this.resume = false;
     this.recoveredContext = undefined;
     this.state.tokens = 0;
-    this.renewed("new_topic");
+    const at = this.renewed("new_topic");
+    if (previous) this.state.restorable = { ...previous, at };
+    else delete this.state.restorable;
     await this.saveSession();
   }
 
-  private renewed(kind: "compacted" | "new_topic"): void {
+  /**
+   * Undoes the new topic started at `at`, the latest: resumes the session it
+   * replaced, told what was said since. Claude Code may no longer have that
+   * session; the next turn then replaces it, as with any lost session.
+   */
+  private async restore(at: string): Promise<void> {
+    const previous = this.state.restorable;
+    if (previous?.at !== at) throw new WispBackendError("invalid_request", "This topic can no longer be restored.");
+    const transcript = await this.options.recentTranscript?.(at).catch(() => undefined);
+    this.closeProcess();
+    this.sessionIdValue = previous.sessionId;
+    this.resume = true;
+    this.recoveredContext = transcript ? { kind: "restored", transcript } : undefined;
+    this.state.tokens = previous.tokens;
+    this.state.lastActivityAt = this.now().toISOString();
+    delete this.state.restorable;
+    this.options.context?.onRenewed("restored", at);
+    await this.saveSession();
+  }
+
+  /** Records a renewal now and tells the conversation; resolves with when it happened. */
+  private renewed(kind: "compacted" | "new_topic"): string {
     const at = this.now().toISOString();
     this.state.lastRenewedAt = at;
     this.state.lastActivityAt = at;
     this.options.context?.onRenewed(kind, at);
+    return at;
   }
 
   private async saveSession(): Promise<void> {

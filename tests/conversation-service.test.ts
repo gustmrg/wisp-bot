@@ -792,6 +792,30 @@ describe("ConversationService", () => {
     await repository.close();
   });
 
+  it("marks a new topic's line restored where it stands when its context is restored", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-restore-"));
+    const repository = new ConversationRepository({ dataDirectory: directory });
+    let service: ConversationService;
+    const registry = new AgentRegistry(new FakeConversationAgentFactory(), (event) => service.handleAgentEvent(event));
+    service = new ConversationService(repository, registry);
+    await service.start({ providerId: "test", modelId: "test" });
+    await seedConversations(repository, { one: chat("one") }).then(() => service.initialize());
+
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-06T12:00:00.000Z") });
+    const { lastRenewedAt } = await registry.manageContext({ conversationId: "one", command: { action: "new_topic" } });
+    vi.setSystemTime(new Date("2026-10-06T12:05:00.000Z"));
+    await registry.manageContext({ conversationId: "one", command: { action: "compact" } });
+    vi.useRealTimers();
+    await registry.manageContext({ conversationId: "one", command: { action: "restore", at: lastRenewedAt! } });
+
+    expect(await transcript(service, "one")).toEqual([
+      expect.objectContaining({ id: `context:${lastRenewedAt}`, context: "new_topic", restored: true }),
+      expect.objectContaining({ context: "compacted" }),
+    ]);
+    await service.dispose();
+    await repository.close();
+  });
+
   it("shows a reply that is still streaming on the newest page only", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-pages-"));
     const repository = new ConversationRepository({ dataDirectory: directory });

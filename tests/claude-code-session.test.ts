@@ -143,7 +143,7 @@ function createSession(
     toolNames: ["read", "run_command"],
     toolRevision: "rev-1",
     onSessionSaved,
-    recentTranscript: async () => "user: earlier question",
+    recentTranscript: async (since) => (since ? `user: since ${since}` : "user: earlier question"),
     ...(options.context ? { context: options.context } : {}),
     ...(options.state ? { state: options.state } : {}),
     ...(options.now ? { now: options.now } : {}),
@@ -314,7 +314,10 @@ describe("ClaudeCodeSession", () => {
     expect(processes[1]!.sent).toEqual(["hello"]);
     const replacement = launches[1]!;
     expect(replacement.sessionId).not.toBe(SESSION);
-    expect(replacement).toMatchObject({ resume: false, recoveredContext: "user: earlier question" });
+    expect(replacement).toMatchObject({
+      resume: false,
+      recoveredContext: { kind: "lost", transcript: "user: earlier question" },
+    });
     expect(onSessionSaved).toHaveBeenCalledWith(expect.objectContaining({ sessionId: replacement.sessionId }));
     expect(session.sessionId).toBe(replacement.sessionId);
   });
@@ -663,6 +666,40 @@ describe("ClaudeCodeSession context", () => {
     await session.prompt("new subject");
     expect(launches.at(-1)).toMatchObject({ resume: false });
     expect(launches.at(-1)!.sessionId).not.toBe(SESSION);
+  });
+
+  it("restores the session the latest new topic replaced, once, told what was said since", async () => {
+    const { hooks, renewed } = contextHooks();
+    let now = NOW;
+    const { session, launches, onSessionSaved } = createSession({
+      context: hooks,
+      now: () => now,
+      answer: answerWithCompaction,
+    });
+    await session.prompt("hello");
+    await session.manageContext({ action: "new_topic" });
+    expect(onSessionSaved.mock.calls.at(-1)![0]).toMatchObject({
+      sessionId: null,
+      restorable: { sessionId: SESSION, at: NOW.toISOString(), tokens: 15_020 },
+    });
+    now = new Date("2026-10-20T13:00:00Z");
+    await session.prompt("new subject");
+
+    await expect(session.manageContext({ action: "restore", at: now.toISOString() })).rejects.toThrow(
+      "This topic can no longer be restored.",
+    );
+    const restored = await session.manageContext({ action: "restore", at: NOW.toISOString() });
+    expect(restored.tokens).toBe(15_020);
+    expect(renewed).toEqual(["new_topic", "restored"]);
+    expect(onSessionSaved.mock.calls.at(-1)![0]).not.toHaveProperty("restorable");
+    await expect(session.manageContext({ action: "restore", at: NOW.toISOString() })).rejects.toThrow(/no longer/);
+
+    await session.prompt("back to it");
+    expect(launches.at(-1)).toMatchObject({
+      sessionId: SESSION,
+      resume: true,
+      recoveredContext: { kind: "restored", transcript: `user: since ${NOW.toISOString()}` },
+    });
   });
 
   it("renews the context before a message once the policy says so", async () => {

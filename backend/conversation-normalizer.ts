@@ -303,6 +303,8 @@ export function normalizeMessage(value: unknown, fallbackId?: string): Message {
       type: "time",
       text: string(raw.text),
       ...(raw.circleTopic === true ? { circleTopic: true as const } : {}),
+      ...(raw.context === "new_topic" || raw.context === "compacted" ? { context: raw.context } : {}),
+      ...(raw.restored === true ? { restored: true as const } : {}),
     };
   }
   if (raw.type === "card") {

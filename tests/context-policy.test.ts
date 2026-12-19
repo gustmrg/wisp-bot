@@ -41,6 +41,9 @@ describe("context renewal policy", () => {
       { action: "save", policy: incomplete },
       { action: "save", policy: { ...DEFAULT_CONTEXT_POLICY, idleHours: 0 } },
       { action: "save", policy: { ...DEFAULT_CONTEXT_POLICY, renewal: "delete" } },
+      { action: "restore" },
+      { action: "restore", at: "yesterday" },
+      { action: "restore", at: "2026-09-05T10:00:00.000Z", extra: true },
     ]) {
       expect(() => parseContextRequest({ conversationId: "one", command })).toThrow();
     }
@@ -48,5 +51,7 @@ describe("context renewal policy", () => {
       parseContextRequest({ conversationId: "one", command: { action: "save", policy: DEFAULT_CONTEXT_POLICY } })
         .command,
     ).toEqual({ action: "save", policy: DEFAULT_CONTEXT_POLICY });
+    const restore = { action: "restore", at: "2026-09-05T10:00:00.000Z" };
+    expect(parseContextRequest({ conversationId: "one", command: restore }).command).toEqual(restore);
   });
 });

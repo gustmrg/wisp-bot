@@ -330,6 +330,15 @@ describe("workspace actions", () => {
     // The conversation keeps a summary: its preview and last activity, never the messages.
     expect(appended.records.conversations.first?.chat).toMatchObject({ preview: "Hello", lastActivityAt: "after" });
     expect(appended.records.conversations.first?.chat).not.toHaveProperty("messages");
+    // A Wisp's conversation does not show where its context changed.
+    const renewed = applyWorkspaceAction(appended.records, {
+      type: "append-message",
+      conversationId: "first",
+      message: { id: "context:2026-12-01T22:00:00.000Z", type: "time", text: "New topic · History preserved" },
+      earlier: undefined,
+      updatedAt: "after",
+    });
+    expect(renewed.records.conversations.first?.chat.preview).toBe("Hello");
     const missing = applyWorkspaceAction(records, {
       type: "append-message",
       conversationId: "missing",

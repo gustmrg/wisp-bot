@@ -29,7 +29,15 @@ export type ContextCommand =
   | { action: "get" }
   | { action: "save"; policy: ContextPolicy }
   | { action: "compact" }
-  | { action: "new_topic" };
+  | { action: "new_topic" }
+  /** Undoes the latest new topic, the one started at `at`: the context before it comes back, with what was said since. */
+  | { action: "restore"; at: string };
+
+/**
+ * How a conversation's context changed: summarized, cleared for a new topic,
+ * or brought back from before the latest new topic.
+ */
+export type ContextRenewal = "compacted" | "new_topic" | "restored";
 
 export interface ContextRequest {
   conversationId: string;

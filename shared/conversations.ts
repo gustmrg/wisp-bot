@@ -194,6 +194,10 @@ export interface TimeMessage extends MessageMetadata {
   text: string;
   /** Set on the line where a circle started a new topic for every member: no member is told what came before it. */
   circleTopic?: true;
+  /** What a line that marks a change of context marks; lines stored before this was recorded have none. */
+  context?: "new_topic" | "compacted";
+  /** Set on a new topic's line once the person undid it with **Restore context**. */
+  restored?: true;
 }
 
 export interface CardMessage extends MessageMetadata {

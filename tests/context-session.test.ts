@@ -10,7 +10,7 @@ const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
-async function fixture() {
+async function fixture(now = () => new Date(Date.now() + 25 * 3600000)) {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-context-test-"));
   directories.push(directory);
   const { SessionManager } = await import("@earendil-works/pi-coding-agent");
@@ -49,12 +49,7 @@ async function fixture() {
   };
   const settingsPath = path.join(directory, "settings.json");
   const onRenewed = vi.fn();
-  const control = new ContextSession(
-    session as unknown as AgentSession,
-    settingsPath,
-    onRenewed,
-    () => new Date(Date.now() + 25 * 3600000),
-  );
+  const control = new ContextSession(session as unknown as AgentSession, settingsPath, onRenewed, now);
   await control.load();
   return { control, session, settingsPath, manager, onRenewed };
 }
@@ -98,6 +93,47 @@ describe("context continuity", () => {
     const reloaded = new ContextSession(session as unknown as AgentSession, settingsPath, vi.fn());
     await reloaded.load();
     expect(reloaded.view()).toMatchObject({ policy: { idleHours: 48 } });
+  });
+  it("restores the context the latest new topic replaced, once, told what was said since", async () => {
+    const { control, session, manager, onRenewed } = await fixture();
+    await control.command({ action: "new_topic" });
+    const at = onRenewed.mock.calls[0][1] as string;
+    manager.appendMessage({ role: "user", content: "And the cache?", timestamp: Date.now() });
+    session.refreshContext();
+
+    await expect(control.command({ action: "restore", at: "2020-01-01T00:00:00.000Z" })).rejects.toThrow(
+      "This topic can no longer be restored.",
+    );
+    await control.command({ action: "restore", at });
+
+    expect(onRenewed).toHaveBeenLastCalledWith("restored", at);
+    expect(session.state.messages).toEqual([
+      expect.objectContaining({ role: "user", content: "We selected option two: use SQLite" }),
+      expect.objectContaining({ role: "assistant" }),
+      expect.objectContaining({
+        role: "custom",
+        content: expect.stringMatching(/new topic.*\n\nUser: And the cache\?$/s),
+      }),
+    ]);
+    await expect(control.command({ action: "restore", at })).rejects.toThrow("This topic can no longer be restored.");
+    const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+    expect(SessionManager.open(manager.getSessionFile()!).buildSessionContext().messages).toHaveLength(3);
+  });
+  it("restores past a new topic without messages, but not a topic before the latest", async () => {
+    let minutes = 0;
+    const { control, session, manager, onRenewed } = await fixture(() => new Date(Date.UTC(2026, 0, 1, 0, ++minutes)));
+    await control.command({ action: "new_topic" });
+    const first = onRenewed.mock.calls[0][1] as string;
+    manager.appendMessage({ role: "user", content: "And the cache?", timestamp: Date.now() });
+    await control.command({ action: "new_topic" });
+    const second = onRenewed.mock.calls[1][1] as string;
+    await control.command({ action: "new_topic" });
+    const third = onRenewed.mock.calls[2][1] as string;
+
+    await expect(control.command({ action: "restore", at: second })).rejects.toThrow(/no longer/);
+    await control.command({ action: "restore", at: third });
+    expect(session.state.messages).toEqual([expect.objectContaining({ role: "user", content: "And the cache?" })]);
+    await expect(control.command({ action: "restore", at: first })).rejects.toThrow(/no longer/);
   });
   it("loads settings saved before the renewal choice existed", async () => {
     const { session, settingsPath } = await fixture();
