@@ -30,13 +30,15 @@ export interface Wisp {
    * its saved entries are kept for when memory is turned back on.
    */
   memoryOff?: boolean;
+  /** The ElevenLabs voice its calls speak with; absent, the environment's call voice. */
+  callVoice?: string;
 }
 
 export type WispCollection = Record<WispId, Wisp>;
 
 export type NewWisp = Omit<Wisp, "id">;
-/** Fields to change; `color` set to undefined is cleared. */
-export type WispChanges = Partial<NewWisp>;
+/** Fields to change; `color` set to undefined, or `callVoice` set to null, is cleared. */
+export type WispChanges = Partial<Omit<NewWisp, "callVoice">> & { callVoice?: string | null };
 
 export type MessageStatus = "queued" | "streaming" | "complete" | "failed" | "cancelled";
 

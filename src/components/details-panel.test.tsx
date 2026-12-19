@@ -15,6 +15,7 @@ function renderDetails(onDelete = vi.fn()): void {
       initialTab="general"
       chat={chat}
       wisps={{ atlas: chat.wisp }}
+      voiceLanguage="auto"
       width={318}
       onChange={vi.fn()}
       onChangeWisp={vi.fn()}
@@ -134,6 +135,7 @@ describe("DetailsPanel on the desktop", () => {
       <DetailsPanel
         chat={chat}
         wisps={{ atlas: chat.wisp }}
+        voiceLanguage="auto"
         width={318}
         onChange={vi.fn()}
         onChangeWisp={vi.fn()}

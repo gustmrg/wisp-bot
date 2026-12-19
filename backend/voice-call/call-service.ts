@@ -6,8 +6,8 @@ import { wispCallTurns } from "./call-turns.js";
 import { elevenLabsSpeechToText, elevenLabsTextToSpeech } from "./elevenlabs.js";
 
 /**
- * ElevenLabs voices by call language, for a call with no voice chosen in
- * Settings; any voice speaks every language, these sound native in theirs.
+ * ElevenLabs voices by call language, for a call with no voice chosen for the
+ * Wisp or in Settings; any voice speaks every language, these sound native in theirs.
  */
 const VOICES: Record<string, string> = { pt: "RGymW84CSmfVugnA5tvA" };
 const DEFAULT_VOICE = "JBFqnCBsd6RMkjVDRZzb";
@@ -21,6 +21,8 @@ export interface CallSpeech {
 
 export interface CallServiceOptions {
   getApiKey: () => Promise<string | undefined>;
+  /** The voice the conversation's Wisp speaks with, chosen in its own settings. */
+  getWispVoiceId?: (conversationId: string) => string | undefined;
   /** The voice chosen in Settings, or undefined to pick one by the call's language. */
   getVoiceId?: () => Promise<string | undefined>;
   /** Whether the conversation is a Wisp's own, the only kind a call reaches. */
@@ -70,7 +72,8 @@ export class CallService {
         "Add an ElevenLabs API key in Settings → Voice input to call a Wisp.",
       );
     }
-    const voiceId = (await this.options.getVoiceId?.()) ?? callVoice(language);
+    const voiceId =
+      this.options.getWispVoiceId?.(conversationId) ?? (await this.options.getVoiceId?.()) ?? callVoice(language);
     const speech = (this.options.speech ?? elevenLabsSpeech)(apiKey, language, voiceId);
     const forget = (): void => {
       if (this.calls.get(conversationId) === session) this.calls.delete(conversationId);
@@ -136,7 +139,7 @@ export class CallService {
   }
 }
 
-/** The voice for a call in a language, when none is chosen in Settings. */
+/** The voice for a call in a language, when none is chosen for the Wisp or in Settings. */
 export function callVoice(language: string | undefined): string {
   return (language && VOICES[language]) || DEFAULT_VOICE;
 }

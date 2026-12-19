@@ -36,6 +36,7 @@ export type IntegrationSettingsTarget =
   | { section: "automations" }
   | { section: "usage" }
   | { section: "profile" }
+  | { section: "voice" }
   | { section: "general" };
 
 export function isPluginAvailable(plugin: PluginSummary | undefined): boolean {

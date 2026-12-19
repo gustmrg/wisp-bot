@@ -12,7 +12,7 @@ const circle = circleChatView("crew", [wisp.wisp], { name: "Crew", description: 
 
 describe("variant details", () => {
   it("renders Wisp-only appearance editing and the soul", () => {
-    render(<WispSettingsSectionContent chat={wisp} section="profile" onChangeWisp={vi.fn()} />);
+    render(<WispSettingsSectionContent voiceLanguage="auto" chat={wisp} section="profile" onChangeWisp={vi.fn()} />);
     for (const axis of ["Wisp trail", "Wisp body", "Wisp eyes"]) {
       expect(screen.getByRole("group", { name: axis })).toBeVisible();
     }
@@ -24,7 +24,7 @@ describe("variant details", () => {
 
   it("edits the soul after switching to Edit", async () => {
     const user = userEvent.setup();
-    render(<WispSettingsSectionContent chat={wisp} section="profile" onChangeWisp={vi.fn()} />);
+    render(<WispSettingsSectionContent voiceLanguage="auto" chat={wisp} section="profile" onChangeWisp={vi.fn()} />);
 
     await user.click(screen.getByRole("radio", { name: "Edit" }));
 
@@ -36,6 +36,7 @@ describe("variant details", () => {
   it("opens an empty soul on its preview too, still offering its templates", () => {
     render(
       <WispSettingsSectionContent
+        voiceLanguage="auto"
         chat={wispChatView("nova", { wisp: { soul: "" } })}
         section="profile"
         onChangeWisp={vi.fn()}
@@ -49,7 +50,7 @@ describe("variant details", () => {
   });
 
   it("opens a written soul on its preview in the details panel too", () => {
-    render(<WispDetails chat={wisp} onChangeWisp={vi.fn()} onChangeNotifications={vi.fn()} />);
+    render(<WispDetails voiceLanguage="auto" chat={wisp} onChangeWisp={vi.fn()} onChangeNotifications={vi.fn()} />);
 
     expect(screen.getByRole("radio", { name: "Preview" })).toBeChecked();
     expect(screen.queryByRole("textbox", { name: "Soul" })).not.toBeInTheDocument();
@@ -59,6 +60,7 @@ describe("variant details", () => {
     const user = userEvent.setup();
     render(
       <WispSettingsSectionContent
+        voiceLanguage="auto"
         chat={wispChatView("nova", { wisp: { soul: "" } })}
         section="profile"
         onChangeWisp={vi.fn()}
@@ -78,7 +80,7 @@ describe("variant details", () => {
   it("keeps Wisp edits local until they are saved", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn(async () => true);
-    render(<WispSettingsSectionContent chat={wisp} section="profile" onChangeWisp={onChange} />);
+    render(<WispSettingsSectionContent voiceLanguage="auto" chat={wisp} section="profile" onChangeWisp={onChange} />);
 
     const name = screen.getByRole("textbox", { name: "Name" });
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
@@ -96,7 +98,7 @@ describe("variant details", () => {
   it("discards unsaved profile edits", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn(async () => true);
-    render(<WispSettingsSectionContent chat={wisp} section="profile" onChangeWisp={onChange} />);
+    render(<WispSettingsSectionContent voiceLanguage="auto" chat={wisp} section="profile" onChangeWisp={onChange} />);
 
     const name = screen.getByRole("textbox", { name: "Name" });
     await user.type(name, " II");
@@ -111,7 +113,14 @@ describe("variant details", () => {
     const user = userEvent.setup();
     const onChange = vi.fn(async () => true);
     const onChangeNotifications = vi.fn(async () => true);
-    render(<WispDetails chat={wisp} onChangeWisp={onChange} onChangeNotifications={onChangeNotifications} />);
+    render(
+      <WispDetails
+        voiceLanguage="auto"
+        chat={wisp}
+        onChangeWisp={onChange}
+        onChangeNotifications={onChangeNotifications}
+      />,
+    );
 
     const name = screen.getByRole("textbox", { name: "Name" });
     expect(screen.queryByRole("button", { name: "Save profile" })).not.toBeInTheDocument();
@@ -131,7 +140,14 @@ describe("variant details", () => {
     const user = userEvent.setup();
     const onChange = vi.fn(async () => true);
     const onChangeNotifications = vi.fn(async () => true);
-    render(<WispDetails chat={wisp} onChangeWisp={onChange} onChangeNotifications={onChangeNotifications} />);
+    render(
+      <WispDetails
+        voiceLanguage="auto"
+        chat={wisp}
+        onChangeWisp={onChange}
+        onChangeNotifications={onChangeNotifications}
+      />,
+    );
 
     await user.click(screen.getByRole("switch", { name: "Notifications" }));
     await user.click(screen.getByRole("button", { name: "Save profile" }));
@@ -367,7 +383,7 @@ it("loads model and usage data lazily and keeps model details across tabs", asyn
     },
   });
   const onChange = vi.fn();
-  render(<WispDetails chat={wisp} onChangeWisp={onChange} onChangeNotifications={onChange} />);
+  render(<WispDetails voiceLanguage="auto" chat={wisp} onChangeWisp={onChange} onChangeNotifications={onChange} />);
   expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
   expect(getAiSettings).not.toHaveBeenCalled();
   expect(getSessionReport).not.toHaveBeenCalled();
@@ -397,7 +413,7 @@ it("supports keyboard navigation between settings tabs", async () => {
       subscribeToAgentEvents: vi.fn(() => () => undefined),
     },
   });
-  render(<WispDetails chat={wisp} onChangeWisp={vi.fn()} onChangeNotifications={vi.fn()} />);
+  render(<WispDetails voiceLanguage="auto" chat={wisp} onChangeWisp={vi.fn()} onChangeNotifications={vi.fn()} />);
   screen.getByRole("tab", { name: "General" }).focus();
   await user.keyboard("{ArrowRight}{Enter}");
   expect(screen.getByRole("tab", { name: "Model" })).toHaveFocus();

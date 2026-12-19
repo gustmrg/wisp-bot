@@ -305,7 +305,7 @@ async function request(doFetch: typeof fetch, url: string, init: RequestInit, si
   if ((response.status === 400 || response.status === 404) && (await isVoiceNotFound(response))) {
     throw new WispBackendError(
       "configuration_required",
-      "The call's voice is not in your ElevenLabs account. Choose another in Settings → Voice input → Calls.",
+      "The call's voice is not in your ElevenLabs account. Choose another in the Wisp's Calls settings or in Settings → Voice input → Calls.",
     );
   }
   throw unavailable();

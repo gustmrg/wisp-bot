@@ -29,6 +29,7 @@ import {
   type WispAppearance,
 } from "../shared/wisp-appearance.js";
 import type { BackgroundProcessAction, TurnItem, TurnItemStatus } from "../shared/contracts.js";
+import { isCallVoiceId } from "../shared/voice.js";
 import { WispBackendError } from "./backend-error.js";
 import { CONVERSATION_STORAGE_POLICY } from "./storage-policy.js";
 import { MAX_TURN_ITEM_DIFF_CHARACTERS, MAX_TURN_ITEM_OUTPUT_CHARACTERS } from "./turn-items.js";
@@ -389,12 +390,13 @@ export function normalizeWisp(value: unknown): Wisp {
     appearance: storedAppearance(raw),
     ...(color === undefined ? {} : { color }),
     ...(raw.memoryOff === true ? { memoryOff: true } : {}),
+    ...(isCallVoiceId(raw.callVoice) ? { callVoice: raw.callVoice } : {}),
   };
 }
 
 export function normalizeWispChanges(value: unknown): WispChanges {
   const raw = asRecord(value);
-  const allowed = new Set(["name", "role", "soul", "appearance", "color", "memoryOff"]);
+  const allowed = new Set(["name", "role", "soul", "appearance", "color", "memoryOff", "callVoice"]);
   if (Object.keys(raw).some((key) => !allowed.has(key))) throw invalidRequest();
   const result: WispChanges = {};
   if (raw.name !== undefined) result.name = string(raw.name, MAX_WISP_NAME_LENGTH, false);
@@ -407,14 +409,21 @@ export function normalizeWispChanges(value: unknown): WispChanges {
     if (typeof raw.memoryOff !== "boolean") throw invalidRequest();
     result.memoryOff = raw.memoryOff;
   }
+  if (raw.callVoice !== undefined) {
+    if (raw.callVoice !== null && !isCallVoiceId(raw.callVoice)) throw invalidRequest();
+    result.callVoice = raw.callVoice;
+  }
   return result;
 }
 
 /** Applies validated changes; cleared optional fields are left out rather than kept as undefined. */
 export function applyWispChanges(wisp: Wisp, changes: WispChanges): Wisp {
-  const next: Wisp = { ...wisp, ...changes };
+  const { callVoice, ...rest } = changes;
+  const next: Wisp = { ...wisp, ...rest };
+  if (callVoice !== undefined) next.callVoice = callVoice ?? undefined;
   if (next.color === undefined) delete next.color;
   if (!next.memoryOff) delete next.memoryOff;
+  if (!next.callVoice) delete next.callVoice;
   return next;
 }
 

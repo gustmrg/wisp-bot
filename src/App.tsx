@@ -657,6 +657,7 @@ function Workspace({
                   backLabel={profileOpen ? "Back to profile" : undefined}
                   chat={workspace.activeChat}
                   wisps={workspace.wisps}
+                  voiceLanguage={workspace.preferences.voiceLanguage}
                   width={detailsPanel.width}
                   onChange={workspace.updateActiveChat}
                   onChangeWisp={workspace.updateWisp}

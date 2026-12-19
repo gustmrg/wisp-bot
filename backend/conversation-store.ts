@@ -43,7 +43,9 @@ import type { ConversationRecord, ParticipantSession, WispRecord, WorkspaceRecor
 // conversation's project directory, and triggers with their events and runs.
 // Version 19 adds a partial index for queued outgoing messages and guards the
 // FTS5 update trigger so metadata-only message updates skip reindexing.
-const STORE_VERSION = 19;
+// Version 20 adds the voice each Wisp's calls speak with; older writers leave
+// it alone, and a Wisp they create speaks with the environment's voice.
+const STORE_VERSION = 20;
 const MIN_READER_VERSION = 12;
 /** The first layout whose job runs name their session files under the runtime-neutral folders. */
 const WISP_FOLDERS_VERSION = 12;
@@ -157,6 +159,7 @@ const RECORD_SCHEMA = `
     fallback_provider_id TEXT,
     fallback_model_id TEXT,
     memory_off INTEGER NOT NULL DEFAULT 0 CHECK (memory_off IN (0, 1)),
+    call_voice TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     CHECK ((model_provider_id IS NULL) = (model_id IS NULL)),
@@ -401,6 +404,9 @@ const ADD_WISP_FALLBACKS = `
 const ADD_WISP_MEMORY_OFF =
   "ALTER TABLE wisps ADD COLUMN memory_off INTEGER NOT NULL DEFAULT 0 CHECK (memory_off IN (0, 1));";
 
+// Builds before version 20 had one call voice for every Wisp; their Wisps keep it.
+const ADD_WISP_CALL_VOICE = "ALTER TABLE wisps ADD COLUMN call_voice TEXT;";
+
 // Builds before version 15 gave every job run the Wisp's memory; their jobs now run without it.
 const ADD_JOB_MEMORY =
   "ALTER TABLE jobs ADD COLUMN use_memory INTEGER NOT NULL DEFAULT 0 CHECK (use_memory IN (0, 1));";
@@ -469,6 +475,7 @@ function wispRecordOf(row: Row): unknown {
   const maxOutputTokens = optional(row.model_max_output_tokens);
   const thinkingLevel = optional(row.model_thinking_level);
   const fallbackMode = optional(row.fallback_mode);
+  const callVoice = optional(row.call_voice);
   return {
     wisp: {
       id: row.id,
@@ -486,6 +493,7 @@ function wispRecordOf(row: Row): unknown {
       },
       ...(color === undefined ? {} : { color }),
       ...(row.memory_off === 1 ? { memoryOff: true } : {}),
+      ...(callVoice === undefined ? {} : { callVoice }),
     },
     storageId: row.storage_id,
     modelOverride:
@@ -760,6 +768,7 @@ export class ConversationStore {
         store.addWispThinkingLevels();
         store.addWispFallbacks();
         store.addWispMemoryOff();
+        store.addWispCallVoice();
         store.addJobMemory();
         if (version !== undefined) store.renameJobRunSessionFiles(Number(version) < WISP_FOLDERS_VERSION);
         if (version !== undefined && Number(version) < AUTHOR_NAMES_VERSION) store.nameMessageAuthors();
@@ -939,8 +948,8 @@ export class ConversationStore {
     this.statement(
       `INSERT INTO wisps (id, name, role, soul, body, trail, tone, eyes, eye_ink, finish, mark, color,
         storage_id, model_provider_id, model_id, model_max_output_tokens, model_thinking_level,
-        fallback_mode, fallback_provider_id, fallback_model_id, memory_off, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        fallback_mode, fallback_provider_id, fallback_model_id, memory_off, call_voice, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET
         name = excluded.name, role = excluded.role, soul = excluded.soul,
         body = excluded.body, trail = excluded.trail, tone = excluded.tone, eyes = excluded.eyes,
@@ -951,6 +960,7 @@ export class ConversationStore {
         model_thinking_level = excluded.model_thinking_level,
         fallback_mode = excluded.fallback_mode, fallback_provider_id = excluded.fallback_provider_id,
         fallback_model_id = excluded.fallback_model_id, memory_off = excluded.memory_off,
+        call_voice = excluded.call_voice,
         created_at = excluded.created_at, updated_at = excluded.updated_at`,
     ).run(
       wisp.id,
@@ -974,6 +984,7 @@ export class ConversationStore {
       typeof fallback === "object" ? fallback.providerId : null,
       typeof fallback === "object" ? fallback.modelId : null,
       wisp.memoryOff ? 1 : 0,
+      wisp.callVoice ?? null,
       record.createdAt,
       record.updatedAt,
     );
@@ -1717,6 +1728,20 @@ export class ConversationStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db.exec(ADD_WISP_MEMORY_OFF);
+      this.raiseVersions();
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  private addWispCallVoice(): void {
+    const columns = this.db.prepare("SELECT name FROM pragma_table_info('wisps')").all();
+    if (columns.some((column) => column.name === "call_voice")) return;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec(ADD_WISP_CALL_VOICE);
       this.raiseVersions();
       this.db.exec("COMMIT");
     } catch (error) {

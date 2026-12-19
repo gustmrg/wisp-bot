@@ -149,4 +149,31 @@ describe("normalizeWispChanges", () => {
     // Memory on is the default, so the field is left out rather than stored as false.
     expect(applyWispChanges(off, { memoryOff: false })).not.toHaveProperty("memoryOff");
   });
+
+  it("gives a Wisp a call voice of its own, clears it with null, and rejects anything but a voice ID", () => {
+    expect(normalizeWispChanges({ callVoice: "fakeVoiceGeorge" })).toEqual({ callVoice: "fakeVoiceGeorge" });
+    expect(normalizeWispChanges({ callVoice: null })).toEqual({ callVoice: null });
+    expect(() => normalizeWispChanges({ callVoice: "../voices" })).toThrow();
+    expect(() => normalizeWispChanges({ callVoice: 42 })).toThrow();
+    const wisp = {
+      id: "one",
+      name: "Atlas",
+      role: "",
+      soul: "",
+      appearance: {
+        body: "round",
+        trail: "none",
+        tone: "plain",
+        eyes: "dots",
+        eyeInk: "dark",
+        finish: "solid",
+        mark: "none",
+      },
+    } as never;
+    const voiced = applyWispChanges(wisp, { callVoice: "fakeVoiceGeorge" });
+    expect(voiced).toMatchObject({ callVoice: "fakeVoiceGeorge" });
+    // Another change keeps the voice; null hands the Wisp back to the environment's voice.
+    expect(applyWispChanges(voiced, { name: "Nova" })).toMatchObject({ callVoice: "fakeVoiceGeorge" });
+    expect(applyWispChanges(voiced, { callVoice: null })).not.toHaveProperty("callVoice");
+  });
 });

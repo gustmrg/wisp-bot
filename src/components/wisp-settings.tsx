@@ -8,6 +8,7 @@ import {
   type LucideIcon,
   MessageCircleIcon,
   PencilIcon,
+  PhoneIcon,
   SparklesIcon,
   TerminalIcon,
   ZapIcon,
@@ -17,6 +18,7 @@ import { useState } from "react";
 import type { WispChanges, WispChatView } from "@/chat-data";
 import { Button } from "@/components/ui/button";
 import { FormStatus } from "@/components/ui/form-status";
+import { WispCallSettings } from "@/components/wisp-call-settings";
 import { WispContextSettings } from "@/components/wisp-context-settings";
 import { WispExecutionSettings } from "@/components/wisp-execution-settings";
 import { WispJobSettings } from "@/components/wisp-job-settings";
@@ -30,6 +32,7 @@ import { WispSkillSettings } from "@/components/wisp-skill-settings";
 import { WispWhatsAppSettings } from "@/components/wisp-whatsapp-settings";
 import { WispWorkspaceSettings } from "@/components/wisp-workspace-settings";
 import type { IntegrationSettingsTarget } from "@/lib/plugin-access";
+import type { VoiceLanguage } from "../../shared/voice";
 import { sameWispAppearance } from "../../shared/wisp-appearance";
 
 /** A page of a Wisp's settings: one topic each, opened from its profile. */
@@ -44,6 +47,7 @@ export type WispSettingsSection =
   | "execution"
   | "jobs"
   | "automations"
+  | "calls"
   | "whatsapp";
 
 export interface WispSettingsSectionInfo {
@@ -75,6 +79,7 @@ export const WISP_SETTINGS_MORE: ReadonlyArray<WispSettingsSectionInfo> = [
   },
   { section: "jobs", label: "Jobs", icon: CalendarClockIcon, description: "Tasks on a schedule" },
   { section: "automations", label: "Automations", icon: ZapIcon, description: "Event triggers on plugins" },
+  { section: "calls", label: "Calls", icon: PhoneIcon, description: "The voice it speaks with" },
   { section: "whatsapp", label: "WhatsApp", icon: MessageCircleIcon, description: "Dedicated bot number" },
 ];
 
@@ -87,12 +92,19 @@ export function wispSettingsSectionLabel(section: WispSettingsSection): string {
 interface WispSettingsSectionProps {
   chat: WispChatView;
   section: WispSettingsSection;
+  voiceLanguage: VoiceLanguage;
   onChangeWisp: (changes: WispChanges) => Promise<boolean> | void;
   onOpenSettings?: (target: IntegrationSettingsTarget) => void;
 }
 
 /** One section of a Wisp's settings, filling the space it is given. */
-export function WispSettingsSectionContent({ chat, section, onChangeWisp, onOpenSettings }: WispSettingsSectionProps) {
+export function WispSettingsSectionContent({
+  chat,
+  section,
+  voiceLanguage,
+  onChangeWisp,
+  onOpenSettings,
+}: WispSettingsSectionProps) {
   const id = chat.id;
   switch (section) {
     case "profile":
@@ -127,6 +139,14 @@ export function WispSettingsSectionContent({ chat, section, onChangeWisp, onOpen
           {section === "jobs" ? <WispJobSettings conversationId={id} onOpenSettings={onOpenSettings} /> : null}
           {section === "automations" ? (
             <WispAutomationSettings conversationId={id} onOpenSettings={onOpenSettings} />
+          ) : null}
+          {section === "calls" ? (
+            <WispCallSettings
+              callVoice={chat.wisp.callVoice}
+              language={voiceLanguage}
+              onChangeCallVoice={(callVoice) => onChangeWisp({ callVoice })}
+              onOpenSettings={onOpenSettings}
+            />
           ) : null}
           {section === "whatsapp" ? <WispWhatsAppSettings conversationId={id} /> : null}
         </div>
