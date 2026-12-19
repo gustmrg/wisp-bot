@@ -19,7 +19,12 @@ import {
 } from "../wisp-session-plan.js";
 import type { ClaudeCodeActivity } from "./claude-code-activity.js";
 import { ClaudeCodeJobSession } from "./claude-code-job-session.js";
-import { claudeCodeEnvironment, claudeCodeQueryOptions, type ClaudeCodeQueryOptions } from "./claude-code-launch.js";
+import {
+  claudeCodeEnvironment,
+  claudeCodeQueryOptions,
+  type ClaudeCodeQueryOptions,
+  type RecoveredContext,
+} from "./claude-code-launch.js";
 import { purgeClaudeCodeProject, type ClaudeCodeProcesses } from "./claude-code-processes.js";
 import { claudeCodeModel, type ClaudeCodeModel } from "./claude-code-models.js";
 import {
@@ -69,8 +74,12 @@ export interface ClaudeCodeSessionFactoryOptions {
   query?: ClaudeCodeQuery;
   /** The server's environment, which Claude Code receives a few variables of. */
   environment?: NodeJS.ProcessEnv;
-  /** The latest of a conversation's messages, as the Wisp is told them, carried into a session that replaces a lost one. */
-  recentTranscript?: (context: ConversationAgentContext) => Promise<string>;
+  /**
+   * The latest of a conversation's messages, or those after `since`, as the
+   * Wisp is told them, carried into a session that replaces a lost one or
+   * resumes one a new topic replaced.
+   */
+  recentTranscript?: (context: ConversationAgentContext, since?: string) => Promise<string>;
   /** `search_history`: the Wisp's transcript, searched, as on Pi. */
   searchHistory?: HistorySearch;
   /** Tracks the processes, so a deleted Wisp's data is purged once they exited. */
@@ -93,7 +102,7 @@ interface ProcessLaunch {
   effort?: ClaudeCodeQueryOptions["effort"];
   /** Null for a job run, which Claude Code keeps no session of. */
   session: { id: string; resume: boolean } | null;
-  recoveredContext?: string;
+  recoveredContext?: RecoveredContext;
   /** Told what the Wisp's tools report; a job run's process has none. */
   observer?: WispToolObserver;
 }
@@ -135,7 +144,12 @@ export class ClaudeCodeSessionFactory {
       ...(this.options.activity ? { activity: this.options.activity } : {}),
       sessionId: saved.sessionId ?? randomUUID(),
       resume: saved.sessionId !== null,
-      state: { lastActivityAt: saved.lastActivityAt, lastRenewedAt: saved.lastRenewedAt, tokens: saved.tokens },
+      state: {
+        lastActivityAt: saved.lastActivityAt,
+        lastRenewedAt: saved.lastRenewedAt,
+        tokens: saved.tokens,
+        ...(saved.restorable ? { restorable: saved.restorable } : {}),
+      },
       context: {
         load: () => loadContextSettings(settingsPath),
         save: (settings) => saveContextSettings(settingsPath, settings),
@@ -158,7 +172,9 @@ export class ClaudeCodeSessionFactory {
       onTurnResult: (result, converter) => this.recordTurn(context, prepared.model.id, result, converter),
       onFallback: (model) => this.appendUsage(context, claudeCodeFallbackEntry(model, new Date())),
       ...(this.options.fallback ? { fallback: () => this.options.fallback!(context) } : {}),
-      ...(this.options.recentTranscript ? { recentTranscript: () => this.options.recentTranscript!(context) } : {}),
+      ...(this.options.recentTranscript
+        ? { recentTranscript: (since?: string) => this.options.recentTranscript!(context, since) }
+        : {}),
     });
   }
 
@@ -358,8 +374,8 @@ export class ClaudeCodeSessionFactory {
       sessionId: isSessionId(data.sessionId) ? data.sessionId : null,
       lastActivityAt: timestamp(data.lastActivityAt),
       lastRenewedAt: timestamp(data.lastRenewedAt),
-      tokens:
-        typeof data.tokens === "number" && Number.isSafeInteger(data.tokens) && data.tokens >= 0 ? data.tokens : 0,
+      tokens: tokenCount(data.tokens),
+      ...(restorable(data.restorable) ? { restorable: data.restorable } : {}),
     };
   }
 
@@ -374,4 +390,16 @@ export class ClaudeCodeSessionFactory {
       `${JSON.stringify({ ...session, ...(pastSessionIds.length ? { pastSessionIds } : {}) }, null, 2)}\n`,
     );
   }
+}
+
+function tokenCount(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function restorable(value: unknown): value is NonNullable<ClaudeCodeSavedSession["restorable"]> {
+  if (!value || typeof value !== "object") return false;
+  const { sessionId, at, tokens } = value as Record<string, unknown>;
+  return (
+    isSessionId(sessionId) && typeof at === "string" && Number.isFinite(Date.parse(at)) && tokenCount(tokens) === tokens
+  );
 }

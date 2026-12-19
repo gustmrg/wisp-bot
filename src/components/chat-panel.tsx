@@ -16,6 +16,7 @@ import type { QueuedMessage } from "../../shared/message-queue";
 import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../shared/tool-policy";
 import type { ToolCallVisibility } from "@/lib/app-preferences";
 import { approvalWispName, chatName } from "@/lib/chat-schema";
+import { isContextMarker, restorableTopic } from "@/lib/context-markers";
 import { circleStarters, conversationStarters } from "@/lib/conversation-starters";
 import { withDateDividers } from "@/lib/date-dividers";
 import { CircleChangeGroup, circleChangeRuns } from "@/components/circle-change-notice";
@@ -213,6 +214,8 @@ interface ChatPanelProps {
   messageQueue?: MessageQueueController;
   /** Starts a new topic in a Wisp or a circle; resolves with an error message, or null. */
   onNewTopic?: (conversationId: string) => Promise<string | null>;
+  /** Undoes a Wisp's new topic started at `at`; resolves with an error message, or null. */
+  onRestoreContext?: (conversationId: string, at: string) => Promise<string | null>;
   /** The person has no other Wisp, so an empty conversation suggests building the team first. */
   soleWisp?: boolean;
   /** When tool steps show on this device; hidden steps stay in the transcript. */
@@ -248,6 +251,7 @@ function ChatPanel({
   scheduledMessages,
   messageQueue,
   onNewTopic,
+  onRestoreContext,
   soleWisp = false,
   toolCalls = "always",
 }: ChatPanelProps) {
@@ -316,21 +320,25 @@ function ChatPanel({
   const timeZone = useTimeZone();
   const clockNow = useClock(60_000);
   const todayDay = useMemo(() => zonedDayNumber(clockNow, timeZone), [clockNow, timeZone]);
-  // A group of steps streams until the reply writes on after it or the turn ends.
+  // A group of steps streams until the reply writes on after it or the turn ends. A Wisp's own
+  // conversation does not show where its context changed; a circle's lines say where every member's starts.
+  const hideMarkers = chat.kind === "wisp";
   const visibleMessages = useMemo(
     () =>
-      toolCalls === "always"
+      toolCalls === "always" && !hideMarkers
         ? messages
         : messages.filter(
             (message) =>
+              !(hideMarkers && isContextMarker(message)) &&
               !(
+                toolCalls !== "always" &&
                 message.type === "incoming" &&
                 message.steps?.length &&
                 !message.text &&
                 (toolCalls === "never" || message.status !== "streaming")
               ),
           ),
-    [messages, toolCalls],
+    [messages, toolCalls, hideMarkers],
   );
   const transcriptMessages = useMemo(
     () => withDateDividers(visibleMessages, todayDay, timeZone),
@@ -351,13 +359,14 @@ function ChatPanel({
     shownProcessStates.current = latestProcessStates;
   }
   const processStates = shownProcessStates.current;
-  const handlers = useRef({ onAnswerPrompt, onRetry });
-  handlers.current = { onAnswerPrompt, onRetry };
+  const handlers = useRef({ onAnswerPrompt, onRetry, restore });
+  handlers.current = { onAnswerPrompt, onRetry, restore };
   const answerPrompt = useCallback(
     (messageId: string | undefined, answer: string) => handlers.current.onAnswerPrompt(messageId, answer),
     [],
   );
   const retry = useCallback((messageId: string | undefined) => handlers.current.onRetry(messageId), []);
+  const restoreContext = useCallback(() => void handlers.current.restore(), []);
   const deletedAuthors = useRef(new Map<string, Wisp>());
   const working = status === "working";
   const attached = !transcript || isAttached(transcript);
@@ -415,6 +424,31 @@ function ChatPanel({
   const endKey = `${endMessage?.id}:${endMessage && "text" in endMessage ? endMessage.text.length : 0}:${lastSteps}:${working}`;
   const canLoadOlder = Boolean(transcript?.olderCursor) && !transcript?.loading;
   const canLoadNewer = Boolean(transcript?.newerCursor) && !transcript?.loading;
+  // Only the newest messages can tell which new topic is the latest.
+  const restorable = useMemo(
+    () => (chat.kind === "wisp" && onRestoreContext && attached ? restorableTopic(messages) : null),
+    [chat.kind, onRestoreContext, attached, messages],
+  );
+  const [restoring, setRestoring] = useState(false);
+  const [restoreFailure, setRestoreFailure] = useState<{ chatId: string; message: string } | null>(null);
+  const canRestore = Boolean(restorable) && status === "idle" && !acknowledging && !restoring;
+
+  async function restore(): Promise<void> {
+    if (!onRestoreContext || !restorable || !canRestore) return;
+    const chatId = chat.id;
+    setRestoring(true);
+    setRestoreFailure(null);
+    const failure = await onRestoreContext(chatId, restorable.at);
+    setRestoring(false);
+    if (failure) setRestoreFailure({ chatId, message: failure });
+  }
+  const send = useCallback(
+    (text: string) => {
+      setRestoreFailure(null);
+      onSend(text);
+    },
+    [onSend],
+  );
 
   function follow(value: boolean): void {
     following.current = value;
@@ -764,6 +798,11 @@ function ChatPanel({
                     fileMentions={chat.kind === "wisp"}
                     onAnswer={answerPrompt}
                     onRetry={retry}
+                    onRestoreContext={
+                      canRestore && message.id !== undefined && message.id === restorable?.messageId
+                        ? restoreContext
+                        : undefined
+                    }
                     processStates={processStates}
                     conversationId={chat.id}
                   />
@@ -882,7 +921,7 @@ function ChatPanel({
           key={chat.id}
           chat={chat}
           status={status}
-          error={error}
+          error={(restoreFailure?.chatId === chat.id ? restoreFailure.message : undefined) ?? error}
           acknowledging={acknowledging}
           onConfigure={onConfigure}
           onOpenProviders={onOpenProviders}
@@ -890,9 +929,10 @@ function ChatPanel({
           voiceShortcutEnabled={!hidden}
           onConfigureVoice={onConfigureVoice}
           onAbort={onAbort}
-          onSend={onSend}
+          onSend={send}
           onSchedule={handleSchedule}
           onNewTopic={handleNewTopic}
+          onUndoNewTopic={canRestore && !restorable?.messageId ? restoreContext : undefined}
           autoFocus={!onBack && !hidden}
           enterToSend={!onBack}
           mobile={mobile}

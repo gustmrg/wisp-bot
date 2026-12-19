@@ -35,14 +35,16 @@ function textOf(message: Message, speakers?: TranscriptSpeakers): { speaker: str
 }
 
 /**
- * The latest of a conversation's messages, oldest first, as plain lines for a
- * Claude Code session that replaces one Claude Code no longer has.
- * The newest messages are kept when the whole page does not fit.
+ * The latest of a conversation's messages, or those sent after `since`,
+ * oldest first, as plain lines for a Claude Code session that replaces one
+ * Claude Code no longer has, or resumes one a new topic replaced. The newest
+ * messages are kept when the whole page does not fit.
  */
-export function recentTranscript(page: MessagePage, speakers?: TranscriptSpeakers): string {
+export function recentTranscript(page: MessagePage, speakers?: TranscriptSpeakers, since?: string): string {
   const lines: string[] = [];
   let length = 0;
   for (const message of [...page.messages].reverse()) {
+    if (since !== undefined && !(message.createdAt && message.createdAt > since)) continue;
     const entry = textOf(message, speakers);
     if (!entry) continue;
     const line = `${entry.speaker}: ${entry.text}`;

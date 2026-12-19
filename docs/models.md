@@ -121,7 +121,8 @@ password or token.
   (`claude purge`).
 - **Context:** the Wisp's **Context** settings work as on Pi: **Compact** asks
   Claude Code to summarize the conversation, **New topic** starts a new Claude
-  Code conversation, and the renewal policy and memory apply the same way.
+  Code conversation, [**Restore context**](context-and-memory.md#restore-context)
+  resumes the one it replaced, and the renewal policy and memory apply the same way.
   Claude Code keeps its summary to itself, so none is shown.
 - **Jobs:** scheduled jobs run on Claude Code too, one turn each, and Claude
   Code keeps nothing from them.

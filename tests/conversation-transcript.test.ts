@@ -57,6 +57,21 @@ describe("recentTranscript", () => {
     expect(transcript).toBe("Lumi: Gone now.\n\nWisp: Never named.");
   });
 
+  it("writes only the messages after a time when given one", () => {
+    const at = (text: string, createdAt: string) => ({ ...message("outgoing", text), createdAt }) as Message;
+    const transcript = recentTranscript(
+      page([
+        at("Before", "2026-10-06T11:59:00.000Z"),
+        message("outgoing", "Undated"),
+        at("After", "2026-10-06T12:01:00.000Z"),
+      ]),
+      undefined,
+      "2026-10-06T12:00:00.000Z",
+    );
+
+    expect(transcript).toBe("User: After");
+  });
+
   it("keeps the newest messages when the page does not fit", () => {
     const transcript = recentTranscript(
       page([message("outgoing", "old ".repeat(2_500), "a"), message("incoming", "newest", "b")]),

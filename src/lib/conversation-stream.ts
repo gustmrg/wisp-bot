@@ -91,13 +91,18 @@ export function reduceConversationAgentEvent(
   next = settleWork(next, event);
 
   switch (event.type) {
-    case "conversation_context_renewed":
+    case "conversation_context_renewed": {
+      // A restore marks the line of the new topic it undid, which shares the time it started.
+      const context = event.kind === "compacted" ? "compacted" : "new_topic";
       return setRuntimeMessage(next, event.conversationId, {
         id: `context:${event.createdAt}`,
         type: "time",
-        text: event.kind === "compacted" ? "Context summarized · History preserved" : "New topic · History preserved",
+        text: context === "compacted" ? "Context summarized · History preserved" : "New topic · History preserved",
         createdAt: event.createdAt,
+        context,
+        ...(event.kind === "restored" ? { restored: true as const } : {}),
       });
+    }
     case "conversation_model_changed":
       return next;
     case "conversation_status":

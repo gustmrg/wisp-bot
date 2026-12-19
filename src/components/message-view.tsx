@@ -6,6 +6,7 @@ import {
   CircleStopIcon,
   CopyIcon,
   LifeBuoyIcon,
+  HistoryIcon,
   MicIcon,
   ZapIcon,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import { useRevealedText } from "@/hooks/use-reply-pace";
 import { useTimeFormat, useTimeZone } from "@/hooks/use-time-zone";
 import { clockTimeOptions, formatClockTime } from "@/lib/clock-time";
 import { copyText } from "@/lib/clipboard";
+import { isContextMarker } from "@/lib/context-markers";
 import { cn } from "@/lib/utils";
 import { AttachmentChips } from "@/components/attachment-chips";
 import { CircleChangeGroup } from "@/components/circle-change-notice";
@@ -41,28 +43,35 @@ interface MessageViewProps {
   /** Called with the message's ID, so one handler serves every message and none renders again for it. */
   onAnswer?: (messageId: string | undefined, answer: string) => void;
   onRetry?: (messageId: string | undefined) => void;
+  /** Offered on the first message after a new topic, to bring back the context from before it. */
+  onRestoreContext?: () => void;
   /** What is known of each background process the conversation's steps started. */
   processStates?: ProcessStates;
   /** The conversation the message is in, so its steps can show the screenshots they saved. */
   conversationId?: string;
 }
 
+const MESSAGE_TOOL =
+  "flex size-4 items-center justify-center rounded-[4px] text-faint outline-none hover:bg-black/[0.06] hover:text-dim focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue dark:hover:bg-white/[0.06] dark:hover:text-[#dddddd] [&_svg]:size-[11px]";
+
 function MessageTools({
   text,
   createdAt,
   legacyTime,
   outgoing,
+  onRestoreContext,
 }: {
   text: string;
   createdAt?: string;
   legacyTime?: string;
   outgoing: boolean;
+  onRestoreContext?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const timeZone = useTimeZone();
   const timeFormat = useTimeFormat();
   const time = createdAt ? formatClockTime(new Date(createdAt), timeZone, timeFormat) : legacyTime;
-  if (!time && !text) return null;
+  if (!time && !text && !onRestoreContext) return null;
 
   function copyMessage() {
     void copyText(text);
@@ -86,11 +95,25 @@ function MessageTools({
         <button
           type="button"
           aria-label={copied ? "Copied" : "Copy message"}
-          className="flex size-4 items-center justify-center rounded-[4px] text-faint outline-none hover:bg-black/[0.06] hover:text-dim focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue dark:hover:bg-white/[0.06] dark:hover:text-[#dddddd] [&_svg]:size-[11px]"
+          className={MESSAGE_TOOL}
           onClick={copyMessage}
         >
           {copied ? <CheckIcon aria-hidden="true" className="text-green" /> : <CopyIcon aria-hidden="true" />}
         </button>
+      ) : null}
+      {onRestoreContext ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={<button type="button" />}
+            aria-label="Restore context"
+            className={MESSAGE_TOOL}
+            delay={300}
+            onClick={onRestoreContext}
+          >
+            <HistoryIcon aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>Restore context from before this topic</TooltipContent>
+        </Tooltip>
       ) : null}
     </span>
   );
@@ -112,6 +135,7 @@ const MessageView = memo(function MessageView({
   fileMentions,
   onAnswer,
   onRetry,
+  onRestoreContext,
   processStates,
   conversationId,
 }: MessageViewProps) {
@@ -141,7 +165,7 @@ const MessageView = memo(function MessageView({
     );
   }
   if (message.type === "time") {
-    if (isTopicDivider(message)) {
+    if (isContextMarker(message)) {
       return (
         <div
           role="separator"
@@ -269,6 +293,7 @@ const MessageView = memo(function MessageView({
           createdAt={message.createdAt}
           legacyTime={message.time}
           outgoing={outgoing}
+          onRestoreContext={onRestoreContext}
         />
       </div>
       {message.reactions?.length ? (
@@ -328,10 +353,6 @@ const MessageView = memo(function MessageView({
  * apart from date and job lines. Their IDs say what they are, including
  * ones stored before this was drawn differently.
  */
-function isTopicDivider(message: Message): boolean {
-  return message.type === "time" && Boolean(message.id?.startsWith("context:"));
-}
-
 /**
  * Marks a message that failed, in the error colour so it stands apart from a
  * stopped or queued one, with the reason on one line and in full on hover.

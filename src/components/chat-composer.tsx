@@ -88,6 +88,8 @@ export interface ChatComposerProps {
   onSchedule?: (text: string, at: Date) => Promise<string | null>;
   /** Starts a new topic; resolves with an error message, or null. Absent when unavailable. */
   onNewTopic?: () => Promise<string | null>;
+  /** Offered right after a new topic starts, before anything is sent in it, to bring back the context from before it. */
+  onUndoNewTopic?: () => void;
 }
 
 export const ChatComposer = memo(function ChatComposer({
@@ -107,6 +109,7 @@ export const ChatComposer = memo(function ChatComposer({
   onSend,
   onSchedule,
   onNewTopic,
+  onUndoNewTopic,
 }: ChatComposerProps) {
   const [draft, setDraft] = useState(() => readComposerDraft(chat.id).text);
   const [attachments, setAttachments] = useState(() => readComposerDraft(chat.id).attachments);
@@ -834,6 +837,17 @@ export const ChatComposer = memo(function ChatComposer({
               </button>
             ) : null}
           </ComposerError>
+        ) : onUndoNewTopic ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <span>New topic started.</span>
+            <button
+              type="button"
+              className="font-medium text-primary underline underline-offset-2"
+              onClick={onUndoNewTopic}
+            >
+              Undo
+            </button>
+          </span>
         ) : visionHint ? (
           <span className="flex items-start gap-1.5 text-warning">
             <EyeOffIcon aria-hidden="true" className="mt-px size-3.5 flex-none" />

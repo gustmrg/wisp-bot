@@ -1,4 +1,4 @@
-import type { ContextCommand, ContextView } from "../shared/context-policy.js";
+import type { ContextCommand, ContextRenewal, ContextView } from "../shared/context-policy.js";
 import type { ConversationAgentEvent, ModelSelection, SendMessageRequest, WispFallback } from "../shared/contracts.js";
 
 export type ConversationAgentListener = (event: ConversationAgentEvent) => void;
@@ -122,7 +122,7 @@ export interface ConversationAgentContext {
   workspaceSettingsDirectory?: string;
   piSessionId: string | null;
   piSessionFile: string | null;
-  onContextRenewed?: (kind: "compacted" | "new_topic", createdAt: string) => void;
+  onContextRenewed?: (kind: ContextRenewal, createdAt: string) => void;
   savePiSessionIdentity?: (identity: { sessionId: string; sessionFile: string | null }) => Promise<void>;
   /** Set when the Wisp answers in a circle rather than in its own conversation. */
   circle?: CircleSetting;

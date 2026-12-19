@@ -658,6 +658,42 @@ describe("ChatPanel circles", () => {
     ]);
   });
 
+  it("hides a Wisp's context lines and offers to undo its latest new topic, as it starts or on its first message", async () => {
+    const user = userEvent.setup();
+    const onRestoreContext = vi.fn(async () => "This topic can no longer be restored.");
+    const at = "2026-12-01T22:00:00.000Z";
+    const topic: Message = {
+      id: `context:${at}`,
+      type: "time",
+      text: "New topic · History preserved",
+      createdAt: at,
+      context: "new_topic",
+    };
+    const sent = (id: string): Message => ({ id, type: "outgoing", text: `Said ${id}`, status: "complete" });
+    const { show } = renderPanel(
+      transcript([
+        { id: "context:2026-11-30T09:00:00.000Z", type: "time", text: "Context summarized · History preserved" },
+        sent("before"),
+        topic,
+      ]),
+      { onRestoreContext },
+    );
+    expect(screen.queryByText(/History preserved/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore context" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(onRestoreContext).toHaveBeenCalledWith("atlas", at);
+    expect(await screen.findByText("This topic can no longer be restored.")).toBeInTheDocument();
+
+    show(transcript([sent("before"), topic, sent("first"), sent("second")]));
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    const first = document.querySelector('[data-message-id="first"]') as HTMLElement;
+    expect(within(first).getByRole("button", { name: "Restore context" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Restore context" })).toHaveLength(1);
+
+    show(transcript([sent("before"), { ...topic, restored: true }, sent("first")]));
+    expect(screen.queryByRole("button", { name: "Restore context" })).not.toBeInTheDocument();
+  });
+
   it("draws a new topic across the conversation, apart from other lines", () => {
     renderPanelIn(circleChatView("crew", [quill, forge]), [
       { id: "1", type: "incoming", text: "Hello.", authorId: "quill" },

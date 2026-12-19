@@ -143,6 +143,11 @@ function marksUnread(message: Message): boolean {
   );
 }
 
+/** A Wisp's own conversation does not show where its context changed, so neither does its preview. */
+function hiddenIn(chat: Pick<ChatSummary, "kind">, message: Message): boolean {
+  return chat.kind === "wisp" && message.type === "time" && Boolean(message.id?.startsWith("context:"));
+}
+
 /** What a conversation's preview shows for a message: a reply that failed before writing anything shows why. */
 function previewOf(message: Message, current: string): string {
   if (!("text" in message) || isStepsMessage(message)) return current;
@@ -268,7 +273,7 @@ export function applyWorkspaceAction(records: WorkspaceRecords, action: Workspac
           ...record,
           chat: {
             ...chat,
-            preview: previewOf(message, chat.preview),
+            preview: hiddenIn(chat, message) ? chat.preview : previewOf(message, chat.preview),
             ...(counts ? { unread: true, unreadCount } : {}),
             lastActivityAt: laterOf(chat.lastActivityAt, message.createdAt ?? action.updatedAt),
           },

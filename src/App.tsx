@@ -90,6 +90,16 @@ async function startNewTopic(conversationId: string): Promise<string | null> {
   }
 }
 
+/** Undoes a Wisp's new topic started at `at`; resolves with an error message, or null. */
+async function restoreContext(conversationId: string, at: string): Promise<string | null> {
+  try {
+    const result = await window.wisp.manageContext({ conversationId, command: { action: "restore", at } });
+    return result.ok ? null : result.error.message;
+  } catch {
+    return "Could not restore the context. Please try again.";
+  }
+}
+
 function Workspace({
   userProfile,
   startWithChief = false,
@@ -616,6 +626,7 @@ function Workspace({
                 scheduledMessages={scheduledMessages}
                 messageQueue={messageQueue}
                 onNewTopic={startNewTopic}
+                onRestoreContext={restoreContext}
                 soleWisp={wisps.length === 1}
               />
             ) : (
