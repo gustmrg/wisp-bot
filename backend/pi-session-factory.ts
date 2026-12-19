@@ -18,6 +18,7 @@ import type { JobToolHost } from "./job-tools.js";
 import type { TriggerToolHost } from "./trigger-tools.js";
 import type { WispToolHost } from "./wisp-tools.js";
 import type { ConversationAgentContext } from "./conversation-agent.js";
+import type { HistorySearch } from "./conversation-transcript.js";
 import type { ModelRuntimeLike } from "./model-service.js";
 import { systemTimeZone } from "../shared/time-zone.js";
 import type { PiAgentEvent } from "./pi-event-translator.js";
@@ -62,6 +63,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
   private readonly toolSource?: IntegrationToolSource;
   private readonly getImageModel?: () => Promise<ModelSelection | null>;
   private readonly getFallbackModel?: (wispId: string) => Promise<ModelSelection | null>;
+  private readonly searchHistory?: HistorySearch;
   private readonly builder: WispSessionBuilder;
 
   constructor(
@@ -78,11 +80,14 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     wisps?: WispToolHost,
     /** Where the Wisp's plugin polling triggers live; without it, Wisps have no trigger tools. */
     triggers?: TriggerToolHost,
+    /** `search_history`: the Wisp's transcript, searched; without it, history is unavailable. */
+    searchHistory?: HistorySearch,
   ) {
     this.modelRuntime = modelRuntime;
     this.toolSource = toolSource;
     this.getImageModel = getImageModel;
     this.getFallbackModel = getFallbackModel;
+    this.searchHistory = searchHistory;
     this.builder = new WispSessionBuilder({ authorizationBroker, toolSource, jobs, wisps, triggers });
   }
 
@@ -271,7 +276,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
       ...(job ? { job } : {}),
       ...(consultation ? { consultation } : {}),
       ...(transcriber ? { transcriber } : {}),
-      searchHistory: (query) => continuity?.search(query),
+      searchHistory: (request) => this.searchHistory?.(context, request),
     });
     // Read by the provider request hook, which runs only after the session exists.
     let session: AgentSession | undefined;

@@ -287,7 +287,27 @@ const CASES: Array<[string, z.ZodType, object]> = [
   [
     "search_history",
     SEARCH_HISTORY_PARAMETERS,
-    object({ query: { type: "string", minLength: 1, maxLength: 200 } }, ["query"]),
+    object(
+      {
+        query: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Words to find, of 3 or more characters.",
+        },
+        from: {
+          type: "string",
+          pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+          description: "Only messages from this day on, as YYYY-MM-DD in the user's time zone.",
+        },
+        to: {
+          type: "string",
+          pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+          description: "Only messages up to and including this day, as YYYY-MM-DD.",
+        },
+      },
+      ["query"],
+    ),
   ],
   [
     "use_skill",

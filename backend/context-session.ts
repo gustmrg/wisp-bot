@@ -110,26 +110,4 @@ export class ContextSession {
     this.session.sessionManager.appendCustomEntry("wisp:context-renewed", { kind });
     this.onRenewed(kind, at);
   }
-
-  search(query: string): string {
-    const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return "Enter words to search for.";
-    const matches: string[] = [];
-    for (const entry of [...this.session.sessionManager.getEntries()].reverse()) {
-      if (entry.type !== "message" || (entry.message.role !== "user" && entry.message.role !== "assistant")) continue;
-      const content = entry.message.content;
-      const text =
-        typeof content === "string"
-          ? content
-          : content
-              .filter((block) => block.type === "text")
-              .map((block) => (block.type === "text" ? block.text : ""))
-              .join("\n");
-      if (!words.every((word) => text.toLowerCase().includes(word))) continue;
-      const start = Math.max(0, text.toLowerCase().indexOf(words[0]!) - 200);
-      matches.push(`${entry.timestamp} ${entry.message.role}: ${text.slice(start, start + 1200)}`);
-      if (matches.length === 5) break;
-    }
-    return matches.join("\n\n") || "No matching messages in this Wisp's history.";
-  }
 }

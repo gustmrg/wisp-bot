@@ -862,6 +862,24 @@ export class ConversationStore {
     return this.rows(this.messageStatement(), conversationId, messageId)[0]?.body;
   }
 
+  /**
+   * The other half of a message's exchange: the reply to a message the user
+   * wrote, or the message of the user's a reply answered. Undefined for other
+   * messages, or when there is none.
+   */
+  readExchange(conversationId: string, seq: number, type: Message["type"]): MessageRow | undefined {
+    if (type !== "outgoing" && type !== "incoming") return undefined;
+    const reply = type === "outgoing";
+    const [row] = this.rows(
+      this.messagesSelect(
+        `AND seq ${reply ? ">" : "<"} ? AND type IN ('incoming', 'outgoing') ORDER BY seq ${reply ? "ASC" : "DESC"} LIMIT 1`,
+      ),
+      conversationId,
+      seq,
+    );
+    return row && (row.body as { type?: unknown }).type !== type ? row : undefined;
+  }
+
   /** The text the search index holds for a message; used to keep SQL and TypeScript in agreement. */
   searchTextFor(message: Message): string {
     // Bound once and referenced by name: Node 22 cannot bind one numbered parameter used many times.

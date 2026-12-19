@@ -9,6 +9,7 @@ import { WispBackendError } from "../backend-error.js";
 import { systemTimeZone } from "../../shared/time-zone.js";
 import { CONTEXT_SETTINGS_FILE, loadContextSettings, saveContextSettings } from "../context-session.js";
 import type { ConversationAgentContext } from "../conversation-agent.js";
+import type { HistorySearch } from "../conversation-transcript.js";
 import type { RuntimeSession } from "../runtime-session.js";
 import {
   defaultToolRevision,
@@ -70,8 +71,8 @@ export interface ClaudeCodeSessionFactoryOptions {
   environment?: NodeJS.ProcessEnv;
   /** The latest of a conversation's messages, as the Wisp is told them, carried into a session that replaces a lost one. */
   recentTranscript?: (context: ConversationAgentContext) => Promise<string>;
-  /** `search_history` for a Claude Code Wisp: Claude Code keeps its own history, so the Wisp's transcript is searched. */
-  searchHistory?: (conversationId: string, query: string) => Promise<string>;
+  /** `search_history`: the Wisp's transcript, searched, as on Pi. */
+  searchHistory?: HistorySearch;
   /** Tracks the processes, so a deleted Wisp's data is purged once they exited. */
   processes?: ClaudeCodeProcesses;
   /** Counts running turns, so `claude` is not updated under one. */
@@ -222,7 +223,7 @@ export class ClaudeCodeSessionFactory {
     const tools = await this.options.builder.tools(context, plan, {
       ...(job ? { job } : {}),
       ...(consultation ? { consultation } : {}),
-      searchHistory: (query) => this.options.searchHistory?.(context.conversationId, query),
+      searchHistory: (request) => this.options.searchHistory?.(context, request),
       runtimeTools: () => (searchesWithClaude() ? [WEB_SEARCH_METADATA.name] : []),
     });
     // A job run searches only when the job has web_search, as on Pi.

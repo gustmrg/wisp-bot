@@ -89,7 +89,18 @@ it("preserves continuity through real SDK compaction and a fresh-topic restart, 
     };
     for (const key of ["workspaceDirectory", "sessionDirectory", "configDirectory"] as const)
       await mkdir(context[key], { recursive: true });
-    const factory = new SdkPiSessionFactory(runtime);
+    const searchHistory = vi.fn(async () => "[2026-12-01 10:00] User: Turn 0: SQLite.");
+    const factory = new SdkPiSessionFactory(
+      runtime,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      searchHistory,
+    );
     const selection = { providerId: "openrouter", modelId: "openai/gpt-4o-mini" };
     session = await factory.create(context, selection);
     await session.manageContext!({ action: "save", policy: { ...DEFAULT_CONTEXT_POLICY, idleHours: 6 } });
@@ -118,6 +129,9 @@ it("preserves continuity through real SDK compaction and a fresh-topic restart, 
     expect(session.getActiveToolNames()).toContain("search_history");
     await session.prompt("Find old SQLite decision");
     const searched = requests[requests.length - 1]?.messages as { role: string; content: unknown }[];
+    expect(searchHistory).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "audit" }), {
+      query: "Turn 0",
+    });
     expect(
       searched.some((message) => message.role === "tool" && JSON.stringify(message.content).includes("Turn 0")),
     ).toBe(true);
