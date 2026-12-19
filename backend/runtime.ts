@@ -850,6 +850,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   messageQueue = queue;
   const calls = new CallService({
     getApiKey: () => modelService.getCallKey(),
+    getWispVoiceId: (conversationId) => conversationRepository.readConversationWisp(conversationId)?.callVoice,
     getVoiceId: () => modelService.getCallVoice(),
     isWispConversation: (conversationId) => conversationRepository.readChat(conversationId)?.kind === "wisp",
     enqueue: (conversationId, text, enqueueOptions) => queue.enqueue(conversationId, text, enqueueOptions),

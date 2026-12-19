@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { FormStatus } from "@/components/ui/form-status";
 import { RuntimeEventsSection } from "@/components/runtime-events-section";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { WispCallSettings } from "@/components/wisp-call-settings";
 import { WispContextSettings } from "@/components/wisp-context-settings";
 import { WispExecutionSettings } from "@/components/wisp-execution-settings";
 import { WispJobSettings } from "@/components/wisp-job-settings";
@@ -19,6 +20,7 @@ import { WispSkillSettings } from "@/components/wisp-skill-settings";
 import { WispWhatsAppSettings } from "@/components/wisp-whatsapp-settings";
 import { WispWorkspaceSettings } from "@/components/wisp-workspace-settings";
 import type { IntegrationSettingsTarget } from "@/lib/plugin-access";
+import type { VoiceLanguage } from "../../shared/voice";
 import { sameWispAppearance } from "../../shared/wisp-appearance";
 
 const TAB_ORDER = ["general", "model", "access", "usage"] as const;
@@ -30,6 +32,7 @@ interface WispDetailsProps {
   chat: WispChatView;
   /** The tab shown first. */
   initialTab?: WispSettingsTab;
+  voiceLanguage: VoiceLanguage;
   generalActions?: ReactNode;
   /** Saves the Wisp's own settings. */
   onChangeWisp: (changes: WispChanges) => Promise<boolean> | void;
@@ -75,6 +78,7 @@ export function WispDetails({
   onOpenSettings,
   generalActions,
   initialTab = "general",
+  voiceLanguage,
 }: WispDetailsProps) {
   const [tab, setTab] = useState<string>(initialTab);
   const [visited, setVisited] = useState(() => new Set(["general", initialTab]));
@@ -176,6 +180,14 @@ export function WispDetails({
             </SettingsAccordionSection>
             <SettingsAccordionSection value="jobs" label="Jobs">
               <WispJobSettings conversationId={chat.id} onOpenSettings={onOpenSettings} />
+            </SettingsAccordionSection>
+            <SettingsAccordionSection value="calls" label="Calls">
+              <WispCallSettings
+                callVoice={chat.wisp.callVoice}
+                language={voiceLanguage}
+                onChangeCallVoice={(callVoice) => onChangeWisp({ callVoice })}
+                onOpenSettings={onOpenSettings}
+              />
             </SettingsAccordionSection>
             <SettingsAccordionSection value="whatsapp" label="WhatsApp">
               <WispWhatsAppSettings conversationId={chat.id} />

@@ -101,11 +101,14 @@ describe("wispCallTurns", () => {
   });
 });
 
-function createService(options: { kind?: "wisp" | "circle"; apiKey?: string; voiceId?: string } = {}) {
+function createService(
+  options: { kind?: "wisp" | "circle"; apiKey?: string; voiceId?: string; wispVoiceId?: string } = {},
+) {
   const enqueued: Array<{ conversationId: string; text: string; id: string }> = [];
   const voices: string[] = [];
   const service: CallService = new CallService({
     getApiKey: async () => ("apiKey" in options ? options.apiKey : "test-key"),
+    getWispVoiceId: () => options.wispVoiceId,
     getVoiceId: async () => options.voiceId,
     isWispConversation: () => (options.kind ?? "wisp") === "wisp",
     speech: (_apiKey, _language, voiceId) => {
@@ -174,10 +177,15 @@ describe("CallService", () => {
     ).rejects.toMatchObject({ code: "configuration_required" });
   });
 
-  it("speaks with the voice chosen in Settings, or one that suits the call's language", async () => {
+  it("speaks with the Wisp's voice, else the one chosen in Settings, else one that suits the call's language", async () => {
     const chosen = createService({ voiceId: "chosenVoice" });
     (await chosen.service.open({ conversationId: "chat", language: "pt" }, createClient().client)).end();
     expect(chosen.voices).toEqual(["chosenVoice"]);
+
+    // The Wisp's own voice comes before the one chosen in Settings.
+    const own = createService({ voiceId: "chosenVoice", wispVoiceId: "wispVoice" });
+    (await own.service.open({ conversationId: "chat", language: "pt" }, createClient().client)).end();
+    expect(own.voices).toEqual(["wispVoice"]);
 
     const automatic = createService();
     (await automatic.service.open({ conversationId: "chat", language: "pt" }, createClient().client)).end();

@@ -478,6 +478,7 @@ describe("WispPluginSettings", () => {
     render(
       <WispDetails
         chat={wispChatView("researcher", { wisp: { name: "Researcher", role: "Research", soul: "" } })}
+        voiceLanguage="auto"
         onChangeWisp={vi.fn()}
         onChangeNotifications={vi.fn()}
       />,

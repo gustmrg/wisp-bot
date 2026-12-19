@@ -180,14 +180,20 @@ Wisp answers with its usual model, tools, and memory.
 
 Once the key is saved, **Voice** under **Calls** lists the voices in that
 ElevenLabs account that have a recorded sample: the default voices and any you
-added or made there. The chosen voice speaks for every Wisp, on every device
-connected to the environment. Press the play button on a voice in the list, or
+added or made there. The chosen voice speaks for every Wisp without a voice of
+its own, on every device connected to the environment. Press the play button on a voice in the list, or
 beside the picker, to hear its sample before you choose. The sample is in the
 **Language** set on this device when ElevenLabs has one in it; otherwise it is
 the voice's usual sample, most often in English. Playing samples spends no ElevenLabs credit. **Automatic** picks a
 voice that sounds native in the call's **Language**. If the chosen voice
 leaves the account, the picker marks it unavailable, and a call says so
 instead of speaking.
+
+To give one Wisp a voice of its own, open **Wisp settings → General → Calls**
+(on a phone, the profile's **Calls** row) and choose it under **Voice**. The
+list and its samples are the same as in **Settings → Voice input**. **Default**
+uses the voice chosen there. The Wisp keeps its voice on every device, and its
+template does not include it.
 
 During a call, a pill takes the composer's place. It shows what was last said,
 whether the Wisp is listening, working, or speaking, and how long the call has

@@ -31,7 +31,7 @@ import { SOUL_TEMPLATES, type SoulTemplate } from "../../shared/soul-templates";
 
 /** A Wisp as its settings form edits it, with its conversation's notification setting. */
 export type WispSettingsDraft = NewWisp & { notifyOnUpdatesEnabled: boolean };
-export type WispSettingsChanges = WispChanges & { notifyOnUpdatesEnabled?: boolean };
+export type WispSettingsChanges = Omit<WispChanges, "callVoice"> & { notifyOnUpdatesEnabled?: boolean };
 
 interface WispSettingsFieldsProps {
   settings: WispSettingsDraft;
