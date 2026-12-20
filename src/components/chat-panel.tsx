@@ -8,7 +8,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { ArrowDownIcon, ChevronLeftIcon, PhoneIcon, SettingsIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronLeftIcon, PhoneIcon, SettingsIcon } from "@/components/icons";
 
 import type { ChatView, Message, Wisp, WispCollection } from "@/chat-data";
 import type { ManagedConversationStatus } from "../../shared/conversations";

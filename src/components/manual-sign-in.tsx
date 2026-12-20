@@ -1,4 +1,4 @@
-import { ExternalLinkIcon } from "lucide-react";
+import { ExternalLinkIcon } from "@/components/icons";
 import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";

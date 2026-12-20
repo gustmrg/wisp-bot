@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ClipboardPasteIcon, LayoutTemplateIcon } from "lucide-react";
+import { ClipboardPasteIcon, LayoutTemplateIcon } from "@/components/icons";
 
 import type { AiSettingsView, ModelSelection } from "../../shared/contracts";
 import type { WispSetupView } from "../../shared/execution";

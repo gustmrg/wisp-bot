@@ -1,4 +1,4 @@
-import { ChevronRightIcon, ShieldAlertIcon } from "lucide-react";
+import { ChevronRightIcon, ShieldAlertIcon } from "@/components/icons";
 
 import type { ChatViewCollection } from "@/chat-data";
 import { pendingApprovals } from "@/components/mobile-approvals";

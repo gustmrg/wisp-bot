@@ -1,5 +1,5 @@
 import { useId, useState, type ChangeEvent } from "react";
-import { ShieldAlertIcon } from "lucide-react";
+import { ShieldAlertIcon } from "@/components/icons";
 
 import { toolDisplayLabel } from "../../shared/tool-catalog";
 import { isWorkspaceFileCategory } from "../../shared/tool-policy";

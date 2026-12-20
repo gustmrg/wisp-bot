@@ -9,7 +9,7 @@ import {
   ServerIcon,
   WifiOffIcon,
   XIcon,
-} from "lucide-react";
+} from "@/components/icons";
 
 import { SplashScreen } from "@/components/splash-screen";
 import { ToastFrame } from "@/components/update-toast";

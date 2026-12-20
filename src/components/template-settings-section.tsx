@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, CopyIcon, DownloadIcon, PlusIcon, SearchIcon, SendIcon, UploadIcon } from "lucide-react";
+import { ArrowLeftIcon, CopyIcon, DownloadIcon, PlusIcon, SearchIcon, SendIcon, UploadIcon } from "@/components/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EnvironmentIcon } from "@/components/environment-icon";

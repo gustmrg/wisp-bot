@@ -1,4 +1,4 @@
-import { FileIcon } from "lucide-react";
+import { FileIcon } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 import type { WorkspaceAttachment } from "../../shared/workspace";

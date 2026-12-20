@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from "react";
-import { LoaderCircleIcon, WifiOffIcon } from "lucide-react";
+import { LoaderCircleIcon, WifiOffIcon } from "@/components/icons";
 
 import { EnvironmentIcon } from "@/components/environment-icon";
 

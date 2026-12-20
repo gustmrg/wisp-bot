@@ -6,14 +6,14 @@ import {
   FilePenIcon,
   FileTextIcon,
   GlobeIcon,
-  type LucideIcon,
+  type IconComponent,
   MonitorIcon,
   SearchIcon,
   ServerCogIcon,
   SquareTerminalIcon,
   WrenchIcon,
   XIcon,
-} from "lucide-react";
+} from "@/components/icons";
 import type { TurnItem } from "../../shared/contracts";
 import { describeMcpAlias, getToolMetadata, toolDisplayLabel } from "../../shared/tool-catalog";
 
@@ -152,7 +152,7 @@ const BROWSER_ACTIONS: Readonly<Record<string, [string, string]>> = {
 };
 
 interface StepView {
-  icon: LucideIcon;
+  icon: IconComponent;
   /** The action, such as "Ran" or "Edited". */
   verb: string;
   /** What it acted on, shown in a code font when it is code. */

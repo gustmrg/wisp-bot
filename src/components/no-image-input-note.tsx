@@ -1,4 +1,4 @@
-import { EyeOffIcon } from "lucide-react";
+import { EyeOffIcon } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 
