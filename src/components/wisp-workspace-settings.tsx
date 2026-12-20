@@ -1,6 +1,6 @@
 import { useScreenActions } from "@/features/connections/active-connection";
 import { useEffect, useId, useState } from "react";
-import { FolderOpenIcon, FolderSearchIcon, HardDriveIcon } from "lucide-react";
+import { FolderOpenIcon, FolderSearchIcon, HardDriveIcon } from "@/components/icons";
 
 import type { IntegrationSettingsTarget } from "@/lib/plugin-access";
 import { WORKSPACE_DISK_RESERVE_BYTES, formatBytes, workspaceUsage, type WorkspaceView } from "../../shared/workspace";

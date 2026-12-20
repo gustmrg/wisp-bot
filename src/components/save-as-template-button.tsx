@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckIcon, LayoutTemplateIcon } from "lucide-react";
+import { CheckIcon, LayoutTemplateIcon } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import { captureWispTemplate } from "@/lib/wisp-template-actions";

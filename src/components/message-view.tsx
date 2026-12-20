@@ -9,7 +9,7 @@ import {
   HistoryIcon,
   MicIcon,
   ZapIcon,
-} from "lucide-react";
+} from "@/components/icons";
 
 import type { Message, Wisp } from "@/chat-data";
 import { WispAvatar } from "@/components/chat-avatar";

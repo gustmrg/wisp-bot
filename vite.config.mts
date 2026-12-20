@@ -49,11 +49,6 @@ export default defineConfig(({ command }) => ({
               priority: 30,
             },
             {
-              name: "vendor-icons",
-              test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
-              priority: 20,
-            },
-            {
               name: "vendor-ui",
               test: /[\\/]node_modules[\\/](?:@base-ui|@floating-ui|clsx|tailwind-merge|class-variance-authority)[\\/]/,
               priority: 10,

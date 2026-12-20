@@ -1,4 +1,4 @@
-import { MicIcon, MicOffIcon, PhoneOffIcon, SquareIcon } from "lucide-react";
+import { MicIcon, MicOffIcon, PhoneOffIcon, SquareIcon } from "@/components/icons";
 
 import type { VoiceCallView } from "@/hooks/use-voice-call";
 import { useClock } from "@/hooks/use-clock";
@@ -72,7 +72,7 @@ export function CallPill({ call, wispName, onInterrupt, onToggleMute, onEnd }: C
         <span className="text-xs tabular-nums text-dim">{formatDuration(now.getTime() - call.startedAt)}</span>
         {speaking ? (
           <button type="button" className={round} aria-label="Stop talking" title="Stop talking" onClick={onInterrupt}>
-            <SquareIcon aria-hidden="true" className="size-3 fill-current" />
+            <SquareIcon aria-hidden="true" className="size-3" />
           </button>
         ) : null}
         <button

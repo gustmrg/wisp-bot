@@ -14,7 +14,7 @@ import {
   ServerIcon,
   Settings2Icon,
   WifiOffIcon,
-} from "lucide-react";
+} from "@/components/icons";
 
 import { EnvironmentIcon } from "@/components/environment-icon";
 import { Button, buttonVariants } from "@/components/ui/button";

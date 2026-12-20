@@ -22,7 +22,7 @@ import {
   PlusIcon,
   SearchIcon,
   UserIcon,
-} from "lucide-react";
+} from "@/components/icons";
 
 import type { ChatId, ChatListAction, ChatView, ChatViewCollection, NewCircle, NewWisp } from "@/chat-data";
 import { ChatAvatar } from "@/components/chat-avatar";

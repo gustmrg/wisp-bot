@@ -22,12 +22,12 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ExternalLinkIcon,
-  Plus,
-  RefreshCw,
+  PlusIcon,
+  RefreshCwIcon,
   ServerIcon,
-  Settings2,
+  Settings2Icon,
   XIcon,
-} from "lucide-react";
+} from "@/components/icons";
 import {
   McpWispAccessPanel,
   countWispsWithMcpAccess,
@@ -342,9 +342,9 @@ function McpServerCard({
         </span>
       )}
       {server ? (
-        <Settings2 className="size-5 shrink-0 text-dim group-hover:text-foreground" aria-hidden="true" />
+        <Settings2Icon className="size-5 shrink-0 text-dim group-hover:text-foreground" aria-hidden="true" />
       ) : (
-        <Plus className="size-5 shrink-0 text-dim group-hover:text-foreground" aria-hidden="true" />
+        <PlusIcon className="size-5 shrink-0 text-dim group-hover:text-foreground" aria-hidden="true" />
       )}
     </button>
   );
@@ -915,7 +915,7 @@ export function McpServerForm({
                     })
                   }
                 >
-                  <Plus aria-hidden="true" className="mr-1 size-3" />
+                  <PlusIcon aria-hidden="true" className="mr-1 size-3" />
                   Add header
                 </Button>
               </div>
@@ -1026,7 +1026,7 @@ export function McpServerForm({
               disabled={busy || !server.enabled}
               onClick={() => void run("refresh")}
             >
-              <RefreshCw aria-hidden="true" className="mr-1 size-3" />
+              <RefreshCwIcon aria-hidden="true" className="mr-1 size-3" />
               {operation === "refresh" ? "Refreshing…" : "Refresh tools"}
             </Button>
           ) : null}

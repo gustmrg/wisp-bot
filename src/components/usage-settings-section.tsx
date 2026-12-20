@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ChartColumnIcon, CircleAlertIcon, RefreshCwIcon, SignpostIcon, TriangleAlertIcon } from "lucide-react";
+import { ChartColumnIcon, CircleAlertIcon, RefreshCwIcon, SignpostIcon, TriangleAlertIcon } from "@/components/icons";
 
 import { Wisp } from "@/components/wisp";
 import { SettingsCard, SettingsGroup } from "@/components/settings/settings-primitives";

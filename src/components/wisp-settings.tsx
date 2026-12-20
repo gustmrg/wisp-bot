@@ -1,18 +1,18 @@
 import {
-  BarChart3Icon,
+  ChartColumnIcon,
   BrainIcon,
   CalendarClockIcon,
   CpuIcon,
   FolderIcon,
   KeyRoundIcon,
-  type LucideIcon,
+  type IconComponent,
   MessageCircleIcon,
   PencilIcon,
   PhoneIcon,
   SparklesIcon,
   TerminalIcon,
   ZapIcon,
-} from "lucide-react";
+} from "@/components/icons";
 import { useState } from "react";
 
 import type { WispChanges, WispChatView } from "@/chat-data";
@@ -53,7 +53,7 @@ export type WispSettingsSection =
 export interface WispSettingsSectionInfo {
   section: WispSettingsSection;
   label: string;
-  icon: LucideIcon;
+  icon: IconComponent;
   /** What the section holds, where a profile row has room to say it. */
   description: string;
 }
@@ -63,7 +63,7 @@ export const WISP_SETTINGS_MAIN: ReadonlyArray<WispSettingsSectionInfo> = [
   { section: "profile", label: "Profile", icon: PencilIcon, description: "Appearance, name, role, and soul" },
   { section: "model", label: "Model", icon: CpuIcon, description: "The model it runs on" },
   { section: "access", label: "Access", icon: KeyRoundIcon, description: "Tools and plugins it can use" },
-  { section: "usage", label: "Usage", icon: BarChart3Icon, description: "Tokens and cost" },
+  { section: "usage", label: "Usage", icon: ChartColumnIcon, description: "Tokens and cost" },
 ];
 
 /** What the Wisp knows and does, under the shortcuts. */

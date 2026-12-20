@@ -1,4 +1,4 @@
-import { CalendarClockIcon } from "lucide-react";
+import { CalendarClockIcon } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import { useJobs } from "@/hooks/use-jobs";

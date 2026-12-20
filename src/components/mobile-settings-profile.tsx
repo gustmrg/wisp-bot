@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { ChevronRightIcon, TriangleAlertIcon, UserIcon } from "lucide-react";
+import { ChevronRightIcon, TriangleAlertIcon, UserIcon } from "@/components/icons";
 
 import type { CurrentUser } from "@/config/app-metadata";
 import { StatusDot } from "@/components/settings/settings-primitives";

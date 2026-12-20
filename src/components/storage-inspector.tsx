@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeftIcon, FolderOpenIcon } from "lucide-react";
+import { ArrowLeftIcon, FolderOpenIcon } from "@/components/icons";
 
 import { formatMeasuredAt } from "@/lib/storage-format";
 import { useWispApi } from "@/lib/environment-api";

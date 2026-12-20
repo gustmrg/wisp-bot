@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronLeftIcon, Share2Icon, Trash2Icon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, Share2Icon, Trash2Icon, XIcon } from "@/components/icons";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
 
 import type { ChatChanges, ChatView, WispChanges, WispCollection } from "@/chat-data";

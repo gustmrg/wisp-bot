@@ -1,4 +1,4 @@
-import { HashIcon } from "lucide-react";
+import { HashIcon } from "@/components/icons";
 import { Wisp, type WispState } from "@/components/wisp";
 import type { ChatView, Wisp as WispEntity } from "@/chat-data";
 import { cn } from "@/lib/utils";

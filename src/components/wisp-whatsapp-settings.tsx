@@ -1,4 +1,4 @@
-import { QrCodeIcon, SmartphoneIcon, XIcon } from "lucide-react";
+import { QrCodeIcon, SmartphoneIcon, XIcon } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { encode } from "uqr";
 

@@ -1,6 +1,6 @@
 import { useScreenActions } from "@/features/connections/active-connection";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileUpIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
+import { FileUpIcon, FolderOpenIcon, RefreshCwIcon } from "@/components/icons";
 
 import type { SkillView } from "../../shared/skills";
 

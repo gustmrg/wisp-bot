@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { DownloadIcon, PencilIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { DownloadIcon, PencilIcon, RefreshCwIcon, Trash2Icon } from "@/components/icons";
 
 import {
   MAX_MEMORY_TEXT_LENGTH,
