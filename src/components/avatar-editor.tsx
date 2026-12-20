@@ -58,7 +58,7 @@ function AvatarEditor({ wisp, onChange }: AvatarEditorProps) {
           <div className={axisRow} key={key}>
             <span className={axisLabel}>{label}</span>
             <div
-              className="grid grid-cols-5 gap-1"
+              className={cn("grid gap-1", key === "body" ? "grid-cols-6" : "grid-cols-5")}
               role="group"
               data-slot="appearance-grid"
               aria-label={`Wisp ${label.toLowerCase()}`}
@@ -138,7 +138,7 @@ function AvatarEditor({ wisp, onChange }: AvatarEditorProps) {
         {moreOpen ? (
           <div className="mt-3 grid gap-2.5" id={moreId}>
             {TEXT_AXES.map(({ key, label }) => (
-              <div className="flex items-center justify-between gap-3" key={key}>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" key={key}>
                 <span className={axisLabel}>{label}</span>
                 <SegmentedControl
                   label={`Wisp ${label.toLowerCase()}`}

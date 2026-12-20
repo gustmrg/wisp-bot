@@ -13,12 +13,12 @@ import {
 type AppearanceLabels = { readonly [Key in keyof WispAppearance]: Readonly<Record<WispAppearance[Key], string>> };
 
 const LABELS: AppearanceLabels = {
-  body: { round: "Round", drop: "Drop", pebble: "Pebble", crystal: "Crystal", block: "Block" },
+  body: { round: "Round", drop: "Drop", pebble: "Pebble", crystal: "Crystal", block: "Block", cloud: "Cloud" },
   trail: { hook: "Hook", flame: "Flame", curl: "Curl", none: "None" },
   tone: { vivid: "Vivid", soft: "Soft" },
   eyes: { oval: "Oval", dot: "Dots", wisp: "Wisp", slit: "Slits", arc: "Arcs" },
   eyeInk: { auto: "Auto", dark: "Dark", light: "Light" },
-  finish: { solid: "Solid", glow: "Glow", line: "Outline" },
+  finish: { solid: "Solid", glow: "Glow", line: "Outline", "soft-3d": "Soft 3D" },
   mark: { none: "None", spark: "Spark", motes: "Motes" },
 };
 
@@ -246,6 +246,14 @@ export const BODY_GEOMETRY: Readonly<Record<WispBody, BodyGeometry>> = {
     attributes: { d: "M42 34L73 38L84 62L67 89L29 89L13 63L23 41Z" },
     face: [48, 64],
     round: 10,
+  },
+  cloud: {
+    element: "path",
+    attributes: {
+      d: "M28 40C31 28 45 24 54 32Q55 34 58 33C69 31 79 41 76 52Q75 54 77 56C86 65 82 79 70 82Q68 82 67 85C63 96 50 99 42 91Q41 90 38 91C26 93 17 83 20 71Q21 69 19 67C10 58 14 45 25 42Q28 41 28 40Z",
+    },
+    face: [48, 55],
+    round: 0,
   },
   block: { element: "rect", attributes: { x: 10, y: 33, width: 76, height: 61, rx: 24 }, face: [48, 64], round: 0 },
 };
