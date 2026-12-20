@@ -566,7 +566,7 @@ describe("IPC request validators", () => {
   });
 
   it("accepts only complete appearances and palette colors as changes", () => {
-    const appearance = { ...DEFAULT_WISP_APPEARANCE, trail: "curl", finish: "line" };
+    const appearance = { ...DEFAULT_WISP_APPEARANCE, trail: "curl", finish: "soft-3d" };
     expect(parseUpdateWispRequest({ wispId: "wisp-1", changes: { appearance, color: "#E5498F" } }).changes).toEqual({
       appearance,
       color: "#e5498f",

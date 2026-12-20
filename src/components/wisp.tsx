@@ -3,7 +3,15 @@ import { createElement, useId, useRef, type CSSProperties, type ComponentProps, 
 import { DEFAULT_WISP_APPEARANCE, type WispAppearance } from "../../shared/wisp-appearance";
 import { useWispBlink } from "@/hooks/use-wisp-blink";
 import { cn } from "@/lib/utils";
-import { BODY_GEOMETRY, NO_TRAIL_OFFSET, TRAIL_GEOMETRY, wispColor, wispPalette } from "@/lib/wisp-appearance";
+import {
+  BODY_GEOMETRY,
+  NO_TRAIL_OFFSET,
+  TRAIL_GEOMETRY,
+  luminance,
+  mixColors,
+  wispColor,
+  wispPalette,
+} from "@/lib/wisp-appearance";
 
 type WispSize = "default" | "sm" | "lg" | "xl";
 
@@ -60,8 +68,18 @@ function OutlineMask({ id, appearance, width }: { id: string; appearance: WispAp
   );
 }
 
-function WispEyes({ kind, ink, scale }: { kind: WispAppearance["eyes"]; ink: string; scale: number }): ReactNode {
-  const transform = `scale(${scale}) rotate(-8)`;
+function WispEyes({
+  kind,
+  ink,
+  scale,
+  upright,
+}: {
+  upright: boolean;
+  kind: WispAppearance["eyes"];
+  ink: string;
+  scale: number;
+}): ReactNode {
+  const transform = `scale(${scale}) rotate(${upright ? 0 : -8})`;
   const fill = { fill: ink };
   switch (kind) {
     case "oval":
@@ -113,6 +131,59 @@ function assertNever(value: never): never {
   throw new Error(`Unsupported Wisp appearance: ${String(value)}`);
 }
 
+/** Shade the combined silhouette so the moving trail blends into the body without a seam. */
+function SoftFinish({ id, color, ink }: { id: string; color: string; ink: string }) {
+  const white = luminance(color) > 0.8;
+  const base = white ? mixColors(color, "#cdd7ff", 0.32) : color;
+  const darkEyes = luminance(ink) < 0.5;
+  return (
+    <>
+      <radialGradient
+        id={`${id}-soft-3d`}
+        gradientUnits="userSpaceOnUse"
+        cx="29"
+        cy="45"
+        r="56"
+        gradientTransform="rotate(-36 29 45) translate(0 18) scale(1 .6)"
+      >
+        <stop stopColor={mixColors(base, "#ffffff", white ? 0.32 : 0.76)} />
+        <stop offset=".23" stopColor={mixColors(base, "#ffffff", white ? 0.2 : 0.48)} />
+        <stop offset=".46" stopColor={mixColors(base, "#ffffff", 0.13)} />
+        <stop offset=".68" stopColor={base} />
+        <stop offset="1" stopColor={white ? "#e1e6f6" : mixColors(base, "#301850", 0.14)} />
+      </radialGradient>
+      <radialGradient id={`${id}-eye`} cx="38%" cy="28%" r="72%">
+        <stop stopColor={darkEyes ? "#666" : "#fff"} />
+        <stop offset=".24" stopColor={darkEyes ? "#303030" : "#fff"} />
+        <stop offset=".65" stopColor={darkEyes ? "#191919" : ink} />
+        <stop offset="1" stopColor={darkEyes ? "#080808" : "#cbd3e6"} />
+      </radialGradient>
+      <filter id={`${id}-satin`} colorInterpolationFilters="sRGB" x="-40%" y="-40%" width="180%" height="180%">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="surface" />
+        <feOffset in="surface" dx="-2" dy="-3" />
+        <feComposite in="SourceAlpha" operator="out" result="shade" />
+        <feFlood floodColor={white ? "#9ba8c9" : mixColors(base, "#190b39", 0.7)} floodOpacity={white ? 0.35 : 0.48} />
+        <feComposite in2="shade" operator="in" />
+        <feComposite in2="SourceGraphic" operator="over" result="shaded" />
+        <feGaussianBlur in="SourceAlpha" stdDeviation="2.3" />
+        <feOffset dx="2" dy="3" />
+        <feComposite in="SourceAlpha" operator="out" result="light" />
+        <feFlood floodColor="#fff" floodOpacity=".68" />
+        <feComposite in2="light" operator="in" />
+        <feComposite in2="shaded" operator="over" result="lit" />
+        {white ? (
+          <>
+            <feGaussianBlur in="SourceAlpha" stdDeviation="1.6" result="edge" />
+            <feFlood floodColor="#273359" floodOpacity=".28" />
+            <feComposite in2="edge" operator="in" />
+            <feComposite in="lit" operator="over" />
+          </>
+        ) : null}
+      </filter>
+    </>
+  );
+}
+
 function Wisp({
   appearance = DEFAULT_WISP_APPEARANCE,
   color,
@@ -132,6 +203,7 @@ function Wisp({
   // A thin outline breaks up at small sizes, so it fills in instead.
   const finish = appearance.finish === "line" && pixels < 28 ? "solid" : appearance.finish;
   const palette = wispPalette(wispColor(name, color), appearance.tone);
+  const ring = finish === "soft-3d" && luminance(palette.base) > 0.8 ? null : palette.ring;
   const unit = 100 / pixels;
   const lineWidth = Math.max(3, 1.4 * unit);
   const lineColor = `light-dark(${palette.line.light}, ${palette.line.dark})`;
@@ -140,8 +212,11 @@ function Wisp({
 
   const ink = finish === "line" ? lineColor : palette.eyes[appearance.eyeInk];
   // Eyes grow a little where they would otherwise be a pixel or two, and while waiting for approval.
-  const eyeScale = (small ? 1.22 : 1) * (state === "approval" ? 1.15 : 1);
-  const paint = finish === "glow" ? `url(#${id}-glow)` : palette.base;
+  const eyeScale =
+    (finish === "soft-3d" && appearance.body === "cloud" ? 0.75 : 1) *
+    (small ? 1.22 : 1) *
+    (state === "approval" ? 1.15 : 1);
+  const paint = finish === "glow" || finish === "soft-3d" ? `url(#${id}-${finish})` : palette.base;
 
   return (
     <svg
@@ -157,9 +232,15 @@ function Wisp({
       {...props}
     >
       <defs>
+        {finish === "soft-3d" ? <SoftFinish id={id} color={palette.base} ink={ink} /> : null}
         {finish === "line" ? <OutlineMask id={`${id}-line`} appearance={appearance} width={lineWidth} /> : null}
-        {finish !== "line" && palette.ring ? (
+        {finish !== "line" && ring ? (
           <OutlineMask id={`${id}-ring`} appearance={appearance} width={Math.max(2.5, 1.2 * unit)} />
+        ) : null}
+        {finish === "soft-3d" && appearance.body === "cloud" && large ? (
+          <filter id={`${id}-reflection`} x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="1.2" />
+          </filter>
         ) : null}
         {finish === "glow" ? (
           <radialGradient id={`${id}-glow`} gradientUnits="userSpaceOnUse" cx="36" cy="52" r="62">
@@ -175,7 +256,15 @@ function Wisp({
         ) : null}
       </defs>
       <g className="wisp-art">
-        <g transform={hasTrail ? undefined : NO_TRAIL_OFFSET}>
+        <g
+          transform={
+            hasTrail
+              ? undefined
+              : appearance.body === "cloud"
+                ? "translate(50 50) scale(1.25) translate(-48 -62)"
+                : NO_TRAIL_OFFSET
+          }
+        >
           {finish === "line" ? (
             <rect x="-20" y="-20" width="140" height="140" style={{ fill: lineColor }} mask={`url(#${id}-line)`} />
           ) : (
@@ -185,20 +274,26 @@ function Wisp({
                   <WispShapes appearance={appearance} extra={0} />
                 </g>
               ) : null}
-              {palette.ring ? (
+              {ring ? (
                 // Only one theme needs it: a near-black body on the dark background, a near-white one on the light.
-                <rect
-                  x="-20"
-                  y="-20"
-                  width="140"
-                  height="140"
-                  style={{ fill: palette.ring }}
-                  mask={`url(#${id}-ring)`}
-                />
+                <rect x="-20" y="-20" width="140" height="140" style={{ fill: ring }} mask={`url(#${id}-ring)`} />
               ) : null}
-              <g fill={paint} stroke={paint} strokeLinejoin="round">
+              <g
+                filter={finish === "soft-3d" ? `url(#${id}-satin)` : undefined}
+                fill={paint}
+                stroke={paint}
+                strokeLinejoin="round"
+              >
                 <WispShapes appearance={appearance} extra={0} />
               </g>
+              {finish === "soft-3d" && appearance.body === "cloud" && large ? (
+                <path
+                  d="M20 50C24 44 30 48 32 39Q34 33 37 34C34 37 35 45 29 46Z"
+                  fill="#fff"
+                  opacity=".9"
+                  filter={`url(#${id}-reflection)`}
+                />
+              ) : null}
               {finish === "glow" && large ? (
                 <g
                   transform={`translate(${faceX} ${faceY}) scale(.72) translate(${-faceX} ${-faceY})`}
@@ -214,7 +309,12 @@ function Wisp({
           <g transform={`translate(${faceX} ${faceY})`}>
             <g className="wisp-look">
               <g ref={eyesRef} className="wisp-blink">
-                <WispEyes kind={appearance.eyes} ink={ink} scale={eyeScale} />
+                <WispEyes
+                  upright={finish === "soft-3d"}
+                  kind={appearance.eyes}
+                  ink={finish === "soft-3d" && appearance.eyes !== "arc" ? `url(#${id}-eye)` : ink}
+                  scale={eyeScale}
+                />
               </g>
             </g>
           </g>
