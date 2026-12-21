@@ -42,27 +42,35 @@ describe("advanceReveal", () => {
 
 describe("useRevealedText", () => {
   let now = 0;
-  let frames: Array<FrameRequestCallback> = [];
+  let nextFrame = 0;
+  let frames = new Map<number, FrameRequestCallback>();
+
+  function runFrame(at: number) {
+    now = at;
+    const due = [...frames.values()];
+    frames = new Map();
+    act(() => {
+      for (const frame of due) frame(now);
+    });
+  }
 
   function runFrames(ms: number) {
     const end = now + ms;
-    while (now < end) {
-      now += 16;
-      const due = frames;
-      frames = [];
-      act(() => {
-        for (const frame of due) frame(now);
-      });
-    }
+    while (now < end) runFrame(now + 16);
   }
 
   beforeEach(() => {
     resetReplyPaceProgress();
     now = 0;
-    frames = [];
+    nextFrame = 0;
+    frames = new Map();
     vi.spyOn(performance, "now").mockImplementation(() => now);
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
-    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      nextFrame += 1;
+      frames.set(nextFrame, callback);
+      return nextFrame;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
   });
 
   afterEach(() => {
@@ -95,6 +103,23 @@ describe("useRevealedText", () => {
     expect(partial.length).toBeLessThan(words.length);
     runFrames(10_000);
     expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it("keeps revealing while chunks arrive more often than a frame shows", () => {
+    const { rerender } = view("smooth", reply("", "streaming"));
+    let text = "";
+    // The backend sends a chunk every 24ms, more often than the 33ms a frame waits for.
+    for (let chunk = 0; chunk < 20; chunk += 1) {
+      text += "word ";
+      rerender(
+        <ReplyPaceProvider pace="smooth">
+          <MessageView message={reply(text, "streaming")} />
+        </ReplyPaceProvider>,
+      );
+      runFrame(now + 24);
+    }
+    const shown = document.querySelector(".message-bubble")?.textContent ?? "";
+    expect(shown.length).toBeGreaterThan(text.length / 2);
   });
 
   it("shows the rest at once when the reply is clicked", async () => {

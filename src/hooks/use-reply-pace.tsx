@@ -91,7 +91,15 @@ export function useRevealedText(
     else shownLengths.delete(id);
   }, [id, visible, revealing, streaming]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` only seeds a loop that (re)starts on more text, another pace, or a reveal starting.
+  /**
+   * The loop reads the latest text from here rather than restarting on each
+   * chunk: chunks arrive more often than a frame shows, so a loop restarted
+   * by each one would never wait long enough to show anything.
+   */
+  const latestText = useRef(text);
+  latestText.current = text;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` only seeds a loop that (re)starts on another pace or a reveal starting.
   useEffect(() => {
     if (!revealing || pace === "instant") return;
     let frame = 0;
@@ -100,7 +108,7 @@ export function useRevealedText(
     const tick = (now: number) => {
       const elapsed = now - last;
       if (elapsed >= FRAME_INTERVAL_MS) {
-        const step = advanceReveal(text, current, carry.current, elapsed, pace);
+        const step = advanceReveal(latestText.current, current, carry.current, elapsed, pace);
         last = now;
         carry.current = step.carry;
         if (step.shown !== current) {
@@ -108,11 +116,12 @@ export function useRevealedText(
           setShown(current);
         }
       }
-      if (current < text.length) frame = requestAnimationFrame(tick);
+      // Keeps going until the reveal ends, so text arriving just as it caught up is not left waiting.
+      frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [text, pace, revealing]);
+  }, [pace, revealing]);
 
   return {
     text: revealing ? text.slice(0, visible) : text,
