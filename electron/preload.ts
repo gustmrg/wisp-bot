@@ -401,7 +401,8 @@ const wispApi: WispApi = {
   saveCallVoice: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.saveCallVoice, request),
   previewCallVoice: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.previewCallVoice, request),
   startCall: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.startCall, request),
-  sendCallAudio: (pcm) => void ipcRenderer.invoke(WISP_IPC_CHANNELS.sendCallAudio, pcm),
+  // Fire and forget: audio frames come many times a second and need no reply.
+  sendCallAudio: (pcm) => ipcRenderer.send(WISP_IPC_CHANNELS.sendCallAudio, pcm),
   sendCallMessage: (message) => void ipcRenderer.invoke(WISP_IPC_CHANNELS.sendCallMessage, message),
   endCall: () => void ipcRenderer.invoke(WISP_IPC_CHANNELS.endCall),
   subscribeToCall: (listener) => {

@@ -7,6 +7,7 @@ import {
   nativeTheme,
   session,
   shell,
+  type IpcMainEvent,
   type IpcMainInvokeEvent,
 } from "electron";
 import { autoUpdater, DebUpdater, PacmanUpdater, RpmUpdater } from "electron-updater";
@@ -122,7 +123,7 @@ async function openExternalUrl(url: string): Promise<void> {
   await shell.openExternal(url);
 }
 
-function isTrustedIpcSender(event: IpcMainInvokeEvent): boolean {
+function isTrustedIpcSender(event: IpcMainInvokeEvent | IpcMainEvent): boolean {
   if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false;
 
   try {
