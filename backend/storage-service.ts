@@ -481,7 +481,7 @@ export class StorageService {
           workspaces: Object.fromEntries(this.workspaceMeasurements),
           archives: Object.fromEntries(this.archiveMeasurements),
         };
-        return writeFileAtomically(file, JSON.stringify(stored));
+        return writeFileAtomically(file, JSON.stringify(stored), { durable: false });
       })
       .catch(() => undefined);
   }
