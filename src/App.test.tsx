@@ -713,8 +713,10 @@ describe("App", () => {
     render(<App />);
     await screen.findByRole("combobox", { name: "Message Atlas" });
     await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
+    /** Let React commit the lazy panel before inspecting the accessibility tree. */
+    await act(() => vi.dynamicImportSettled());
     // The panel opens straight on the Wisp's settings, with who it is in its header.
-    const panel = await screen.findByRole("complementary", { name: "Atlas settings" });
+    const panel = screen.getByRole("complementary", { name: "Atlas settings" });
     expect(within(panel).getByRole("heading", { name: "Settings" })).toBeVisible();
     const name = within(panel).getByRole("textbox", { name: "Name" });
     await user.clear(name);
@@ -744,8 +746,9 @@ describe("App", () => {
     render(<App />);
     await screen.findByRole("combobox", { name: "Message Atlas" });
     await user.click(screen.getByRole("button", { name: "Open user settings" }));
+    await act(() => vi.dynamicImportSettled());
     await user.click(
-      within(await screen.findByRole("navigation", { name: "Settings sections" })).getByRole("button", {
+      within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", {
         name: "About",
       }),
     );
