@@ -119,12 +119,12 @@ async function setup({
       .getTools(ownConversation("one"))
       .find((tool) => tool.name === name)!
       .execute("tool-1", {}, undefined, undefined, {} as never);
-  return { service, tokens, opened, pushed, execute, view, approve, grant, call };
+  return { service, encryption, tokens, opened, pushed, execute, view, approve, grant, call };
 }
 
 describe("PluginService browser sign-in", () => {
   it("signs in with the user's OAuth client using PKCE and stores tokens, not just the client", async () => {
-    const { service, tokens, opened, view, approve, grant, call } = await setup();
+    const { service, encryption, tokens, opened, pushed, view, approve, grant, call } = await setup();
     tokens.grant();
     const signIn = service.startSignIn({ pluginId: "linear", clientId: "client-1", clientSecret: "secret-1" });
     await vi.waitFor(async () => expect((await view()).signInPending).toBe(true));
@@ -152,11 +152,18 @@ describe("PluginService browser sign-in", () => {
       redirect_uri: page.searchParams.get("redirect_uri"),
     });
     expect(exchange.get("code_verifier")).toMatch(/^[\w-]{43}$/);
+    await vi.waitFor(() =>
+      expect(pushed.some(({ plugins }) => plugins.some((plugin) => plugin.configured))).toBe(true),
+    );
+    const decrypt = vi.spyOn(encryption, "decrypt");
     expect(await view()).toMatchObject({ configured: true, enabled: true, account: "me@example.com" });
+    expect(decrypt).toHaveBeenCalledTimes(1);
     expect((await view()).signInPending).toBeUndefined();
 
     await grant("read");
+    decrypt.mockClear();
     expect(await service.getActiveToolNames("one")).toEqual(["linear_get_issue"]);
+    expect(decrypt).toHaveBeenCalledTimes(1);
     expect(await call("linear_get_issue")).toMatchObject({ content: [{ text: "used access-1" }] });
     await expect(service.testConnection({ pluginId: "linear" })).resolves.toEqual({
       message: "Connected with access-1",

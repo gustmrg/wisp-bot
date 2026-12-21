@@ -283,22 +283,23 @@ export class PluginService implements PluginToolSource, IntegrationToolSource {
   }
 
   async getView(): Promise<PluginSettingsView> {
-    let configured = new Set<string>();
+    const configured = new Set<string>();
     const signIns = new Map<string, PluginOAuthCredential>();
     const endpoints = new Map<string, string>();
     let credentialError: string | undefined;
     try {
-      const listed = await this.credentials.list();
-      configured = new Set(listed.map(({ providerId }) => providerId));
-      for (const { providerId, type } of listed) {
-        if (type === "api_key" && PLUGIN_CATALOG.some(({ id, serverAddress }) => id === providerId && serverAddress)) {
-          const { endpoint } = ((await this.credentials.read(providerId)) ?? {}) as PluginApiKeyCredential;
+      await this.credentials.inspect((providerId, credential) => {
+        configured.add(providerId);
+        if (
+          credential.type === "api_key" &&
+          PLUGIN_CATALOG.some(({ id, serverAddress }) => id === providerId && serverAddress)
+        ) {
+          const { endpoint } = credential as PluginApiKeyCredential;
           if (endpoint) endpoints.set(providerId, endpoint);
         }
-        if (type !== "oauth") continue;
-        const credential = await this.readOAuth(providerId as PluginId);
-        if (credential) signIns.set(providerId, credential);
-      }
+        const signedIn = asOAuthCredential(credential);
+        if (signedIn) signIns.set(providerId, signedIn);
+      });
     } catch {
       credentialError =
         "Saved plugin credentials are unavailable. Plugin access is disabled until secure storage can be read again.";
@@ -1135,14 +1136,10 @@ export class PluginService implements PluginToolSource, IntegrationToolSource {
   /** Plugins whose credential works: an API key, or a sign-in that does not need renewing by the user. */
   private async readyPlugins(): Promise<Set<string>> {
     const ready = new Set<string>();
-    for (const { providerId, type } of await this.credentials.list()) {
-      if (type !== "oauth") {
-        ready.add(providerId);
-        continue;
-      }
-      const signedIn = await this.readOAuth(providerId as PluginId);
-      if (signedIn && !signedIn.signInRequired) ready.add(providerId);
-    }
+    await this.credentials.inspect((providerId, credential) => {
+      const signedIn = asOAuthCredential(credential);
+      if (credential.type === "api_key" || (signedIn && !signedIn.signInRequired)) ready.add(providerId);
+    });
     return ready;
   }
 
