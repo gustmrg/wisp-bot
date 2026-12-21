@@ -20,6 +20,24 @@ async function importsOf(directories: string[]): Promise<Array<[string, string]>
   return found;
 }
 
+/** The local files `entry` loads at startup: static value imports, followed through. */
+async function startupGraph(entry: string): Promise<Set<string>> {
+  const seen = new Set<string>();
+  const pending = [entry];
+  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const source = await readFile(path.join(root, file), "utf8");
+    for (const [, typeOnly, specifier] of source.matchAll(
+      /^(?:import|export)\s+(type\s+)?[^;]*?\bfrom\s+["']([^"']+)["']/gm,
+    )) {
+      if (typeOnly || !specifier?.startsWith(".")) continue;
+      pending.push(path.join(path.dirname(file), specifier.replace(/\.js$/, ".ts")));
+    }
+  }
+  return seen;
+}
+
 describe("backend and server boundary", () => {
   it("never imports Electron or desktop code", async () => {
     const imports = await importsOf(["backend", "client", "server", "shared"]);
@@ -48,5 +66,14 @@ describe("backend and server boundary", () => {
       return !serverDependencies.includes(name) && !builtinModules.includes(name);
     });
     expect(missing).toEqual([]);
+  });
+
+  it("keeps the backend runtime out of the desktop main process", async () => {
+    // The backend runs in a child process; loading it here only slows the app's start.
+    const graph = [...(await startupGraph("electron/main.ts"))];
+    expect(graph).toContain(path.join("electron", "create-backend.ts"));
+    expect(
+      graph.filter((file) => file === path.join("backend", "runtime.ts") || file.includes("handlers/register-runtime")),
+    ).toEqual([]);
   });
 });

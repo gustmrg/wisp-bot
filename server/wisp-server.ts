@@ -7,7 +7,8 @@ import type { EncryptionService } from "../backend/encrypted-credential-store.js
 import type { HandlerRouter } from "../backend/handlers/guarded-handlers.js";
 import { registerRuntimeHandlers } from "../backend/handlers/register-runtime-handlers.js";
 import { parseConversationRequest } from "../backend/validators.js";
-import { createBackendRuntime, disposeWithin, type BackendRuntime } from "../backend/runtime.js";
+import { disposeWithin } from "../backend/dispose-within.js";
+import { createBackendRuntime, type BackendRuntime } from "../backend/runtime.js";
 import type { StructuredLogger } from "../backend/structured-logger.js";
 import type { ServerSummary } from "../shared/remote-protocol.js";
 import { startAdminSocket, type AdminCommand, type AdminHandler } from "./admin.js";

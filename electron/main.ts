@@ -27,7 +27,7 @@ import { recordLaunchVersion } from "./backend/launch-version.js";
 import { relaunchAfterExit } from "./backend/relaunch-after-exit.js";
 import { resolveAutoInstallSupport } from "./backend/update-capability.js";
 import { UpdateService } from "./backend/update-service.js";
-import { disposeWithin } from "../backend/runtime.js";
+import { disposeWithin } from "../backend/dispose-within.js";
 import { SshAskpass } from "./connections/ssh-askpass.js";
 import { watchDeviceWake } from "./connections/wake-signals.js";
 import { createBackend } from "./create-backend.js";
