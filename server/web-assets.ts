@@ -139,7 +139,8 @@ export async function serveWeb(
       response.end();
       return;
     }
-    const stream = handle.createReadStream();
+    /** A failed compression attempt may have already read the entire file. */
+    const stream = handle.createReadStream({ start: 0 });
     streaming = true;
     try {
       await pipeline(stream, response);

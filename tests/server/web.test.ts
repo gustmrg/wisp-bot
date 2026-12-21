@@ -5,11 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
 import { StructuredLogger } from "../../backend/structured-logger.js";
 import { adminRequest } from "../../server/admin.js";
+import * as compression from "../../server/http-compression.js";
 import { MasterKeyEncryption } from "../../server/master-key.js";
 import { createWispServer, type WispServer } from "../../server/wisp-server.js";
 
@@ -41,6 +42,7 @@ function send(
       },
       (response) => {
         const chunks: Buffer[] = [];
+        response.on("error", reject);
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
         response.on("end", () => {
           const raw = Buffer.concat(chunks);
@@ -115,6 +117,20 @@ describe("browser app", () => {
     expect((await send(server, { method: "HEAD", path: "/" })).body).toBe("");
     // The API is never shadowed by the app.
     expect((await send(server, { path: "/api/v1/server" })).status).toBe(401);
+  });
+
+  it("sends the complete original file when compression fails and retries on the next request", async () => {
+    const { server } = await setup();
+    const request = { path: "/assets/vendor-def456.js", headers: { "Accept-Encoding": "gzip", Connection: "close" } };
+    const compress = vi.spyOn(compression, "compress").mockRejectedValueOnce(new Error("Compression failed"));
+    try {
+      const fallback = await send(server, request);
+      expect(fallback.headers["content-encoding"]).toBeUndefined();
+      expect(fallback.body).toBe(LARGE_SCRIPT);
+      expect(gunzipSync((await send(server, request)).raw).toString()).toBe(LARGE_SCRIPT);
+    } finally {
+      compress.mockRestore();
+    }
   });
 
   it("compresses text files the browser accepts, and answers 304 for the version it has", async () => {
