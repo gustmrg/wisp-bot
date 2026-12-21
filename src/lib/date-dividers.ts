@@ -24,10 +24,26 @@ function shortDate(date: Date, timeZone: string, withYear = true): string {
   return withYear ? `${dayMonth}/${year}` : dayMonth;
 }
 
-function messageDate(message: Message): Date | null {
-  if (!message.createdAt) return null;
-  const date = new Date(message.createdAt);
-  return Number.isNaN(date.getTime()) ? null : date;
+interface MessageDay {
+  createdAt: string;
+  timeZone: string;
+  date: Date;
+  day: number;
+}
+
+/** A streamed reply replaces the last message. Earlier rows keep their day until they leave the window. */
+const messageDays = new WeakMap<Message, MessageDay>();
+
+function messageDay(message: Message, timeZone: string): MessageDay | null {
+  const { createdAt } = message;
+  if (!createdAt) return null;
+  const cached = messageDays.get(message);
+  if (cached?.timeZone === timeZone && cached.createdAt === createdAt) return cached;
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) return null;
+  const value = { createdAt, timeZone, date, day: zonedDayNumber(date, timeZone) };
+  messageDays.set(message, value);
+  return value;
 }
 
 export function dateDividerLabel(date: Date, now: Date = new Date(), timeZone: string = systemTimeZone()): string {
@@ -48,16 +64,14 @@ export function withDateDividers(
   let currentDay: number | null = null;
   let today: number | null = null;
   for (const message of messages) {
-    const date = messageDate(message);
-    if (date) {
-      const day = zonedDayNumber(date, timeZone);
-      if (day !== currentDay) {
-        currentDay = day;
-        today ??= typeof now === "number" ? now : zonedDayNumber(now, timeZone);
-        const dayDiff = day - today;
-        const label = dayDiff === 0 ? "Today" : dayDiff === -1 ? "Yesterday" : shortDate(date, timeZone);
-        result.push(dateDividerMessage(day, label));
-      }
+    const stamp = messageDay(message, timeZone);
+    if (stamp && stamp.day !== currentDay) {
+      const { date, day } = stamp;
+      currentDay = day;
+      today ??= typeof now === "number" ? now : zonedDayNumber(now, timeZone);
+      const dayDiff = day - today;
+      const label = dayDiff === 0 ? "Today" : dayDiff === -1 ? "Yesterday" : shortDate(date, timeZone);
+      result.push(dateDividerMessage(day, label));
     }
     result.push(message);
   }
@@ -70,6 +84,8 @@ export function chatActivityDate(chat: Pick<ChatSummary, "lastActivityAt">): Dat
   const date = new Date(chat.lastActivityAt);
   return Number.isNaN(date.getTime()) ? null : date;
 }
+
+let weekdayFormatter: { timeZone: string; formatter: Intl.DateTimeFormat } | undefined;
 
 // Compact recency label for conversation lists, computed at render time so it never goes stale.
 export function chatActivityLabel(
@@ -84,6 +100,11 @@ export function chatActivityLabel(
   const dayDiff = zonedDayNumber(now, timeZone) - zonedDayNumber(date, timeZone);
   if (dayDiff === 0) return formatClockTime(date, timeZone, timeFormat);
   if (dayDiff === 1) return "Yesterday";
-  if (dayDiff < 7) return date.toLocaleDateString([], { weekday: "short", timeZone });
+  if (dayDiff < 7) {
+    if (weekdayFormatter?.timeZone !== timeZone) {
+      weekdayFormatter = { timeZone, formatter: new Intl.DateTimeFormat([], { weekday: "short", timeZone }) };
+    }
+    return weekdayFormatter.formatter.format(date);
+  }
   return shortDate(date, timeZone, zonedParts(date, timeZone).year !== zonedParts(now, timeZone).year);
 }

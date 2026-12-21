@@ -12,7 +12,12 @@ export function clockTimeOptions(format: TimeFormat = "auto"): Intl.DateTimeForm
   };
 }
 
+let clock: { timeZone: string; format: TimeFormat; formatter: Intl.DateTimeFormat } | undefined;
+
 /** "09:05", "21:05" or "09:05 PM", in `timeZone`. */
 export function formatClockTime(date: Date, timeZone: string, format: TimeFormat = "auto"): string {
-  return date.toLocaleTimeString([], { ...clockTimeOptions(format), timeZone });
+  if (clock?.timeZone !== timeZone || clock.format !== format) {
+    clock = { timeZone, format, formatter: new Intl.DateTimeFormat([], { ...clockTimeOptions(format), timeZone }) };
+  }
+  return Number.isNaN(date.getTime()) ? "Invalid Date" : clock.formatter.format(date);
 }
