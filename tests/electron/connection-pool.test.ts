@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import type { IpcMainInvokeEvent } from "electron";
+import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StructuredLogger } from "../../backend/structured-logger.js";
@@ -81,6 +81,7 @@ async function desktop(
 ) {
   const directory = userData ?? (await temporaryDirectory("wisp-pool-desktop-"));
   const handlers = new Map<string, Handler>();
+  const listeners = new Map<string, (event: IpcMainEvent, payload: unknown) => void>();
   const broadcasts: Array<[string, unknown]> = [];
   const updater = Object.assign(new EventEmitter(), {
     checkForUpdates: vi.fn(async () => null),
@@ -101,6 +102,8 @@ async function desktop(
     ipcMain: {
       handle: (channel, handler) => void handlers.set(channel, handler as Handler),
       removeHandler: (channel) => void handlers.delete(channel),
+      on: (channel, listener) => void listeners.set(channel, listener),
+      removeListener: (channel) => void listeners.delete(channel),
     },
     authorizeSender: () => true,
     broadcast: (channel, payload) => void broadcasts.push([channel, payload]),

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import type { IpcMainInvokeEvent } from "electron";
+import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { EncryptionService } from "../../backend/encrypted-credential-store.js";
@@ -55,10 +55,11 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-async function compose() {
+async function compose({ authorizeSender = (_event: IpcMainInvokeEvent | IpcMainEvent) => true } = {}) {
   const dataDirectory = await mkdtemp(path.join(os.tmpdir(), "wisp-backend-"));
   directories.push(dataDirectory);
   const handlers = new Map<string, Handler>();
+  const listeners = new Map<string, (event: IpcMainEvent, payload: unknown) => void>();
   const broadcasts: Array<[string, unknown]> = [];
   const updater = Object.assign(new EventEmitter(), {
     checkForUpdates: vi.fn(async () => null),
@@ -77,8 +78,10 @@ async function compose() {
     ipcMain: {
       handle: (channel, handler) => void handlers.set(channel, handler as Handler),
       removeHandler: (channel) => void handlers.delete(channel),
+      on: (channel, listener) => void listeners.set(channel, listener),
+      removeListener: (channel) => void listeners.delete(channel),
     },
-    authorizeSender: () => true,
+    authorizeSender,
     broadcast: (channel, payload) => void broadcasts.push([channel, payload]),
     openReleasesPage: vi.fn(async () => undefined),
     hostActions: {
@@ -113,19 +116,32 @@ async function compose() {
     },
     { timeout: 10_000, interval: 25 },
   );
-  return { backend, handlers, broadcasts, invoke };
+  return { backend, handlers, listeners, broadcasts, invoke };
 }
 
 describe("createBackend", () => {
   it("handles every renderer request channel and removes them all on dispose", async () => {
-    const { backend, handlers } = await compose();
+    const { backend, handlers, listeners } = await compose();
     const requestChannels = Object.values(WISP_IPC_CHANNELS).filter((channel) => !PUSH_CHANNELS.has(channel));
 
-    expect([...handlers.keys()].sort()).toEqual(requestChannels.sort());
+    // Call audio is a message without a reply; every other request is answered.
+    expect([...listeners.keys()]).toEqual([WISP_IPC_CHANNELS.sendCallAudio]);
+    expect([...handlers.keys(), ...listeners.keys()].sort()).toEqual(requestChannels.sort());
 
     await backend.dispose();
     backends.splice(backends.indexOf(backend), 1);
     expect(handlers.size).toBe(0);
+    expect(listeners.size).toBe(0);
+  });
+
+  it("checks the sender of call audio, which gets no reply, as it does for requests", async () => {
+    const authorizeSender = vi.fn((_event: IpcMainInvokeEvent | IpcMainEvent) => true);
+    const { listeners } = await compose({ authorizeSender });
+    const event = { sender: {} } as IpcMainEvent;
+    authorizeSender.mockClear().mockReturnValue(false);
+
+    expect(() => listeners.get(WISP_IPC_CHANNELS.sendCallAudio)!(event, new Uint8Array(8))).not.toThrow();
+    expect(authorizeSender).toHaveBeenCalledWith(event);
   });
 
   it("runs a Wisp turn through the registered handlers and pushes the stored reply", async () => {

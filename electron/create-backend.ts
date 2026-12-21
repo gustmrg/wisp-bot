@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent } from "electron";
+import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import WebSocket from "ws";
 
 import { WISP_IPC_CHANNELS } from "../shared/contracts.js";
@@ -57,10 +57,16 @@ export interface HostActions {
   selectDirectory?: () => Promise<string | null>;
 }
 
+/** Renderer messages that expect no reply: `ipcMain.on` rather than `ipcMain.handle`. */
+export interface MessageRouter {
+  on(channel: string, listener: (event: IpcMainEvent, payload: unknown) => void): void;
+  removeListener(channel: string, listener: (event: IpcMainEvent, payload: unknown) => void): void;
+}
+
 /** Electron-specific capabilities, injected so the desktop backend can be composed and tested without Electron. */
 export interface BackendHost {
-  ipcMain: HandlerRouter;
-  authorizeSender: (event: IpcMainInvokeEvent) => boolean;
+  ipcMain: HandlerRouter & MessageRouter;
+  authorizeSender: (event: IpcMainInvokeEvent | IpcMainEvent) => boolean;
   /** Sends a push channel payload to every open renderer window. */
   broadcast: (channel: string, payload: unknown) => void;
   openReleasesPage: () => Promise<void>;
@@ -301,12 +307,6 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
         },
       ],
       [
-        WISP_IPC_CHANNELS.sendCallAudio,
-        (payload) => {
-          if (isCallAudio(payload)) calls.sendAudio(payload);
-        },
-      ],
-      [
         WISP_IPC_CHANNELS.sendCallMessage,
         (payload) => {
           const message = parseCallClientMessage(payload);
@@ -315,6 +315,16 @@ export async function createBackend(host: BackendHost): Promise<Backend> {
       ],
       [WISP_IPC_CHANNELS.endCall, () => calls.end()],
     ]),
+    // A call sends a frame of microphone audio many times a second; a reply to each would only add a round trip.
+    registerMessageListener(
+      ipcMain,
+      authorizeSender,
+      WISP_IPC_CHANNELS.sendCallAudio,
+      (payload) => {
+        if (isCallAudio(payload)) calls.sendAudio(payload);
+      },
+      host.logger,
+    ),
   ];
   try {
     await manager.start();
@@ -382,4 +392,28 @@ function connectionId(payload: unknown): string {
     throw new WispBackendError("invalid_request", "The connection is invalid.");
   }
   return id;
+}
+
+/**
+ * Listens for a renderer message that expects no reply, from trusted senders
+ * only. A failure is logged: nothing waits for it, and a throw here would
+ * reach the main process's uncaught exception handler.
+ */
+function registerMessageListener(
+  router: MessageRouter,
+  authorizeSender: (event: IpcMainEvent) => boolean,
+  channel: string,
+  listener: (payload: unknown) => void,
+  logger: StructuredLogger,
+): { dispose: () => void } {
+  const onMessage = (event: IpcMainEvent, payload: unknown): void => {
+    if (!authorizeSender(event)) return;
+    try {
+      listener(payload);
+    } catch (error) {
+      logger.warn("ipc_message_failed", { channel, message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  router.on(channel, onMessage);
+  return { dispose: () => router.removeListener(channel, onMessage) };
 }
