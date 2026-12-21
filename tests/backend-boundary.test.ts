@@ -20,7 +20,7 @@ async function importsOf(directories: string[]): Promise<Array<[string, string]>
   return found;
 }
 
-/** The local files `entry` loads at startup: static value imports, followed through. */
+/** The local files `entry` loads at startup, and the packages they load: static value imports, followed through. */
 async function startupGraph(entry: string): Promise<Set<string>> {
   const seen = new Set<string>();
   const pending = [entry];
@@ -31,7 +31,11 @@ async function startupGraph(entry: string): Promise<Set<string>> {
     for (const [, typeOnly, specifier] of source.matchAll(
       /^(?:import|export)\s+(type\s+)?[^;]*?\bfrom\s+["']([^"']+)["']/gm,
     )) {
-      if (typeOnly || !specifier?.startsWith(".")) continue;
+      if (typeOnly || !specifier) continue;
+      if (!specifier.startsWith(".")) {
+        seen.add(specifier);
+        continue;
+      }
       pending.push(path.join(path.dirname(file), specifier.replace(/\.js$/, ".ts")));
     }
   }
@@ -75,5 +79,11 @@ describe("backend and server boundary", () => {
     expect(
       graph.filter((file) => file === path.join("backend", "runtime.ts") || file.includes("handlers/register-runtime")),
     ).toEqual([]);
+  });
+
+  it("loads the MCP server SDK with the first Claude Code turn, not at server start", async () => {
+    const graph = [...(await startupGraph("server/main.ts"))];
+    expect(graph).toContain(path.join("backend", "runtime.ts"));
+    expect(graph.filter((entry) => entry.startsWith("@modelcontextprotocol/sdk"))).toEqual([]);
   });
 });
