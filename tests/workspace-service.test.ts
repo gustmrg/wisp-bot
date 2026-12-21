@@ -360,6 +360,28 @@ describe("WorkspaceService", () => {
     ]);
   });
 
+  it("keeps the shallowest-first order and each folder's ignore rules across many folders", async () => {
+    const { workspaceDirectory } = await setup();
+    // More folders than are read at once, with ignore rules in folders read late.
+    const names = Array.from({ length: 24 }, (_, index) => `f${String(index).padStart(2, "0")}`);
+    for (const name of names) {
+      await mkdir(path.join(workspaceDirectory, name, "deep"), { recursive: true });
+      await writeFile(path.join(workspaceDirectory, name, "a.txt"), "");
+      await writeFile(path.join(workspaceDirectory, name, "b.tmp"), "");
+      await writeFile(path.join(workspaceDirectory, name, "deep", "c.txt"), "");
+    }
+    await writeFile(path.join(workspaceDirectory, "f22", ".gitignore"), "*.tmp\n");
+    await writeFile(path.join(workspaceDirectory, "f23", "deep", ".gitignore"), "c.txt\n");
+
+    const expected = [
+      ...names.flatMap((name) =>
+        name === "f22" ? [`${name}/.gitignore`, `${name}/a.txt`] : [`${name}/a.txt`, `${name}/b.tmp`],
+      ),
+      ...names.map((name) => (name === "f23" ? `${name}/deep/.gitignore` : `${name}/deep/c.txt`)),
+    ];
+    expect(await listWorkspaceFiles(workspaceDirectory)).toEqual(expected);
+  });
+
   it("ignores symlinked .gitignore files and bounds oversized ignore files to 256 KiB", async () => {
     const { workspaceDirectory, root } = await setup();
     await writeFile(path.join(workspaceDirectory, "visible.txt"), "");
