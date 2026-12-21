@@ -68,7 +68,51 @@ function OutlineMask({ id, appearance, width }: { id: string; appearance: WispAp
   );
 }
 
+/** A glint on each eye, where the light from above meets it. */
+const EYE_SHINE: Partial<Record<WispAppearance["eyes"], ReadonlyArray<readonly [number, number, number]>>> = {
+  oval: [
+    [-10.6, -3.8, 1.7],
+    [7.4, -3.8, 1.7],
+  ],
+  dot: [
+    [-10.6, -1.8, 1.5],
+    [7.4, -1.8, 1.5],
+  ],
+  wisp: [
+    [-11.8, -7, 1.8],
+    [7, 4.8, 1.5],
+  ],
+};
+
 function WispEyes({
+  kind,
+  ink,
+  scale,
+  upright,
+  shine,
+}: {
+  upright: boolean;
+  kind: WispAppearance["eyes"];
+  ink: string;
+  scale: number;
+  shine: boolean;
+}): ReactNode {
+  const glints = shine ? EYE_SHINE[kind] : undefined;
+  return (
+    <>
+      <WispEyeShapes kind={kind} ink={ink} scale={scale} upright={upright} />
+      {glints ? (
+        <g transform={`scale(${scale})`} fill="#fff" opacity=".9">
+          {glints.map(([cx, cy, r]) => (
+            <circle key={cx} cx={cx} cy={cy} r={r} />
+          ))}
+        </g>
+      ) : null}
+    </>
+  );
+}
+
+function WispEyeShapes({
   kind,
   ink,
   scale,
@@ -131,52 +175,121 @@ function assertNever(value: never): never {
   throw new Error(`Unsupported Wisp appearance: ${String(value)}`);
 }
 
-/** Shade the combined silhouette so the moving trail blends into the body without a seam. */
-function SoftFinish({ id, color, ink }: { id: string; color: string; ink: string }) {
+/**
+ * A soft, lit-from-above material for the Soft 3D and Plush finishes. It shades the combined silhouette, so the
+ * moving trail blends into the body without a seam. Light comes from above and keeps the body's color: only the
+ * crown lightens, and the underside deepens toward the same hue instead of washing out or turning gray. Occlusion
+ * gathers along the lower edges and a faint sheen along the upper ones, so the trail looks as round as the body.
+ *
+ * Plush overlays fine fibers on that shading and, where the Wisp is big enough to show it, softens the edge into
+ * fur: a band of faint hairs straddles the silhouette, densest on the edge and fading both ways, in the averaged
+ * color of the surface beside it. Averaging keeps the fur free of blotches, and the band keeps it off the face.
+ */
+function DimensionalFinish({
+  id,
+  color,
+  ink,
+  plush,
+  fuzz,
+}: {
+  id: string;
+  color: string;
+  ink: string;
+  plush: boolean;
+  /** How far plush fibers reach past the edge, in view box units; 0 keeps the edge smooth. */
+  fuzz: number;
+}) {
   const white = luminance(color) > 0.8;
+  const dark = luminance(color) < 0.04;
   const base = white ? mixColors(color, "#cdd7ff", 0.32) : color;
+  const crown = mixColors(base, "#ffffff", white || dark || plush ? 0.3 : 0.42);
+  const underside = white ? "#d9dff1" : mixColors(base, "#000000", dark ? 0.3 : 0.24);
+  const occlusion = white ? "#8e9ac0" : mixColors(base, "#000000", dark ? 0.6 : 0.55);
   const darkEyes = luminance(ink) < 0.5;
   return (
     <>
       <radialGradient
-        id={`${id}-soft-3d`}
+        id={`${id}-material`}
         gradientUnits="userSpaceOnUse"
-        cx="29"
-        cy="45"
-        r="56"
-        gradientTransform="rotate(-36 29 45) translate(0 18) scale(1 .6)"
+        cx="40"
+        cy="40"
+        r="64"
+        gradientTransform="translate(40 40) scale(1.1 .95) translate(-40 -40)"
       >
-        <stop stopColor={mixColors(base, "#ffffff", white ? 0.32 : 0.76)} />
-        <stop offset=".23" stopColor={mixColors(base, "#ffffff", white ? 0.2 : 0.48)} />
-        <stop offset=".46" stopColor={mixColors(base, "#ffffff", 0.13)} />
-        <stop offset=".68" stopColor={base} />
-        <stop offset="1" stopColor={white ? "#e1e6f6" : mixColors(base, "#301850", 0.14)} />
+        <stop stopColor={crown} />
+        <stop offset=".3" stopColor={mixColors(base, "#ffffff", white ? 0.12 : 0.14)} />
+        <stop offset=".62" stopColor={base} />
+        <stop offset="1" stopColor={underside} />
       </radialGradient>
-      <radialGradient id={`${id}-eye`} cx="38%" cy="28%" r="72%">
-        <stop stopColor={darkEyes ? "#666" : "#fff"} />
-        <stop offset=".24" stopColor={darkEyes ? "#303030" : "#fff"} />
-        <stop offset=".65" stopColor={darkEyes ? "#191919" : ink} />
-        <stop offset="1" stopColor={darkEyes ? "#080808" : "#cbd3e6"} />
+      <radialGradient id={`${id}-eye`} cx="40%" cy="30%" r="75%">
+        <stop stopColor={darkEyes ? "#3d3d3d" : "#fff"} />
+        <stop offset=".45" stopColor={darkEyes ? "#141414" : "#fff"} />
+        <stop offset="1" stopColor={darkEyes ? "#050505" : "#d4dbeb"} />
       </radialGradient>
-      <filter id={`${id}-satin`} colorInterpolationFilters="sRGB" x="-40%" y="-40%" width="180%" height="180%">
-        <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="surface" />
-        <feOffset in="surface" dx="-2" dy="-3" />
-        <feComposite in="SourceAlpha" operator="out" result="shade" />
-        <feFlood floodColor={white ? "#9ba8c9" : mixColors(base, "#190b39", 0.7)} floodOpacity={white ? 0.35 : 0.48} />
-        <feComposite in2="shade" operator="in" />
-        <feComposite in2="SourceGraphic" operator="over" result="shaded" />
-        <feGaussianBlur in="SourceAlpha" stdDeviation="2.3" />
-        <feOffset dx="2" dy="3" />
-        <feComposite in="SourceAlpha" operator="out" result="light" />
-        <feFlood floodColor="#fff" floodOpacity=".68" />
-        <feComposite in2="light" operator="in" />
-        <feComposite in2="shaded" operator="over" result="lit" />
+      <filter id={`${id}-shade`} colorInterpolationFilters="sRGB" x="-40%" y="-40%" width="180%" height="180%">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="5" />
+        <feOffset dx="-1.5" dy="-5" />
+        <feComposite in="SourceAlpha" operator="out" result="underside" />
+        <feFlood floodColor={occlusion} floodOpacity={white ? 0.32 : plush ? 0.55 : 0.45} />
+        <feComposite in2="underside" operator="in" />
+        <feComposite in2="SourceGraphic" operator="over" result="occluded" />
+        <feGaussianBlur in="SourceAlpha" stdDeviation="3" />
+        <feOffset dx="1" dy="3.5" />
+        <feComposite in="SourceAlpha" operator="out" result="crown" />
+        <feFlood floodColor="#fff" floodOpacity={plush ? 0.16 : 0.3} />
+        <feComposite in2="crown" operator="in" />
+        <feComposite in2="occluded" operator="over" result="lit" />
         {white ? (
           <>
             <feGaussianBlur in="SourceAlpha" stdDeviation="1.6" result="edge" />
             <feFlood floodColor="#273359" floodOpacity=".28" />
             <feComposite in2="edge" operator="in" />
-            <feComposite in="lit" operator="over" />
+            <feComposite in="lit" operator="over" result="lit" />
+          </>
+        ) : null}
+        {plush ? (
+          <>
+            <feTurbulence type="fractalNoise" baseFrequency="1.2" numOctaves="2" seed="7" result="strands" />
+            <feColorMatrix
+              in="strands"
+              type="matrix"
+              values="0 .8 0 0 .1  0 .8 0 0 .1  0 .8 0 0 .1  0 0 0 0 1"
+              result="fibers"
+            />
+            <feComposite in="fibers" in2="SourceAlpha" operator="in" />
+            <feBlend in2="lit" mode="soft-light" result="felted" />
+            {fuzz > 0 ? (
+              <>
+                <feGaussianBlur in="SourceAlpha" stdDeviation=".9" />
+                <feComposite in="felted" operator="in" result="body" />
+                <feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="3" result="tufts" />
+                <feTurbulence type="fractalNoise" baseFrequency="2.6" numOctaves="1" seed="11" result="hair" />
+                <feColorMatrix
+                  in="hair"
+                  type="matrix"
+                  values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3 0 0 0 -1"
+                  result="hairs"
+                />
+                <feGaussianBlur in="SourceAlpha" stdDeviation={fuzz * 0.45} />
+                <feDisplacementMap
+                  in2="tufts"
+                  scale={fuzz * 0.6}
+                  xChannelSelector="R"
+                  yChannelSelector="G"
+                  result="spread"
+                />
+                <feComposite in="spread" in2="spread" operator="arithmetic" k1="-4" k2="4" result="band" />
+                <feComposite in="band" in2="hairs" operator="arithmetic" k1="1.3" />
+                <feGaussianBlur stdDeviation=".3" result="mask" />
+                <feGaussianBlur in="felted" stdDeviation={fuzz * 0.6} />
+                <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" />
+                <feComposite in2="mask" operator="in" result="fringe" />
+                <feMerge>
+                  <feMergeNode in="body" />
+                  <feMergeNode in="fringe" />
+                </feMerge>
+              </>
+            ) : null}
           </>
         ) : null}
       </filter>
@@ -203,8 +316,11 @@ function Wisp({
   // A thin outline breaks up at small sizes, so it fills in instead.
   const finish = appearance.finish === "line" && pixels < 28 ? "solid" : appearance.finish;
   const palette = wispPalette(wispColor(name, color), appearance.tone);
-  const ring = finish === "soft-3d" && luminance(palette.base) > 0.8 ? null : palette.ring;
+  const dimensional = finish === "soft-3d" || finish === "plush";
+  const ring = dimensional && luminance(palette.base) > 0.8 ? null : palette.ring;
   const unit = 100 / pixels;
+  const ringWidth = Math.max(2.5, 1.2 * unit);
+  const fuzz = finish === "plush" && !small ? (large ? 5 : 3.5) : 0;
   const lineWidth = Math.max(3, 1.4 * unit);
   const lineColor = `light-dark(${palette.line.light}, ${palette.line.dark})`;
   const [faceX, faceY] = BODY_GEOMETRY[appearance.body].face;
@@ -213,10 +329,8 @@ function Wisp({
   const ink = finish === "line" ? lineColor : palette.eyes[appearance.eyeInk];
   // Eyes grow a little where they would otherwise be a pixel or two, and while waiting for approval.
   const eyeScale =
-    (finish === "soft-3d" && appearance.body === "cloud" ? 0.75 : 1) *
-    (small ? 1.22 : 1) *
-    (state === "approval" ? 1.15 : 1);
-  const paint = finish === "glow" || finish === "soft-3d" ? `url(#${id}-${finish})` : palette.base;
+    (dimensional && appearance.body === "cloud" ? 0.75 : 1) * (small ? 1.22 : 1) * (state === "approval" ? 1.15 : 1);
+  const paint = finish === "glow" ? `url(#${id}-glow)` : dimensional ? `url(#${id}-material)` : palette.base;
 
   return (
     <svg
@@ -232,10 +346,17 @@ function Wisp({
       {...props}
     >
       <defs>
-        {finish === "soft-3d" ? <SoftFinish id={id} color={palette.base} ink={ink} /> : null}
+        {dimensional ? (
+          <DimensionalFinish id={id} color={palette.base} ink={ink} plush={finish === "plush"} fuzz={fuzz} />
+        ) : null}
         {finish === "line" ? <OutlineMask id={`${id}-line`} appearance={appearance} width={lineWidth} /> : null}
-        {finish !== "line" && ring ? (
-          <OutlineMask id={`${id}-ring`} appearance={appearance} width={Math.max(2.5, 1.2 * unit)} />
+        {finish !== "line" && ring && !fuzz ? (
+          <OutlineMask id={`${id}-ring`} appearance={appearance} width={ringWidth} />
+        ) : null}
+        {ring && fuzz ? (
+          <filter id={`${id}-ring-soft`} x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation={ringWidth} />
+          </filter>
         ) : null}
         {finish === "soft-3d" && appearance.body === "cloud" && large ? (
           <filter id={`${id}-reflection`} x="-50%" y="-50%" width="200%" height="200%">
@@ -274,12 +395,17 @@ function Wisp({
                   <WispShapes appearance={appearance} extra={0} />
                 </g>
               ) : null}
-              {ring ? (
+              {ring && fuzz ? (
+                // Fur has no edge for a crisp ring to follow, so the ring becomes a soft glow behind it.
+                <g style={{ fill: ring, stroke: ring }} strokeLinejoin="round" filter={`url(#${id}-ring-soft)`}>
+                  <WispShapes appearance={appearance} extra={ringWidth * 2} />
+                </g>
+              ) : ring ? (
                 // Only one theme needs it: a near-black body on the dark background, a near-white one on the light.
                 <rect x="-20" y="-20" width="140" height="140" style={{ fill: ring }} mask={`url(#${id}-ring)`} />
               ) : null}
               <g
-                filter={finish === "soft-3d" ? `url(#${id}-satin)` : undefined}
+                filter={dimensional ? `url(#${id}-shade)` : undefined}
                 fill={paint}
                 stroke={paint}
                 strokeLinejoin="round"
@@ -310,10 +436,11 @@ function Wisp({
             <g className="wisp-look">
               <g ref={eyesRef} className="wisp-blink">
                 <WispEyes
-                  upright={finish === "soft-3d"}
+                  upright={dimensional}
                   kind={appearance.eyes}
-                  ink={finish === "soft-3d" && appearance.eyes !== "arc" ? `url(#${id}-eye)` : ink}
+                  ink={dimensional && appearance.eyes !== "arc" ? `url(#${id}-eye)` : ink}
                   scale={eyeScale}
+                  shine={dimensional && !small && luminance(ink) < 0.5}
                 />
               </g>
             </g>

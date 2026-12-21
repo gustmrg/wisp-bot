@@ -9,7 +9,7 @@ export const WISP_TRAILS = ["hook", "flame", "curl", "none"] as const;
 export const WISP_TONES = ["vivid", "soft"] as const;
 export const WISP_EYES = ["oval", "dot", "wisp", "slit", "arc"] as const;
 export const WISP_EYE_INKS = ["auto", "dark", "light"] as const;
-export const WISP_FINISHES = ["solid", "glow", "line", "soft-3d"] as const;
+export const WISP_FINISHES = ["solid", "glow", "line", "soft-3d", "plush"] as const;
 export const WISP_MARKS = ["none", "spark", "motes"] as const;
 
 export type WispBody = (typeof WISP_BODIES)[number];
