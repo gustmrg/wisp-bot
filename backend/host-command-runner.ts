@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, type WriteStream } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { type FileHandle, mkdir, mkdtemp, open, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -526,14 +526,44 @@ async function waitBriefly(done: Promise<void>, ms: number, signal?: AbortSignal
   }
 }
 
-async function readTailLines(filePath: string, lines: number): Promise<string> {
+/** How much of a log is read at a time from its end, looking for the lines asked for. */
+const TAIL_CHUNK_BYTES = 64 * 1024;
+
+/**
+ * The last `lines` lines of a log, read from its end: a log can hold up to
+ * `MAX_LOG_BYTES`, and callers want only a screenful of it.
+ */
+export async function readTailLines(filePath: string, lines: number): Promise<string> {
+  let handle: FileHandle;
   try {
-    const content = await readFile(filePath, "utf8");
+    handle = await open(filePath, "r");
+  } catch {
+    return "";
+  }
+  try {
+    let start = (await handle.stat()).size;
+    const chunks: Buffer[] = [];
+    let newlines = 0;
+    // One newline more than the lines wanted marks where the first of them starts.
+    while (start > 0 && newlines <= lines) {
+      const length = Math.min(TAIL_CHUNK_BYTES, start);
+      start -= length;
+      const chunk = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(chunk, 0, length, start);
+      const part = chunk.subarray(0, bytesRead);
+      chunks.unshift(part);
+      for (let index = part.indexOf(10); index !== -1; index = part.indexOf(10, index + 1)) newlines += 1;
+    }
+    let content = Buffer.concat(chunks).toString("utf8");
+    // Text before the first newline may be a line, or a character, cut in two.
+    if (start > 0) content = content.slice(content.indexOf("\n") + 1);
     const split = content.replace(/\r\n/g, "\n").split("\n");
     if (split.length > 0 && split[split.length - 1] === "") split.pop();
     return split.slice(-lines).join("\n").trim();
   } catch {
     return "";
+  } finally {
+    await handle.close();
   }
 }
 

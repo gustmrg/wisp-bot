@@ -1,10 +1,15 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { HostCommandRunner, hostCommandEnv, MAX_BACKGROUND_PROCESSES } from "../backend/host-command-runner.js";
+import {
+  HostCommandRunner,
+  hostCommandEnv,
+  MAX_BACKGROUND_PROCESSES,
+  readTailLines,
+} from "../backend/host-command-runner.js";
 
 const tempDirs: string[] = [];
 const runners: HostCommandRunner[] = [];
@@ -76,6 +81,22 @@ describe("hostCommandEnv", () => {
       USERPROFILE: "C:\\Users\\wisp",
       LANG: "en_US.UTF-8",
     });
+  });
+});
+
+describe("readTailLines", () => {
+  it("returns the last lines of a large log, whole, however long the lines", async () => {
+    const directory = await tempDir("wisp-tail-");
+    const log = path.join(directory, "out.log");
+    // Far more than one read from the end, with a line longer than one read and two-byte characters.
+    const filler = Array.from({ length: 50_000 }, (_, index) => `line ${index} çé`).join("\r\n");
+    const long = "é".repeat(100_000);
+    await writeFile(log, `${filler}\n${long}\nlast line\n`);
+    expect(await readTailLines(log, 3)).toBe(`line 49999 çé\n${long}\nlast line`);
+    expect(await readTailLines(log, 1)).toBe("last line");
+    await writeFile(log, "only\nlines");
+    expect(await readTailLines(log, 20)).toBe("only\nlines");
+    expect(await readTailLines(path.join(directory, "missing.log"), 5)).toBe("");
   });
 });
 

@@ -224,10 +224,13 @@ export class WispSessionBuilder {
       runSections: async () => {
         // Re-read on every run so approved or hand-edited skills and memory apply from the next message.
         // A job run has its own skills in the system prompt instead.
-        const index = job
-          ? ""
-          : formatSkillIndex(withIntegrationSkills(await skills.summaries().catch(() => []), integrationSkills));
-        const rendered = readsMemory() ? await context.memory?.render() : undefined;
+        // Independent reads, so a turn waits for the slowest rather than all three in turn.
+        const [summaries, rendered, projectInstructions] = await Promise.all([
+          job ? undefined : skills.summaries().catch(() => []),
+          readsMemory() ? context.memory?.render() : undefined,
+          context.projectDirectory ? loadProjectInstructions(context.projectDirectory).catch(() => "") : "",
+        ]);
+        const index = summaries ? formatSkillIndex(withIntegrationSkills(summaries, integrationSkills)) : "";
         // Job runs and consultations read memory without saving to it, and an empty memory says nothing.
         const memory =
           job || consultation
@@ -237,9 +240,6 @@ export class WispSessionBuilder {
             : readsMemory()
               ? [formatMemory(rendered)]
               : [];
-        const projectInstructions = context.projectDirectory
-          ? await loadProjectInstructions(context.projectDirectory).catch(() => "")
-          : "";
         return [...memory, ...(index ? [index] : []), ...(projectInstructions ? [projectInstructions] : [])];
       },
     };

@@ -46,13 +46,13 @@ export class SkillStore {
       .filter((entry) => entry.isDirectory() && isValidSkillName(entry.name))
       .map(({ name }) => name)
       .sort();
+    // Loads a limit's worth at a time, in parallel, stopping once the limit is filled.
     const skills: SkillView[] = [];
-    for (const name of names) {
-      const skill = await this.load(name);
-      if (skill) skills.push(skill);
-      if (skills.length >= MAX_SKILLS_PER_WISP) break;
+    for (let start = 0; start < names.length && skills.length < MAX_SKILLS_PER_WISP; start += MAX_SKILLS_PER_WISP) {
+      const loaded = await Promise.all(names.slice(start, start + MAX_SKILLS_PER_WISP).map((name) => this.load(name)));
+      for (const skill of loaded) if (skill) skills.push(skill);
     }
-    return skills;
+    return skills.slice(0, MAX_SKILLS_PER_WISP);
   }
 
   async summaries(): Promise<ReadonlyArray<SkillSummary>> {
