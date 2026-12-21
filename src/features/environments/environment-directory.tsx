@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import type { ChatViewCollection } from "@/chat-data";
 import { environmentPhase, isEnvironmentConnected } from "@/components/settings/settings-environment-selector";
 import { ActiveConnectionContext } from "@/features/connections/active-connection";
-import { chatViews } from "@/lib/chat-schema";
+import { chatViews, updateChatViews } from "@/lib/chat-schema";
 import {
   createConversationRuntime,
   pruneSettledRuntimeMessages,
@@ -41,6 +41,7 @@ interface RawEnvironment {
   loading: boolean;
   error: string | null;
   chats: ChatSummaryCollection;
+  views: ChatViewCollection;
   wisps: WispCollection;
   runtime: ConversationRuntimeState;
 }
@@ -67,7 +68,7 @@ function isTracked(phase: ConnectionPhase): boolean {
 }
 
 function emptyEnvironment(): RawEnvironment {
-  return { loading: true, error: null, chats: {}, wisps: {}, runtime: createConversationRuntime(0, {}) };
+  return { loading: true, error: null, chats: {}, views: {}, wisps: {}, runtime: createConversationRuntime(0, {}) };
 }
 
 /**
@@ -161,12 +162,17 @@ export function applyDirectoryEvent(existing: RawEnvironment, type: string, payl
     const delta = payload as ConversationDelta;
     if (!existing.chats[delta.chat.id]) return existing;
     const runtime = pruneSettledRuntimeMessages(existing.runtime, delta.chat.id, [...delta.added, ...delta.updated]);
-    return { ...existing, chats: { ...existing.chats, [delta.chat.id]: delta.chat }, runtime };
+    return {
+      ...existing,
+      chats: { ...existing.chats, [delta.chat.id]: delta.chat },
+      views: updateChatViews(existing.views, delta.chat, existing.wisps),
+      runtime,
+    };
   }
   if (type === "wispsChanged") {
     const view = payload as WispsView;
     const runtime = reconcileConversationRuntime(existing.runtime, view.chats, view.statuses);
-    return { ...existing, chats: view.chats, wisps: view.wisps, runtime };
+    return { ...existing, chats: view.chats, views: chatViews(view.chats, view.wisps), wisps: view.wisps, runtime };
   }
   return existing;
 }
@@ -255,7 +261,7 @@ export function EnvironmentDirectoryProvider({ children }: { children: ReactNode
           phase: environmentPhase(view, profile.id),
           loading: entry.loading,
           error: entry.error,
-          chats: chatViews(entry.chats, entry.wisps),
+          chats: entry.views,
           wisps: entry.wisps,
           statuses: entry.runtime.statuses,
           approvals: entry.runtime.approvals,
@@ -277,12 +283,14 @@ async function loadEnvironment(
     const result = await createEnvironmentApi(id, undefined).getConversationState();
     if (!result.ok) return { ok: false, message: result.error.message };
     const state = result.value;
+    const chats = Object.fromEntries(Object.entries(state.chats).map(([chatId, chat]) => [chatId, chatSummary(chat)]));
     return {
       ok: true,
       value: {
         loading: false,
         error: null,
-        chats: Object.fromEntries(Object.entries(state.chats).map(([chatId, chat]) => [chatId, chatSummary(chat)])),
+        chats,
+        views: chatViews(chats, state.wisps),
         wisps: state.wisps,
         runtime: createConversationRuntime(state.agentEventSequence, state.statuses, state.pendingToolApprovals),
       },

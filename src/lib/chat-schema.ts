@@ -1,5 +1,6 @@
 import type {
   ChatId,
+  ChatSummary,
   ChatSummaryCollection,
   ChatView,
   ChatViewCollection,
@@ -44,17 +45,42 @@ export function approvalWispName(
 export function chatViews(chats: ChatSummaryCollection, wisps: WispCollection): ChatViewCollection {
   const views: ChatViewCollection = {};
   for (const [id, chat] of Object.entries(chats)) {
-    if (chat.kind === "wisp") {
-      const wisp = wisps[chat.wispId];
-      if (wisp) views[id] = { ...chat, wisp };
-    } else {
-      views[id] = {
-        ...chat,
-        members: [...new Set(chat.memberIds)].flatMap((memberId) => (wisps[memberId] ? [wisps[memberId]] : [])),
-      };
-    }
+    const view = joinChat(chat, wisps);
+    if (view) views[id] = view;
   }
   return views;
+}
+
+function joinChat(chat: ChatSummary, wisps: WispCollection, previous?: ChatView): ChatView | undefined {
+  if (chat.kind === "wisp") {
+    const wisp = wisps[chat.wispId];
+    return wisp ? { ...chat, wisp } : undefined;
+  }
+  /** A new preview carries fresh IDs. Stable participants keep transcript mentions memoized. */
+  if (
+    previous?.kind === "circle" &&
+    previous.memberIds.length === chat.memberIds.length &&
+    chat.memberIds.every((id, index) => previous.memberIds[index] === id)
+  ) {
+    return { ...chat, members: previous.members };
+  }
+  return {
+    ...chat,
+    members: [...new Set(chat.memberIds)].flatMap((memberId) => (wisps[memberId] ? [wisps[memberId]] : [])),
+  };
+}
+
+/** A single conversation delta cannot change the Wisp directory. Full snapshots rebuild all joins. */
+export function updateChatViews(
+  views: ChatViewCollection,
+  chat: ChatSummary,
+  wisps: WispCollection,
+): ChatViewCollection {
+  const view = joinChat(chat, wisps, views[chat.id]);
+  const next = { ...views };
+  if (view) next[chat.id] = view;
+  else delete next[chat.id];
+  return next;
 }
 
 export function getDefaultChatId(chats: Readonly<Record<ChatId, ChatView>>): ChatId {

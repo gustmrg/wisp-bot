@@ -25,7 +25,7 @@ import {
   type WispsView,
 } from "../../shared/conversations";
 import type { ChatViewCollection } from "@/chat-data";
-import { chatViews } from "@/lib/chat-schema";
+import { chatViews, updateChatViews } from "@/lib/chat-schema";
 import {
   toResolveToolApprovalRequest,
   type ToolApprovalAnswer,
@@ -135,15 +135,17 @@ export interface ConversationsController {
 }
 
 export function useConversations(): ConversationsController {
-  const [chats, setChats] = useState<ChatSummaryCollection>({});
-  const [wisps, setWisps] = useState<WispCollection>({});
+  const [{ views, wisps }, setDirectory] = useState<{ views: ChatViewCollection; wisps: WispCollection }>({
+    views: {},
+    wisps: {},
+  });
   const [windows, setWindows] = useState<Record<string, MessageWindow>>({});
   const [runtime, setRuntime] = useState<ConversationRuntimeState>(() => createConversationRuntime(0, {}));
   const [pendingAcknowledgements, setPendingAcknowledgements] = useState<Record<string, ReadonlyArray<string>>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const mutationQueue = useRef<Promise<void>>(Promise.resolve());
-  const chatsRef = useRef(chats);
+  const chatsRef = useRef<ChatSummaryCollection>({});
   const windowsRef = useRef(windows);
   const runtimeRef = useRef(runtime);
   const openedRef = useRef<ReadonlyArray<string>>([]);
@@ -152,11 +154,6 @@ export function useConversations(): ConversationsController {
   const readyRef = useRef(false);
   const bufferedEvents = useRef<SequencedConversationAgentEvent[]>([]);
   const processEventRef = useRef<(event: SequencedConversationAgentEvent) => void>(() => undefined);
-
-  const replaceChats = useCallback((next: ChatSummaryCollection): void => {
-    chatsRef.current = next;
-    setChats(next);
-  }, []);
 
   const replaceWindows = useCallback((next: Record<string, MessageWindow>): void => {
     windowsRef.current = next;
@@ -194,8 +191,8 @@ export function useConversations(): ConversationsController {
   // Takes the Wisps and conversation summaries as given, from a mutation's reply or a backend push.
   const replaceWisps = useCallback(
     (next: WispsView): void => {
-      replaceChats(next.chats);
-      setWisps(next.wisps);
+      chatsRef.current = next.chats;
+      setDirectory({ views: chatViews(next.chats, next.wisps), wisps: next.wisps });
       dropWindows(
         [...Object.keys(windowsRef.current), ...loadsRef.current.keys()].filter(
           (conversationId) => !next.chats[conversationId],
@@ -204,7 +201,7 @@ export function useConversations(): ConversationsController {
       replaceRuntime(reconcileConversationRuntime(runtimeRef.current, next.chats, next.statuses));
       setPendingAcknowledgements((current) => retainPendingConversations(current, next.chats));
     },
-    [dropWindows, replaceChats, replaceRuntime],
+    [dropWindows, replaceRuntime],
   );
 
   const replaceState = useCallback(
@@ -222,7 +219,8 @@ export function useConversations(): ConversationsController {
     (delta: ConversationDelta): void => {
       const conversationId = delta.chat.id;
       if (!chatsRef.current[conversationId]) return;
-      replaceChats({ ...chatsRef.current, [conversationId]: delta.chat });
+      chatsRef.current = { ...chatsRef.current, [conversationId]: delta.chat };
+      setDirectory((current) => ({ ...current, views: updateChatViews(current.views, delta.chat, current.wisps) }));
       loadsRef.current.get(conversationId)?.deltas.push(delta);
       const held = windowsRef.current[conversationId];
       const next = held ? applyDeltaToWindow(held, delta) : undefined;
@@ -233,7 +231,7 @@ export function useConversations(): ConversationsController {
       ]);
       if (pruned !== runtimeRef.current) replaceRuntime(pruned);
     },
-    [replaceChats, replaceRuntime, setWindow],
+    [replaceRuntime, setWindow],
   );
 
   /**
@@ -531,7 +529,6 @@ export function useConversations(): ConversationsController {
     [pendingAcknowledgements],
   );
 
-  const views = useMemo(() => chatViews(chats, wisps), [chats, wisps]);
   // In a circle the activity names the members whose turns are running.
   const activity = useMemo(() => {
     const turns = Object.entries(runtime.turns).filter(([, wispIds]) => wispIds?.length);
