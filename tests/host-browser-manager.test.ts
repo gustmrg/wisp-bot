@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MAX_BROWSER_DOWNLOAD_BYTES, PLAYWRIGHT_VERSION } from "../backend/browser-driver.js";
 import {
@@ -279,6 +279,36 @@ describe("detectHostBrowser", () => {
       expect(result.runtime.playwrightModule).toBe(moduleDir);
       expect(result.runtime.version).toBe("1.99.0");
     }
+  });
+
+  it.runIf(process.platform === "linux")("finds Xvfb on PATH so Chromium can run headed", async () => {
+    const dataDir = await makeTempDir("wisp-browser-xvfb-");
+    const moduleDir = path.join(dataDir, BROWSER_RUNTIME_DIRECTORY, "node_modules", "playwright-core");
+    await createFakePlaywright(moduleDir);
+    const fakeExe = await createFakeExecutable(dataDir);
+    const binDir = path.join(dataDir, "bin");
+    await mkdir(binDir);
+    const xvfb = await createFakeExecutable(binDir, "Xvfb");
+
+    const result = await detectHostBrowser(dataDir, { WISP_BROWSER_EXECUTABLE: fakeExe, PATH: binDir });
+    expect(result).toEqual({
+      available: true,
+      runtime: { playwrightModule: moduleDir, version: "1.65.1", executablePath: fakeExe, xvfbPath: xvfb },
+    });
+  });
+
+  it.skipIf(process.platform === "linux")("keeps Chromium headless off Linux even with Xvfb on PATH", async () => {
+    const dataDir = await makeTempDir("wisp-browser-no-xvfb-");
+    const moduleDir = path.join(dataDir, BROWSER_RUNTIME_DIRECTORY, "node_modules", "playwright-core");
+    await createFakePlaywright(moduleDir);
+    const fakeExe = await createFakeExecutable(dataDir);
+    const binDir = path.join(dataDir, "bin");
+    await mkdir(binDir);
+    await createFakeExecutable(binDir, "Xvfb");
+
+    const result = await detectHostBrowser(dataDir, { WISP_BROWSER_EXECUTABLE: fakeExe, PATH: binDir });
+    expect(result.available).toBe(true);
+    if (result.available) expect(result.runtime.xvfbPath).toBeUndefined();
   });
 
   it("reports a helpful message when Playwright is not installed", async () => {
@@ -600,6 +630,88 @@ describe("HostBrowserManager", () => {
       probeUrl: "https://93.184.216.34/",
       outcome: { action: "continue" },
     });
+  });
+});
+
+// The fake Xvfb is a shell script, so these run where /bin/sh does.
+describe.skipIf(process.platform === "win32")("HostBrowserManager with Xvfb", () => {
+  async function startWithXvfb(xvfbScript: string) {
+    const root = await makeTempDir("wisp-host-browser-xvfb-");
+    const workspace = path.join(root, "workspace");
+    await mkdir(workspace, { recursive: true });
+    const recordFile = path.join(root, "events.jsonl");
+    const pidFile = path.join(root, "xvfb.pid");
+    const moduleDir = await createFakePlaywright(path.join(root, "pw"), { recordFile });
+    const xvfbPath = path.join(root, "Xvfb");
+    await writeFile(xvfbPath, xvfbScript.replace("PID_FILE", pidFile));
+    await chmod(xvfbPath, 0o755);
+
+    const manager = new HostBrowserManager({
+      dataDirectory: path.join(root, "data"),
+      detect: async () => ({ available: true, runtime: { playwrightModule: moduleDir, version: "1.65.1", xvfbPath } }),
+    });
+    let lineHandler: (line: string) => void = () => undefined;
+    let buffer = "";
+    const proc = await manager.startBrowser(
+      { storageId: "x1", workspaceDirectory: workspace },
+      {
+        onStdout: (chunk) => {
+          buffer += chunk.toString("utf8");
+          for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
+            const line = buffer.slice(0, nl).trim();
+            buffer = buffer.slice(nl + 1);
+            if (line) lineHandler(line);
+          }
+        },
+      },
+    );
+    const call = createRpc(proc, (fn) => {
+      lineHandler = fn;
+    });
+    return { manager, proc, call, recordFile, pidFile };
+  }
+
+  function isRunning(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  it("runs Chromium headed on the display Xvfb reports and stops Xvfb with the driver", async () => {
+    const { manager, proc, call, recordFile, pidFile } = await startWithXvfb(
+      '#!/bin/sh\necho "$$" > "PID_FILE"\necho 42 >&3\nexec sleep 60\n',
+    );
+
+    const opened = await call({ action: "open", url: "https://example.com" });
+    expect(opened.ok).toBe(true);
+    const xvfbPid = Number((await readFile(pidFile, "utf8")).trim());
+    expect(isRunning(xvfbPid)).toBe(true);
+
+    const events = (await readFile(recordFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map(
+        (line) => JSON.parse(line) as { event: string; launchOptions?: { headless: boolean; env?: NodeJS.ProcessEnv } },
+      );
+    expect(events[0]?.launchOptions?.headless).toBe(false);
+    expect(events[0]?.launchOptions?.env?.DISPLAY).toBe(":42");
+
+    await manager.closeBrowser("x1", proc);
+    expect(await proc.done).toEqual({ exitCode: 0, signal: null });
+    await vi.waitFor(() => expect(isRunning(xvfbPid)).toBe(false));
+  });
+
+  it("fails the browser action when Xvfb exits before reporting a display", async () => {
+    const { manager, proc, call, recordFile } = await startWithXvfb("#!/bin/sh\nexit 1\n");
+
+    const opened = await call({ action: "open", url: "https://example.com" });
+    expect(opened).toMatchObject({ ok: false, error: "Xvfb exited before its display was ready." });
+    await expect(readFile(recordFile, "utf8")).rejects.toThrow();
+
+    await manager.closeBrowser("x1", proc);
   });
 });
 

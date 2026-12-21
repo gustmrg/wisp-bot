@@ -30,7 +30,7 @@ const MAX_TEXT_LENGTH = 10_000;
 const MAX_SELECTOR_LENGTH = 500;
 
 const BROWSER_DESCRIPTION = [
-  "Use a real web browser (headless Chromium) directly on the server, for pages that need JavaScript, following links, or filling in forms. Prefer web_read, when available, to just read a page.",
+  "Use a real web browser (Chromium) directly on the server, for pages that need JavaScript, following links, or filling in forms. Prefer web_read, when available, to just read a page.",
   "action=open opens `url` (http or https) and returns the page's URL, title and an accessibility snapshot; action=snapshot returns the current page's snapshot again.",
   "Each element in a snapshot has a ref such as [ref=e12]. action=click clicks the element `ref`; action=type replaces the text of the field `ref` with `text`, and presses Enter after it when `submit` is true; action=select chooses `values` in the list `ref`.",
   "action=back goes back one page; action=wait waits `seconds` (1 to 30) for a page that is still loading, or, with `selector` (a CSS selector), until that element shows, for an app that draws itself after loading; action=close closes the browser.",
@@ -335,8 +335,8 @@ export interface BrowserServiceOptions {
 }
 
 /**
- * Gives Wisps that have one a host-driven browser: headless Chromium
- * driven over standard input via a local Node Playwright subprocess, with
+ * Gives Wisps that have one a host-driven browser: Chromium (headed on a
+ * private Xvfb display when the host has one) driven over standard input via a local Node Playwright subprocess, with
  * downloads into the workspace and optional persistent profiles.
  */
 export class BrowserService implements IntegrationToolSource {

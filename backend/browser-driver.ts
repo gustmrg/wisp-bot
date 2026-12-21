@@ -388,8 +388,10 @@ export async function checkDownloadConstraints(
  * - `WISP_BROWSER_DOWNLOAD_DIR`: optional `<workspaceDirectory>/downloads` directory
  * - `WISP_BROWSER_PROFILE_DIR`: optional persistent browser profile directory (outside workspace)
  * - `WISP_BROWSER_ALLOW_LOCAL_NETWORK`: `"1"` to permit loopback/LAN requests (cloud metadata stays blocked)
+ * - `WISP_BROWSER_XVFB`: optional path to `Xvfb`; when set, Chromium runs headed on a private virtual display
  */
 export const BROWSER_DRIVER_SCRIPT = String.raw`"use strict";
+const { spawn } = require("node:child_process");
 const dns = require("node:dns").promises;
 const fs = require("node:fs");
 const path = require("node:path");
@@ -409,12 +411,15 @@ const WORKSPACE_DIR = process.env.WISP_BROWSER_WORKSPACE_DIR || "";
 const DOWNLOAD_DIR = process.env.WISP_BROWSER_DOWNLOAD_DIR || "";
 const PROFILE_DIR = process.env.WISP_BROWSER_PROFILE_DIR || "";
 const ALLOW_LOCAL_NETWORK = process.env.WISP_BROWSER_ALLOW_LOCAL_NETWORK === "1";
+const XVFB_PATH = process.env.WISP_BROWSER_XVFB || "";
+const XVFB_STARTUP_TIMEOUT = 10000;
 
 const CLOUD_METADATA_HOSTS = new Set(["metadata.google.internal", "metadata.goog"]);
 const LOCAL_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home", ".home.arpa", ".ts.net"];
 
 let browser = null;
 let context = null;
+let display = null;
 let page = null;
 const notes = [];
 const pendingDownloads = new Set();
@@ -762,10 +767,51 @@ function uniqueDownloadTarget(directory, name) {
   return { name: fallback, fullPath: fallbackPath };
 }
 
+// Some sites block headless Chromium, so when Xvfb is available the browser runs
+// headed on a display of its own. Xvfb stays in this process's group, so the
+// manager's group kill stops it too.
+function startVirtualDisplay() {
+  return new Promise((resolve, reject) => {
+    const child = spawn(XVFB_PATH, ["-displayfd", "3", "-nolisten", "tcp", "-screen", "0", "1366x900x24"], {
+      stdio: ["ignore", "ignore", "ignore", "pipe"],
+    });
+    let settled = false;
+    let output = "";
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) {
+        child.kill("SIGKILL");
+        reject(error);
+      } else {
+        resolve(result);
+      }
+    };
+    const timer = setTimeout(() => finish(new Error("the virtual display did not start in time.")), XVFB_STARTUP_TIMEOUT);
+    child.once("error", (error) => finish(new Error("could not start Xvfb: " + error.message)));
+    child.once("exit", () => {
+      if (display && display.child === child) display = null;
+      finish(new Error("Xvfb exited before its display was ready."));
+    });
+    child.stdio[3].on("data", (chunk) => {
+      output += chunk.toString("utf8");
+      const newline = output.indexOf("\n");
+      if (newline !== -1) finish(null, { child, name: ":" + output.slice(0, newline).trim() });
+    });
+  });
+}
+
+process.on("exit", () => {
+  if (display) display.child.kill("SIGKILL");
+});
+
 async function current() {
   if (!context) {
+    if (XVFB_PATH && !display) display = await startVirtualDisplay();
     const launchOptions = {
-      headless: true,
+      headless: !display,
+      ...(display ? { env: { ...process.env, DISPLAY: display.name } } : {}),
       ...(EXECUTABLE_PATH ? { executablePath: EXECUTABLE_PATH } : {}),
       args: ["--disable-dev-shm-usage"],
     };

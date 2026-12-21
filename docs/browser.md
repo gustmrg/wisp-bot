@@ -1,6 +1,6 @@
 # Browser
 
-A Wisp can use a real web browser: headless Chromium on the server. It opens
+A Wisp can use a real web browser: Chromium on the server. It opens
 pages that need JavaScript, follows links, fills in forms, downloads files,
 takes screenshots, and reports a page's console errors and failed requests.
 Use it to check a staging site's layout, images, and fonts, or to watch one
@@ -39,6 +39,20 @@ characters. On Debian or Ubuntu:
 ```sh
 sudo apt-get install fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
 ```
+
+### Visible browser on Linux
+
+Some sites block headless browsers. On a Linux server with Xvfb, Wisp runs
+Chromium headed on a virtual display of its own, which those sites treat like
+a person's browser. Install it, and the next browser a Wisp opens uses it:
+
+```sh
+sudo apt-get install xvfb
+```
+
+Each Wisp's browser gets its own display, started with the browser and
+stopped when it closes. Nothing shows on the server's screen. Without Xvfb,
+and on macOS and Windows, Chromium runs headless.
 
 ### Docker
 
@@ -98,9 +112,11 @@ from its conversation first. On WhatsApp, the Wisp asks you to open Wisp Bot
 to sign in.
 
 Some sites block sign-ins from a headless browser. After you select **Sign
-in**, the page stays the same and shows no error. Wisp cannot get past this.
-Use a link that works without signing in, such as a tracking link from an
-email, or a [plugin](plugins.md) for that service.
+in**, the page stays the same and shows no error. On a Linux server, install
+Xvfb so the browser runs headed (see [Visible browser on
+Linux](#visible-browser-on-linux)). Otherwise, use a link that works without
+signing in, such as a tracking link from an email, or a [plugin](plugins.md)
+for that service.
 
 ## Permissions
 

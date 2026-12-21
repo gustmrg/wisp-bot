@@ -255,9 +255,11 @@ does nothing for an install it cannot prove.
 A Wisp has a browser only when **Use a browser** is on in its **Commands &
 browser** settings; it does not
 need commands. Its `browser` tool spawns a local Node driver subprocess
-(`browser-driver.cjs`) driving headless Chromium on the server via host
-Playwright (`playwright-core` or `playwright`) over standard input, with no
-Docker container or listening port. Wisp strips internal `WISP_*`,
+(`browser-driver.cjs`) driving Chromium on the server via host Playwright
+(`playwright-core` or `playwright`) over standard input, with no Docker
+container or listening port. On Linux with `Xvfb` on `PATH`, the driver
+starts its own Xvfb with `-nolisten tcp` and runs Chromium headed on it;
+the display lives and dies with the driver. Wisp strips internal `WISP_*`,
 `ELECTRON_*`, `CLAUDE_CODE_OAUTH_TOKEN`, and `VITE_DEV_SERVER_URL` variables
 from the browser subprocess environment.
 
