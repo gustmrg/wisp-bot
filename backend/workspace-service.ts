@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, type Dirent } from "node:fs";
 import {
   copyFile,
   link,
@@ -58,6 +58,10 @@ const MAX_IGNORE_FILE_BYTES = 256 * 1024;
 const UNLISTED_DIRECTORIES = new Set([".git", "node_modules"]);
 /** How long a workspace's file list is reused for searches. */
 const FILE_LIST_LIFETIME_MS = 5_000;
+/** Folders read ahead, in parallel, while listing a workspace's files. */
+const LIST_READ_AHEAD = 16;
+/** The order `localeCompare` gives, without making a collator for each comparison. */
+const byName = new Intl.Collator();
 /** Files measured at once in a folder. */
 const MEASURE_BATCH_SIZE = 64;
 
@@ -95,31 +99,19 @@ interface IgnoreRules {
 export async function listWorkspaceFiles(workspaceDirectory: string): Promise<ReadonlyArray<string>> {
   const files: string[] = [];
   const pending: Array<{ folder: string; inherited: ReadonlyArray<IgnoreRules> }> = [{ folder: "", inherited: [] }];
+  const read = new Map<number, Promise<FolderRead | null>>();
   for (let index = 0; index < pending.length && files.length < MAX_LISTED_WORKSPACE_FILES; index += 1) {
+    // Folders already known are read ahead in parallel; they are still taken in order, so the list does not change.
+    for (let ahead = index; ahead < Math.min(pending.length, index + LIST_READ_AHEAD); ahead += 1) {
+      if (!read.has(ahead)) read.set(ahead, readFolder(path.join(workspaceDirectory, pending[ahead]!.folder)));
+    }
+    const folderRead = await read.get(index)!;
+    read.delete(index);
+    if (!folderRead) continue;
     const { folder, inherited } = pending[index]!;
-    const directory = path.join(workspaceDirectory, folder);
-    let entries;
-    try {
-      entries = await readdir(directory, { withFileTypes: true });
-    } catch {
-      // A folder that went away or cannot be read has nothing to offer.
-      continue;
-    }
     const scopes = [...inherited];
-    const hasGitDirectory = entries.some((entry) => entry.name === ".git" && entry.isDirectory());
-    const ruleFiles = [".gitignore"];
-    if (hasGitDirectory) {
-      const gitInfo = await lstat(path.join(directory, ".git", "info")).catch(() => null);
-      if (gitInfo && !gitInfo.isSymbolicLink() && gitInfo.isDirectory()) {
-        ruleFiles.push(".git/info/exclude");
-      }
-    }
-    for (const ruleFile of ruleFiles) {
-      const text = await readBoundedRegularFile(path.join(directory, ruleFile), MAX_IGNORE_FILE_BYTES);
-      if (text) scopes.push({ folder, rules: ignore().add(text) });
-    }
-    entries.sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
+    for (const text of folderRead.ignoreFiles) scopes.push({ folder, rules: ignore().add(text) });
+    for (const entry of folderRead.entries) {
       const relative = folder ? `${folder}/${entry.name}` : entry.name;
       const isDirectory = entry.isDirectory();
       if (isDirectory ? UNLISTED_DIRECTORIES.has(entry.name) : !entry.isFile()) continue;
@@ -129,6 +121,37 @@ export async function listWorkspaceFiles(workspaceDirectory: string): Promise<Re
     }
   }
   return files;
+}
+
+/** A folder's entries, sorted by name, and the text of the ignore files it holds. */
+interface FolderRead {
+  entries: Dirent[];
+  ignoreFiles: string[];
+}
+
+/** Never rejects, so reads started ahead of a list that fills up can be left to settle. */
+async function readFolder(directory: string): Promise<FolderRead | null> {
+  let entries: Dirent[];
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch {
+    // A folder that went away or cannot be read has nothing to offer.
+    return null;
+  }
+  const ruleFiles: string[] = [];
+  // The listing already says which ignore files exist, so folders without one cost no extra call.
+  if (entries.some((entry) => entry.name === ".gitignore" && entry.isFile())) ruleFiles.push(".gitignore");
+  if (entries.some((entry) => entry.name === ".git" && entry.isDirectory())) {
+    const gitInfo = await lstat(path.join(directory, ".git", "info")).catch(() => null);
+    if (gitInfo && !gitInfo.isSymbolicLink() && gitInfo.isDirectory()) ruleFiles.push(".git/info/exclude");
+  }
+  const ignoreFiles: string[] = [];
+  for (const ruleFile of ruleFiles) {
+    const text = await readBoundedRegularFile(path.join(directory, ruleFile), MAX_IGNORE_FILE_BYTES);
+    if (text) ignoreFiles.push(text);
+  }
+  entries.sort((a, b) => byName.compare(a.name, b.name));
+  return { entries, ignoreFiles };
 }
 
 function isIgnored(relative: string, isDirectory: boolean, scopes: ReadonlyArray<IgnoreRules>): boolean {
@@ -504,8 +527,10 @@ export class WorkspaceService {
    */
   async searchFiles({ conversationId, query }: SearchWorkspaceFilesRequest): Promise<WorkspaceFileSearch> {
     const now = Date.now();
+    // Lists of workspaces no longer searched, or of deleted conversations, are dropped rather than kept for good.
+    for (const [id, list] of this.fileLists) if (now - list.at > FILE_LIST_LIFETIME_MS) this.fileLists.delete(id);
     let cached = this.fileLists.get(conversationId);
-    if (!cached || now - cached.at > FILE_LIST_LIFETIME_MS) {
+    if (!cached) {
       const { workspaceDirectory } = this.workspace(conversationId);
       cached = { at: now, files: listWorkspaceFiles(workspaceDirectory) };
       this.fileLists.set(conversationId, cached);
