@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Message } from "@/chat-data";
 import { chatActivityDate, chatActivityLabel, dateDividerLabel, withDateDividers } from "@/lib/date-dividers";
@@ -52,6 +52,23 @@ describe("time zones", () => {
 });
 
 describe("withDateDividers", () => {
+  it("reuses calendar days while streaming and updates labels at midnight", () => {
+    const first: Message = { type: "incoming", text: "Past", createdAt: "2026-09-11T15:00:00Z" };
+    const next: Message = { ...first, text: "Reply" };
+    const day = Date.UTC(2026, 8, 11) / 86_400_000;
+    const parts = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    try {
+      expect(dividerTexts(withDateDividers([first, next], day, "UTC"))).toEqual(["Today"]);
+      parts.mockClear();
+      expect(dividerTexts(withDateDividers([first, { ...next, text: "Replying" }], day + 1, "UTC"))).toEqual([
+        "Yesterday",
+      ]);
+      expect(parts).toHaveBeenCalledTimes(1);
+    } finally {
+      parts.mockRestore();
+    }
+  });
+
   it("opens the transcript with a divider and splits on day changes", () => {
     const result = withDateDividers(
       [messages.today, messages.todayLater, messages.yesterday, messages.olderThisYear],
