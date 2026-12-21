@@ -230,6 +230,7 @@ describe("EnvironmentDirectoryProvider", () => {
     expect(screen.getByText("home:working:Reading files…")).toBeVisible();
 
     const base = {
+      views: {},
       loading: false,
       error: null,
       chats: { nova: { id: "nova", kind: "wisp" as const, wispId: "nova", notifyOnUpdatesEnabled: true, preview: "" } },

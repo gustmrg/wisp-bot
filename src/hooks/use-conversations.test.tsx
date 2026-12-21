@@ -190,6 +190,39 @@ async function startTurn(bridge: ReturnType<typeof installBridge>) {
 }
 
 describe("useConversations", () => {
+  it("keeps unrelated chats and circle participants stable across preview changes", async () => {
+    const bridge = installBridge({ atlas: [], pip: [] });
+    const hook = await start();
+    const crew: ChatSummary = {
+      id: "crew",
+      kind: "circle",
+      name: "Crew",
+      label: "",
+      description: "",
+      memberIds: ["atlas", "pip"],
+      notifyOnUpdatesEnabled: true,
+      preview: "",
+    };
+    bridge.chats.crew = crew;
+    bridge.pushWisps({
+      wisps: { atlas: testWisp("atlas"), pip: testWisp("pip") },
+      chats: { ...bridge.chats },
+      statuses: { atlas: "idle", pip: "idle", crew: "idle" },
+    });
+    const before = hook.result.current.chats;
+    bridge.push("atlas", {}, "New message");
+    expect(hook.result.current.chats.crew).toBe(before.crew);
+    bridge.chats.crew = { ...crew, memberIds: [...crew.memberIds] };
+    bridge.push("crew", {}, "Another message");
+    const updated = hook.result.current.chats.crew;
+    expect(updated?.preview).toBe("Another message");
+    if (updated?.kind !== "circle" || before.crew?.kind !== "circle") throw new Error("Expected a circle");
+    expect(updated.members).toBe(before.crew.members);
+    bridge.chats.crew = { ...crew, memberIds: ["pip"] };
+    bridge.push("crew", {});
+    expect(hook.result.current.chats.crew).toMatchObject({ members: [{ id: "pip" }] });
+  });
+
   it("shows a Wisp another device or a Wisp created, and forgets one deleted", async () => {
     const bridge = installBridge({ atlas: [] });
     const hook = await start("atlas");
