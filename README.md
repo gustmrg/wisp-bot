@@ -100,8 +100,9 @@ backups, and the browser app.
 - **A team of specialized Wisps** — create as many as you need, each with its
   own name, role, appearance, and soul written in Markdown. Onboarding starts
   with **Chief**, a Wisp that helps you design and manage your team (with
-  approval for every change). For a rounded, satin look, choose
-  **Appearance → More options → Finish → Soft 3D** in the Wisp editor.
+  approval for every change). For a rounded, softly lit look, choose
+  **Appearance → More options → Finish → Soft 3D** in the Wisp editor, or
+  **Plush** for the same look in soft, fuzzy fabric.
   Try **Cloud** with **Trail → None** and **Eyes → Oval**.
 - **Templates** — create a Wisp ready for a job in one click from a built-in or
   saved template (soul, skills, model, and workspace), save any Wisp as a

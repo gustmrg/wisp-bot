@@ -18,7 +18,7 @@ const LABELS: AppearanceLabels = {
   tone: { vivid: "Vivid", soft: "Soft" },
   eyes: { oval: "Oval", dot: "Dots", wisp: "Wisp", slit: "Slits", arc: "Arcs" },
   eyeInk: { auto: "Auto", dark: "Dark", light: "Light" },
-  finish: { solid: "Solid", glow: "Glow", line: "Outline", "soft-3d": "Soft 3D" },
+  finish: { solid: "Solid", glow: "Glow", line: "Outline", "soft-3d": "Soft 3D", plush: "Plush" },
   mark: { none: "None", spark: "Spark", motes: "Motes" },
 };
 
