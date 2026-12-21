@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import { characterCount, looksLikeSecret, memoryLine } from "./text.js";
 import type {
@@ -88,7 +88,11 @@ interface EntryRow {
 }
 
 const ORDER = "ORDER BY scope = 'wisp', CAST(substr(id, 2) AS INTEGER)";
-const OWNED = "(scope = 'user' OR wisp_id = ?)";
+/**
+ * Names the scope on both sides of the OR, which the table's CHECK makes
+ * equivalent to `wisp_id = ?` alone, so SQLite can use the owner index for each.
+ */
+const OWNED = "(scope = 'user' OR (scope = 'wisp' AND wisp_id = ?))";
 const UNEXPIRED = "(expires_at IS NULL OR expires_at > ?)";
 
 function entryOf(row: EntryRow): MemoryEntry {
@@ -113,6 +117,9 @@ function entryOf(row: EntryRow): MemoryEntry {
  * what a Wisp is beyond its ID.
  */
 export class MemoryStore {
+  /** Prepared once per SQL text: memory is read on every turn of every Wisp. */
+  private readonly statements = new Map<string, StatementSync>();
+
   private constructor(
     private readonly db: DatabaseSync,
     private readonly now: () => Date,
@@ -152,9 +159,11 @@ export class MemoryStore {
     );
   }
 
-  /** How much of each scope's limit a Wisp's memory uses; without a Wisp, only the `user` scope's. */
-  usage(wispId: string | null): MemoryUsage[] {
-    const entries = this.active(wispId);
+  /**
+   * How much of each scope's limit a Wisp's memory uses; without a Wisp, only the `user` scope's.
+   * Pass what `active(wispId)` just returned to skip reading it again.
+   */
+  usage(wispId: string | null, entries: readonly MemoryEntry[] = this.active(wispId)): MemoryUsage[] {
     return (wispId === null ? USER_SCOPE : SCOPES).map((scope) => ({
       scope,
       used: used(entries, scope),
@@ -216,7 +225,7 @@ export class MemoryStore {
   /** Removes a deleted Wisp's entries; `user` entries stay. */
   deleteWisp(wispId: string): void {
     this.transaction(() => {
-      this.db.prepare("DELETE FROM memory_entries WHERE scope = 'wisp' AND wisp_id = ?").run(wispId);
+      this.statement("DELETE FROM memory_entries WHERE scope = 'wisp' AND wisp_id = ?").run(wispId);
     });
   }
 
@@ -264,9 +273,11 @@ export class MemoryStore {
     const existing = (id: string): MemoryEntry =>
       this.find(id, context.wispId) ?? fail("not_found", `No memory entry ${id}.`);
     const unique = (scope: MemoryScope, text: string, except?: string) => {
-      const same = this.active(context.wispId).find(
-        (entry) => entry.scope === scope && entry.text === text && entry.id !== except,
-      );
+      const same = this.statement(
+        `SELECT id FROM memory_entries
+          WHERE ${OWNED} AND status = 'active' AND ${UNEXPIRED} AND scope = ? AND text = ? AND id != ?
+          ${ORDER} LIMIT 1`,
+      ).get(context.wispId, now, scope, text, except ?? "") as { id: string } | undefined;
       if (same) fail("duplicate", `Memory already has this as ${same.id}.`);
     };
 
@@ -339,29 +350,27 @@ export class MemoryStore {
     const next = Number(this.getMeta("next_id") ?? "1");
     const id = `m${next}`;
     this.setMeta("next_id", String(next + 1));
-    this.db
-      .prepare(
-        `INSERT INTO memory_entries
+    this.statement(
+      `INSERT INTO memory_entries
           (id, scope, wisp_id, text, source, status, replaces, observed_at, expires_at, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        entry.scope,
-        entry.wispId,
-        entry.text,
-        entry.source,
-        entry.replaces,
-        entry.now,
-        entry.expiresAt,
-        entry.now,
-        entry.now,
-      );
+    ).run(
+      id,
+      entry.scope,
+      entry.wispId,
+      entry.text,
+      entry.source,
+      entry.replaces,
+      entry.now,
+      entry.expiresAt,
+      entry.now,
+      entry.now,
+    );
     return id;
   }
 
   private setStatus(id: string, status: MemoryStatus, now: string): void {
-    this.db.prepare("UPDATE memory_entries SET status = ?, updated_at = ? WHERE id = ?").run(status, now, id);
+    this.statement("UPDATE memory_entries SET status = ?, updated_at = ? WHERE id = ?").run(status, now, id);
   }
 
   private find(id: string, wispId: string | null): MemoryEntry | undefined {
@@ -370,22 +379,27 @@ export class MemoryStore {
 
   /** A `null` Wisp ID matches no `wisp_id`, so `OWNED` leaves only the `user` scope. */
   private rows(sql: string, ...parameters: Array<string | null>): MemoryEntry[] {
-    return (this.db.prepare(sql).all(...parameters) as unknown as EntryRow[]).map(entryOf);
+    return (this.statement(sql).all(...parameters) as unknown as EntryRow[]).map(entryOf);
+  }
+
+  private statement(sql: string): StatementSync {
+    let statement = this.statements.get(sql);
+    if (!statement) {
+      statement = this.db.prepare(sql);
+      this.statements.set(sql, statement);
+    }
+    return statement;
   }
 
   private getMeta(key: string): string | undefined {
-    const row = this.db.prepare("SELECT value FROM memory_meta WHERE key = ?").get(key) as
-      | { value: string }
-      | undefined;
+    const row = this.statement("SELECT value FROM memory_meta WHERE key = ?").get(key) as { value: string } | undefined;
     return row?.value;
   }
 
   private setMeta(key: string, value: string): void {
-    this.db
-      .prepare(
-        "INSERT INTO memory_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-      )
-      .run(key, value);
+    this.statement(
+      "INSERT INTO memory_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    ).run(key, value);
   }
 
   /** Runs `work` atomically; inside a transaction the caller opened, as a savepoint of it. */

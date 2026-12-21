@@ -473,7 +473,8 @@ export class ConversationRepository {
   /** The memory a Wisp's prompt holds, rendered. */
   async renderMemory(wispId: string): Promise<string> {
     const memory = await this.openMemory();
-    return renderMemoryForPrompt(memory.active(wispId), memory.usage(wispId));
+    const active = memory.active(wispId);
+    return renderMemoryForPrompt(active, memory.usage(wispId, active));
   }
 
   getUserProfile(): UserProfile {
