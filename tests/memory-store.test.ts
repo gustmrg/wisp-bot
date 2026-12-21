@@ -266,6 +266,23 @@ describe("MemoryStore", () => {
     );
   });
 
+  it("reads a Wisp's entries through the owner index, not a scan of every Wisp's", () => {
+    const { db, store } = open();
+    const prepare = vi.spyOn(db, "prepare");
+    store.list("lumi");
+    store.active("lumi");
+    const reads = prepare.mock.calls
+      .map(([sql]) => sql)
+      .filter((sql) => sql.startsWith("SELECT * FROM memory_entries"));
+    prepare.mockRestore();
+    expect(reads).toHaveLength(2);
+    for (const sql of reads) {
+      const parameters = sql.includes("expires_at") ? ["lumi", "2026-10-23T12:00:00.000Z"] : ["lumi"];
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...parameters) as Array<{ detail: string }>;
+      expect(plan.map((step) => step.detail)).not.toContain("SCAN memory_entries");
+    }
+  });
+
   it("deletes only the deleted Wisp's entries", () => {
     const { store } = open();
     store.apply([{ op: "add", scope: "user", text: "Shared." }], owner);
