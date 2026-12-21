@@ -1,3 +1,4 @@
+import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -7,11 +8,7 @@ import type { WispTemplateEntry } from "../../shared/wisp-template";
 import type { NewCircle, NewWisp, Wisp } from "@/chat-data";
 import { CreateCirclePanel } from "@/components/create-circle-panel";
 import { CreateWispPanel, type CreatePanelStatus } from "@/components/create-wisp-panel";
-import {
-  EnvironmentSelect,
-  environmentPhase,
-  isEnvironmentConnected,
-} from "@/components/settings/settings-environment-selector";
+import { EnvironmentSelect } from "@/components/settings/settings-environment-selector";
 import { ActiveConnectionContext } from "@/features/connections/active-connection";
 import { isMultiEnvironment, useEnvironmentDirectory } from "@/features/environments/environment-directory";
 import { newCircleConversation } from "@/hooks/use-conversations";

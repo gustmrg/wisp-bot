@@ -1,7 +1,7 @@
+import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ChatViewCollection } from "@/chat-data";
-import { environmentPhase, isEnvironmentConnected } from "@/components/settings/settings-environment-selector";
 import { ActiveConnectionContext } from "@/features/connections/active-connection";
 import { chatViews } from "@/lib/chat-schema";
 import {

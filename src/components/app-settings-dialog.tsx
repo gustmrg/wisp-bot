@@ -1,3 +1,4 @@
+import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
 import { LaunchAtLoginSetting } from "@/components/launch-at-login-setting";
 import { isBrowserApp } from "@/lib/platform";
 import { UserProfileSettings } from "@/components/user-profile-settings";
@@ -53,8 +54,6 @@ import { WispAvatar } from "@/components/chat-avatar";
 import { wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
 import { DEFAULT_WISP_APPEARANCE } from "../../shared/wisp-appearance";
 import {
-  environmentPhase,
-  isEnvironmentConnected,
   OfflineEnvironmentPanel,
   SettingsEnvironmentContext,
   type SettingsEnvironmentContextValue,

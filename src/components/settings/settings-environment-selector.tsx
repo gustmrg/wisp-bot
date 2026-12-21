@@ -1,3 +1,4 @@
+import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
 import { createContext, useContext, useState } from "react";
 import { LoaderCircleIcon, WifiOffIcon } from "@/components/icons";
 
@@ -26,20 +27,6 @@ export const SettingsEnvironmentContext = createContext<SettingsEnvironmentConte
 
 export function useSettingsEnvironment(): SettingsEnvironmentContextValue | null {
   return useContext(SettingsEnvironmentContext);
-}
-
-/** Live connection phase of one profile in `view`, falling back to active status or pairing state. */
-export function environmentPhase(view: ConnectionsView, profileId: string): ConnectionPhase {
-  const summary = view.environments?.[profileId];
-  if (summary) return summary.phase;
-  if (profileId === view.activeId) return view.status.phase;
-  const profile = view.profiles.find(({ id }) => id === profileId);
-  if (profile && profile.kind !== "local" && !profile.paired) return "pairing_required";
-  return "choosing";
-}
-
-export function isEnvironmentConnected(phase: ConnectionPhase): boolean {
-  return phase === "local" || phase === "connected";
 }
 
 function offlinePhaseLabel(phase: ConnectionPhase, profile: ConnectionProfileView | undefined): string {
