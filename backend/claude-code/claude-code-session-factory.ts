@@ -41,7 +41,7 @@ import {
   claudeCodeFallbackEntry,
   claudeCodeUsageEntry,
 } from "./claude-code-usage-log.js";
-import { createWispMcpServer, type WispMcpTool, type WispToolObserver } from "./wisp-mcp-server.js";
+import type { WispMcpTool, WispToolObserver } from "./wisp-mcp-server.js";
 
 /** Claude Code's own web search tool. */
 const CLAUDE_CODE_WEB_SEARCH_TOOL = "WebSearch";
@@ -245,6 +245,7 @@ export class ClaudeCodeSessionFactory {
     // A job run searches only when the job has web_search, as on Pi.
     const webSearch = async () =>
       searchesWithClaude() && (await tools.getAllowedTools()).includes(WEB_SEARCH_METADATA.name);
+    const { createWispMcpServer } = await import("./wisp-mcp-server.js");
     const { validateToolArguments } = await import("@earendil-works/pi-ai");
     const query =
       this.options.query ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as ClaudeCodeQuery);
