@@ -173,6 +173,17 @@ describe("buildSnippet", () => {
     expect(buildSnippet(message, "needle")).toBe("Second — needle in a haystack");
   });
 
+  it("keeps offsets exact around accents and characters outside the BMP", () => {
+    const text = `${"🙂".repeat(40)} Reunião em São PAULO às 10h ${"ç".repeat(70)}`;
+    expect(buildSnippet({ type: "incoming", text }, "sao paulo")).toBe(
+      `…${"🙂".repeat(24)} Reunião em São PAULO às 10h ${"ç".repeat(52)}…`,
+    );
+    const ascii = `${"word ".repeat(30)}Deploy FAILED on staging ${"tail ".repeat(30)}`;
+    expect(buildSnippet({ type: "incoming", text: ascii }, "failed ON")).toBe(
+      `…rd ${"word ".repeat(10)}Deploy FAILED on staging ${"tail ".repeat(10)}t…`,
+    );
+  });
+
   it("falls back to the opening text when the match cannot be located", () => {
     expect(buildSnippet({ type: "incoming", text: "Short text" }, "zzz")).toBe("Short text");
   });
