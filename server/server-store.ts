@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 import { backUpBeforeUpgrade, IntactDatabaseError } from "../backend/sqlite-backup.js";
 
@@ -54,6 +54,7 @@ const MIGRATIONS: Record<number, string> = {
 export class ServerStore {
   readonly database: DatabaseSync;
   readonly serverId: string;
+  private readonly statements = new Map<string, StatementSync>();
 
   constructor(dataDirectory: string) {
     const filePath = path.join(dataDirectory, "server.sqlite");
@@ -92,15 +93,25 @@ export class ServerStore {
     }
   }
 
+  /** `sql` prepared once and reused: device checks run on many requests. */
+  statement(sql: string): StatementSync {
+    let statement = this.statements.get(sql);
+    if (!statement) {
+      statement = this.database.prepare(sql);
+      this.statements.set(sql, statement);
+    }
+    return statement;
+  }
+
   getMeta(key: string): string | undefined {
-    const row = this.database.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined;
+    const row = this.statement("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined;
     return row?.value;
   }
 
   setMeta(key: string, value: string): void {
-    this.database
-      .prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-      .run(key, value);
+    this.statement(
+      "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    ).run(key, value);
   }
 
   transaction<T>(operation: () => T): T {
