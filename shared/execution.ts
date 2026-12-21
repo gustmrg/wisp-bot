@@ -54,7 +54,7 @@ export interface WispExecutionView {
   image: string | null;
   /** Kept for compatibility with older clients; host commands and host browser use the server's network directly. */
   localNetwork: boolean;
-  /** Whether the Wisp has a headless browser on the server; it does not need commands. */
+  /** Whether the Wisp has a browser on the server; it does not need commands. */
   browser: boolean;
   /** Whether the Wisp keeps a persistent browser profile (cookies and sign-ins) across sessions. */
   browserPersistentProfile?: boolean;

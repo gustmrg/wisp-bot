@@ -93,6 +93,8 @@ export interface DetectedBrowserRuntime {
   version: string;
   /** Host Chromium/Chrome binary path, or undefined to let Playwright use its own bundled Chromium. */
   executablePath?: string;
+  /** `Xvfb` on a Linux host; when found, Chromium runs headed on a private virtual display. */
+  xvfbPath?: string;
 }
 
 export type BrowserDetectionResult =
@@ -152,6 +154,7 @@ export class HostBrowserManager {
       WISP_BROWSER_DOWNLOAD_DIR: path.join(spec.workspaceDirectory, BROWSER_DOWNLOADS_DIRECTORY),
       WISP_BROWSER_ALLOW_LOCAL_NETWORK: spec.allowLocalNetwork ? "1" : "0",
       ...(detected.runtime.executablePath ? { WISP_BROWSER_EXECUTABLE: detected.runtime.executablePath } : {}),
+      ...(detected.runtime.xvfbPath ? { WISP_BROWSER_XVFB: detected.runtime.xvfbPath } : {}),
       ...(spec.profileDirectory ? { WISP_BROWSER_PROFILE_DIR: spec.profileDirectory } : {}),
       ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
     };
@@ -337,11 +340,13 @@ export async function detectHostBrowser(
       message: `Install playwright-core and Chromium on the server to use the browser (e.g. npm --prefix "${browserDir}" install playwright-core@${PLAYWRIGHT_VERSION} && npx --prefix "${browserDir}" playwright-core install chromium).`,
     };
   }
+  const xvfbPath = await findXvfb(env);
+  const display = xvfbPath ? { xvfbPath } : {};
   const executablePath = await findChromiumExecutable(env);
   if (executablePath) {
     return {
       available: true,
-      runtime: { playwrightModule: resolved.modulePath, version: resolved.version, executablePath },
+      runtime: { playwrightModule: resolved.modulePath, version: resolved.version, executablePath, ...display },
     };
   }
   // Check whether Playwright's own bundled Chromium is already installed.
@@ -349,7 +354,7 @@ export async function detectHostBrowser(
   if (bundled) {
     return {
       available: true,
-      runtime: { playwrightModule: resolved.modulePath, version: resolved.version },
+      runtime: { playwrightModule: resolved.modulePath, version: resolved.version, ...display },
     };
   }
   return {
@@ -438,6 +443,16 @@ async function findChromiumExecutable(env: NodeJS.ProcessEnv): Promise<string | 
         if (await fileExecutable(candidate)) return candidate;
       }
     }
+  }
+  return undefined;
+}
+
+async function findXvfb(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  if (process.platform !== "linux" || !env.PATH) return undefined;
+  for (const dir of env.PATH.split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, "Xvfb");
+    if (await fileExecutable(candidate)) return candidate;
   }
   return undefined;
 }
