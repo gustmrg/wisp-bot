@@ -73,6 +73,47 @@ export default defineConfig(({ command }) => ({
         await writeFile(file, built);
       },
     },
+    {
+      name: "wisp-web-preload-app",
+      apply: "build",
+      transformIndexHtml: {
+        order: "post",
+        handler(_html, { bundle, chunk }) {
+          // The entry loads the app with `import()`, so it can say so if the app fails to load. Without
+          // these hints the browser finds the app's files only after the entry has run: one more round trip.
+          if (!bundle || !chunk) return [];
+          const app = chunk.dynamicImports
+            .map((fileName) => bundle[fileName])
+            .find((output) => output?.type === "chunk" && output.facadeModuleId?.endsWith("/src/main.tsx"));
+          if (app?.type !== "chunk") throw new Error("The web entry no longer imports src/main.tsx.");
+          const scripts = new Set<string>();
+          const styles = new Set<string>();
+          const visit = (fileName: string): void => {
+            const output = bundle[fileName];
+            if (output?.type !== "chunk" || scripts.has(fileName)) return;
+            scripts.add(fileName);
+            for (const css of output.viteMetadata?.importedCss ?? []) styles.add(css);
+            for (const imported of output.imports) visit(imported);
+          };
+          visit(app.fileName);
+          // The entry and its own imports are already in the page.
+          for (const loaded of [chunk.fileName, ...chunk.imports]) scripts.delete(loaded);
+          return [
+            // Fetched early but applied only when the app starts, so the splash still shows at once.
+            ...[...styles].map((href) => ({
+              tag: "link",
+              attrs: { rel: "preload", as: "style", href: `/${href}` },
+              injectTo: "head" as const,
+            })),
+            ...[...scripts].map((href) => ({
+              tag: "link",
+              attrs: { rel: "modulepreload", crossorigin: true, href: `/${href}` },
+              injectTo: "head" as const,
+            })),
+          ];
+        },
+      },
+    },
     react(),
     tailwindcss(),
   ],
