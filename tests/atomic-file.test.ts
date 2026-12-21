@@ -46,6 +46,18 @@ describe("writeFileAtomically", () => {
     }
   });
 
+  it("replaces a cache in one step without flushing it", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-atomic-cache-"));
+    const target = path.join(directory, "cache.json");
+    calls.length = 0;
+
+    await writeFileAtomically(target, "{}", { durable: false });
+
+    await expect(readFile(target, "utf8")).resolves.toBe("{}");
+    expect(await readdir(directory)).toEqual(["cache.json"]);
+    expect(calls).toEqual(["rename"]);
+  });
+
   it("removes the temporary file when the write fails", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-atomic-fail-"));
     // A directory at the target path makes the rename fail after the data is written.

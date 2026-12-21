@@ -104,7 +104,7 @@ export class ModelPricingService {
       this.pricing = models;
       this.cachedAt = this.now().getTime();
       this.loaded = true;
-      await writeFileAtomically(this.cacheFilePath, this.serializeCache()).catch(() => undefined);
+      await writeFileAtomically(this.cacheFilePath, this.serializeCache(), { durable: false }).catch(() => undefined);
     } catch {
       // Pricing is best-effort; stale cache (or none) still produces a report without cost.
     }
