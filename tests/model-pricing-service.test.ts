@@ -95,6 +95,23 @@ describe("ModelPricingService", () => {
     void cached;
   });
 
+  it("keeps fresh pricing in memory instead of reading the cache file for each report", async () => {
+    const directory = await tempDirectory();
+    const cacheFile = path.join(directory, "model-pricing.json");
+    const now = () => new Date("2026-09-03T12:00:00.000Z");
+    const service = createService({ directory, fetchModels: async () => OPENROUTER_PAYLOAD, now });
+    await service.ensureFresh();
+
+    // A file that changed under a fresh cache shows whether the service read it again.
+    const cached = JSON.parse(await readFile(cacheFile, "utf8"));
+    cached.cachedAt = "2026-09-03T12:00:01.000Z";
+    cached.models["openai/gpt-oss-120b"].inputPerMillionTokens = 99;
+    await writeFile(cacheFile, JSON.stringify(cached));
+    await service.ensureFresh();
+
+    expect(service.getPricing("openrouter", "openai/gpt-oss-120b")?.inputPerMillionTokens).toBe(1.5);
+  });
+
   it("keeps serving a stale cache when the fetch fails and retries only after the backoff", async () => {
     const directory = await tempDirectory();
     await writeFile(

@@ -93,8 +93,9 @@ export class ModelPricingService {
   }
 
   private async load(): Promise<void> {
+    if (this.isFresh()) return;
     await this.readCache();
-    if (this.loaded && this.now().getTime() - this.cachedAt < this.ttlMs) return;
+    if (this.isFresh()) return;
     if (this.now().getTime() - this.lastFetchAttemptAt < this.retryDelayMs) return;
     this.lastFetchAttemptAt = this.now().getTime();
     try {
@@ -107,6 +108,10 @@ export class ModelPricingService {
     } catch {
       // Pricing is best-effort; stale cache (or none) still produces a report without cost.
     }
+  }
+
+  private isFresh(): boolean {
+    return this.loaded && this.now().getTime() - this.cachedAt < this.ttlMs;
   }
 
   private async readCache(): Promise<void> {
