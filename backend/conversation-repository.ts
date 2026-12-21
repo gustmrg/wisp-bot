@@ -1458,6 +1458,16 @@ export class ConversationRepository {
     return this.enqueue(() => this.readQueuedMessages());
   }
 
+  /** One conversation's queued messages, oldest first, read through its index. */
+  async listQueuedMessagesFor(conversationId: string): Promise<QueuedMessage[]> {
+    return this.enqueue(async () =>
+      (await this.openStore()).readQueuedMessagesForConversation(conversationId).flatMap((value) => {
+        const message = normalizeQueuedMessage(value);
+        return message ? [message] : [];
+      }),
+    );
+  }
+
   /** Queues a message for an existing Wisp; with a `limit`, only while it has fewer waiting. */
   async addQueuedMessage(message: QueuedMessage, limit?: number): Promise<void> {
     await this.enqueue(async () => {
