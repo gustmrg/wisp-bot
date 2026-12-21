@@ -10,7 +10,7 @@ import {
   type HandlerEvent,
   type HandlerRouter,
 } from "../backend/handlers/guarded-handlers.js";
-import { RUNTIME_OPERATIONS } from "../backend/handlers/register-runtime-handlers.js";
+import { RUNTIME_OPERATIONS } from "../shared/runtime-operations.js";
 import type { StructuredLogger } from "../backend/structured-logger.js";
 import { type CallSocket, createCallClient } from "../client/call-link.js";
 import type { RemoteTransport } from "../client/remote-session.js";
