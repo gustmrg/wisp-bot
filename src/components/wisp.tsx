@@ -181,9 +181,9 @@ function assertNever(value: never): never {
  * crown lightens, and the underside deepens toward the same hue instead of washing out or turning gray. Occlusion
  * gathers along the lower edges and a faint sheen along the upper ones, so the trail looks as round as the body.
  *
- * Plush overlays fine fibers on that shading and, where the Wisp is big enough to show it, frays the edge: the
- * shaded surface stays on top, and only a displaced copy of it reaches past the silhouette, so the fur never
- * scrambles the shading inside.
+ * Plush overlays fine fibers on that shading and, where the Wisp is big enough to show it, softens the edge into
+ * fur: a band of faint hairs straddles the silhouette, densest on the edge and fading both ways, in the averaged
+ * color of the surface beside it. Averaging keeps the fur free of blotches, and the band keeps it off the face.
  */
 function DimensionalFinish({
   id,
@@ -260,26 +260,33 @@ function DimensionalFinish({
             <feBlend in2="lit" mode="soft-light" result="felted" />
             {fuzz > 0 ? (
               <>
-                <feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="3" seed="3" result="tufts" />
+                <feGaussianBlur in="SourceAlpha" stdDeviation=".9" />
+                <feComposite in="felted" operator="in" result="body" />
+                <feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="3" result="tufts" />
+                <feTurbulence type="fractalNoise" baseFrequency="2.6" numOctaves="1" seed="11" result="hair" />
+                <feColorMatrix
+                  in="hair"
+                  type="matrix"
+                  values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3 0 0 0 -1"
+                  result="hairs"
+                />
+                <feGaussianBlur in="SourceAlpha" stdDeviation={fuzz * 0.45} />
                 <feDisplacementMap
-                  in="felted"
                   in2="tufts"
-                  scale={fuzz * 1.4}
+                  scale={fuzz * 0.6}
                   xChannelSelector="R"
                   yChannelSelector="G"
+                  result="spread"
                 />
-                <feDisplacementMap
-                  in2="strands"
-                  scale={fuzz * 0.6}
-                  xChannelSelector="G"
-                  yChannelSelector="R"
-                  result="fringe"
-                />
-                <feGaussianBlur stdDeviation=".6" result="halo" />
+                <feComposite in="spread" in2="spread" operator="arithmetic" k1="-4" k2="4" result="band" />
+                <feComposite in="band" in2="hairs" operator="arithmetic" k1="1.3" />
+                <feGaussianBlur stdDeviation=".3" result="mask" />
+                <feGaussianBlur in="felted" stdDeviation={fuzz * 0.6} />
+                <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" />
+                <feComposite in2="mask" operator="in" result="fringe" />
                 <feMerge>
-                  <feMergeNode in="halo" />
+                  <feMergeNode in="body" />
                   <feMergeNode in="fringe" />
-                  <feMergeNode in="felted" />
                 </feMerge>
               </>
             ) : null}
@@ -312,6 +319,8 @@ function Wisp({
   const dimensional = finish === "soft-3d" || finish === "plush";
   const ring = dimensional && luminance(palette.base) > 0.8 ? null : palette.ring;
   const unit = 100 / pixels;
+  const ringWidth = Math.max(2.5, 1.2 * unit);
+  const fuzz = finish === "plush" && !small ? (large ? 5 : 3.5) : 0;
   const lineWidth = Math.max(3, 1.4 * unit);
   const lineColor = `light-dark(${palette.line.light}, ${palette.line.dark})`;
   const [faceX, faceY] = BODY_GEOMETRY[appearance.body].face;
@@ -338,17 +347,16 @@ function Wisp({
     >
       <defs>
         {dimensional ? (
-          <DimensionalFinish
-            id={id}
-            color={palette.base}
-            ink={ink}
-            plush={finish === "plush"}
-            fuzz={small ? 0 : large ? 5 : 3.5}
-          />
+          <DimensionalFinish id={id} color={palette.base} ink={ink} plush={finish === "plush"} fuzz={fuzz} />
         ) : null}
         {finish === "line" ? <OutlineMask id={`${id}-line`} appearance={appearance} width={lineWidth} /> : null}
-        {finish !== "line" && ring ? (
-          <OutlineMask id={`${id}-ring`} appearance={appearance} width={Math.max(2.5, 1.2 * unit)} />
+        {finish !== "line" && ring && !fuzz ? (
+          <OutlineMask id={`${id}-ring`} appearance={appearance} width={ringWidth} />
+        ) : null}
+        {ring && fuzz ? (
+          <filter id={`${id}-ring-soft`} x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation={ringWidth} />
+          </filter>
         ) : null}
         {finish === "soft-3d" && appearance.body === "cloud" && large ? (
           <filter id={`${id}-reflection`} x="-50%" y="-50%" width="200%" height="200%">
@@ -387,7 +395,12 @@ function Wisp({
                   <WispShapes appearance={appearance} extra={0} />
                 </g>
               ) : null}
-              {ring ? (
+              {ring && fuzz ? (
+                // Fur has no edge for a crisp ring to follow, so the ring becomes a soft glow behind it.
+                <g style={{ fill: ring, stroke: ring }} strokeLinejoin="round" filter={`url(#${id}-ring-soft)`}>
+                  <WispShapes appearance={appearance} extra={ringWidth * 2} />
+                </g>
+              ) : ring ? (
                 // Only one theme needs it: a near-black body on the dark background, a near-white one on the light.
                 <rect x="-20" y="-20" width="140" height="140" style={{ fill: ring }} mask={`url(#${id}-ring)`} />
               ) : null}
