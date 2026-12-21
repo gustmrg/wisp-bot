@@ -48,7 +48,10 @@ import type { ConversationRecord, ParticipantSession, WispRecord, WorkspaceRecor
 // Version 21 adds whether a Wisp dreams, and a table of where each Wisp's last
 // dream stopped reading; older writers leave both alone, and a Wisp they
 // create dreams.
-const STORE_VERSION = 21;
+// Version 22 adds indexes for what the schedulers read most: due scheduled
+// messages, jobs and triggers, and a trigger's events in order. Older writers
+// keep indexes up to date without knowing them.
+const STORE_VERSION = 22;
 const MIN_READER_VERSION = 12;
 /** The first layout whose job runs name their session files under the runtime-neutral folders. */
 const WISP_FOLDERS_VERSION = 12;
@@ -119,6 +122,23 @@ const MESSAGES_QUEUED_OUTGOING_INDEX = `
   CREATE INDEX IF NOT EXISTS messages_queued_outgoing
     ON messages (seq)
     WHERE type = 'outgoing' AND json_extract(body, '$.status') = 'queued';
+`;
+
+/**
+ * What the schedulers read most: due scheduled messages, jobs and triggers,
+ * soonest first, and a trigger's events newest first. Partial indexes match
+ * the schedulers' own conditions, so paused records cost nothing.
+ */
+const SCHEDULER_INDEXES = `
+  CREATE INDEX IF NOT EXISTS scheduled_messages_by_next_run ON scheduled_messages (next_run_at, seq);
+  CREATE INDEX IF NOT EXISTS scheduled_messages_by_conversation_next_run
+    ON scheduled_messages (conversation_id, next_run_at, seq);
+  CREATE INDEX IF NOT EXISTS jobs_due ON jobs (next_run_at, seq)
+    WHERE paused IS NULL AND next_run_at IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS triggers_due ON triggers (next_poll_at, seq)
+    WHERE paused IS NULL AND next_poll_at IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS trigger_events_by_trigger ON trigger_events (trigger_id, seq);
+  CREATE INDEX IF NOT EXISTS trigger_events_running ON trigger_events (seq) WHERE status = 'running';
 `;
 
 const MESSAGES_SCHEMA = `
@@ -776,7 +796,7 @@ export class ConversationStore {
       if (!jsonRecords)
         db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${DREAMS_SCHEMA}`);
       db.exec(`${MESSAGES_SCHEMA}${SEARCH_SCHEMA}`);
-      if (!jsonRecords) db.exec(MESSAGES_QUEUED_OUTGOING_INDEX);
+      if (!jsonRecords) db.exec(`${MESSAGES_QUEUED_OUTGOING_INDEX}${SCHEDULER_INDEXES}`);
       const store = new ConversationStore(db, jsonRecords);
       if (Number(version) < 2) store.upgradeFromVersion1();
       if (!jsonRecords) {
@@ -943,7 +963,7 @@ export class ConversationStore {
         this.db.exec(JSON_RECORD_TABLES.map((table) => `DROP TABLE IF EXISTS ${table};`).join("\n"));
         this.db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${DREAMS_SCHEMA}`);
         for (const column of MESSAGE_COLUMNS) this.db.exec(`ALTER TABLE messages ADD COLUMN ${column}`);
-        this.db.exec(MESSAGES_QUEUED_OUTGOING_INDEX);
+        this.db.exec(`${MESSAGES_QUEUED_OUTGOING_INDEX}${SCHEDULER_INDEXES}`);
         this.db.exec(`DROP TRIGGER IF EXISTS message_search_update; ${MESSAGE_SEARCH_UPDATE_TRIGGER}`);
         for (const record of Object.values(records.wisps)) this.putWisp(record);
         for (const record of Object.values(records.conversations)) this.putConversation(record);
@@ -1399,24 +1419,24 @@ export class ConversationStore {
       run.messageId ?? null,
       run.sessionFile ?? null,
     );
-    const stale = "job_id = ? AND seq NOT IN (SELECT seq FROM job_runs WHERE job_id = ? ORDER BY seq DESC LIMIT ?)";
-    const files = this.statement(`SELECT session_file FROM job_runs WHERE session_file IS NOT NULL AND ${stale}`)
-      .all(run.jobId, run.jobId, keep)
-      .map((row) => String(row.session_file));
-    this.statement(`DELETE FROM job_runs WHERE ${stale}`).run(run.jobId, run.jobId, keep);
-    return files;
+    return removedSessionFiles(
+      this.statement(
+        `DELETE FROM job_runs
+        WHERE job_id = ? AND seq NOT IN (SELECT seq FROM job_runs WHERE job_id = ? ORDER BY seq DESC LIMIT ?)
+        RETURNING session_file`,
+      ).all(run.jobId, run.jobId, keep),
+    );
   }
 
   /** Raw trigger records with pending event counts, soonest poll first; validated by the repository. */
   readTriggers(): unknown[] {
     if (this.jsonRecords) return [];
-    return this.db
-      .prepare(
-        `SELECT t.*,
-          (SELECT COUNT(*) FROM trigger_events e WHERE e.trigger_id = t.id AND e.status = 'pending') AS pending_event_count
-        FROM triggers t
-        ORDER BY t.next_poll_at IS NULL, t.next_poll_at, t.seq`,
-      )
+    return this.statement(
+      `SELECT t.*,
+        (SELECT COUNT(*) FROM trigger_events e WHERE e.trigger_id = t.id AND e.status = 'pending') AS pending_event_count
+      FROM triggers t
+      ORDER BY t.next_poll_at IS NULL, t.next_poll_at, t.seq`,
+    )
       .all()
       .map(triggerOf);
   }
@@ -1575,13 +1595,13 @@ export class ConversationStore {
       run.messageId ?? null,
       run.sessionFile ?? null,
     );
-    const stale =
-      "trigger_id = ? AND seq NOT IN (SELECT seq FROM trigger_runs WHERE trigger_id = ? ORDER BY seq DESC LIMIT ?)";
-    const files = this.statement(`SELECT session_file FROM trigger_runs WHERE session_file IS NOT NULL AND ${stale}`)
-      .all(run.triggerId, run.triggerId, keep)
-      .map((row) => String(row.session_file));
-    this.statement(`DELETE FROM trigger_runs WHERE ${stale}`).run(run.triggerId, run.triggerId, keep);
-    return files;
+    return removedSessionFiles(
+      this.statement(
+        `DELETE FROM trigger_runs
+        WHERE trigger_id = ? AND seq NOT IN (SELECT seq FROM trigger_runs WHERE trigger_id = ? ORDER BY seq DESC LIMIT ?)
+        RETURNING session_file`,
+      ).all(run.triggerId, run.triggerId, keep),
+    );
   }
 
   setInitialized(initialized: boolean): void {
@@ -1975,4 +1995,9 @@ export class ConversationStore {
     const row = this.statement("SELECT value FROM meta WHERE key = ?").get(key);
     return row ? String(row.value) : undefined;
   }
+}
+
+/** The session files of run records a `DELETE … RETURNING session_file` removed. */
+function removedSessionFiles(rows: ReadonlyArray<Record<string, unknown>>): string[] {
+  return rows.flatMap((row) => (row.session_file === null ? [] : [String(row.session_file)]));
 }
