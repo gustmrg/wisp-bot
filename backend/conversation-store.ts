@@ -141,6 +141,11 @@ const SCHEDULER_INDEXES = `
   CREATE INDEX IF NOT EXISTS trigger_events_running ON trigger_events (seq) WHERE status = 'running';
 `;
 
+/** A trigger with the number of events it has waiting, as `triggerOf` reads it. */
+const TRIGGER_SELECT = `SELECT t.*,
+    (SELECT COUNT(*) FROM trigger_events e WHERE e.trigger_id = t.id AND e.status = 'pending') AS pending_event_count
+  FROM triggers t`;
+
 const MESSAGES_SCHEMA = `
   CREATE TABLE IF NOT EXISTS messages (
     seq INTEGER PRIMARY KEY,
@@ -1431,13 +1436,41 @@ export class ConversationStore {
   /** Raw trigger records with pending event counts, soonest poll first; validated by the repository. */
   readTriggers(): unknown[] {
     if (this.jsonRecords) return [];
-    return this.statement(
-      `SELECT t.*,
-        (SELECT COUNT(*) FROM trigger_events e WHERE e.trigger_id = t.id AND e.status = 'pending') AS pending_event_count
-      FROM triggers t
-      ORDER BY t.next_poll_at IS NULL, t.next_poll_at, t.seq`,
-    )
+    return this.statement(`${TRIGGER_SELECT} ORDER BY t.next_poll_at IS NULL, t.next_poll_at, t.seq`)
       .all()
+      .map(triggerOf);
+  }
+
+  /** One raw trigger record with its pending event count. */
+  getTrigger(id: string): unknown {
+    if (this.jsonRecords) return undefined;
+    const row = this.statement(`${TRIGGER_SELECT} WHERE t.id = ?`).get(id);
+    return row === undefined ? undefined : triggerOf(row);
+  }
+
+  countTriggersForConversation(conversationId: string): number {
+    if (this.jsonRecords) return 0;
+    const row = this.statement("SELECT COUNT(*) AS count FROM triggers WHERE conversation_id = ?").get(conversationId);
+    return Number(row?.count ?? 0);
+  }
+
+  /** The soonest `next_poll_at` of an unpaused trigger, or null when none is scheduled. */
+  readNextTriggerPollAt(): string | null {
+    if (this.jsonRecords) return null;
+    const row = this.statement(
+      "SELECT MIN(next_poll_at) AS next_poll_at FROM triggers WHERE paused IS NULL AND next_poll_at IS NOT NULL",
+    ).get();
+    return typeof row?.next_poll_at === "string" ? row.next_poll_at : null;
+  }
+
+  /** Raw unpaused triggers due on or before `upTo`, soonest first. */
+  readDueTriggers(upTo: string): unknown[] {
+    if (this.jsonRecords) return [];
+    return this.statement(
+      `${TRIGGER_SELECT} WHERE t.paused IS NULL AND t.next_poll_at IS NOT NULL AND t.next_poll_at <= ?
+      ORDER BY t.next_poll_at, t.seq`,
+    )
+      .all(upTo)
       .map(triggerOf);
   }
 

@@ -1314,21 +1314,39 @@ export class ConversationRepository {
     return this.enqueue(() => this.readTriggers());
   }
 
+  /** One trigger with its pending event count, or undefined when it is gone or malformed. */
+  async getTrigger(id: string): Promise<Trigger | undefined> {
+    return this.enqueue(() => this.readTrigger(id));
+  }
+
+  /** Earliest `nextPollAt` among unpaused triggers, or null when none is scheduled. */
+  async getNextTriggerPollAt(): Promise<string | null> {
+    return this.enqueue(async () => (await this.openStore()).readNextTriggerPollAt());
+  }
+
+  /** Unpaused triggers due on or before `upTo` (UTC ISO timestamp), soonest first. */
+  async listDueTriggers(upTo: string): Promise<Trigger[]> {
+    return this.enqueue(async () =>
+      (await this.openStore()).readDueTriggers(upTo).flatMap((value) => {
+        const trigger = normalizeTrigger(value);
+        return trigger ? [trigger] : [];
+      }),
+    );
+  }
+
   /** Saves a new trigger for an existing Wisp that holds fewer than `limit`. */
   async addTrigger(trigger: Trigger, limit: number): Promise<void> {
     await this.enqueue(async () => {
       if (this.state.conversations[trigger.conversationId]?.chat.kind !== "wisp") {
         throw new WispBackendError("not_found", "The Wisp was not found.");
       }
-      const triggers = await this.readTriggers();
-      if (triggers.some(({ id }) => id === trigger.id)) {
+      const store = await this.openStore();
+      if (store.getTrigger(trigger.id) !== undefined) {
         throw new WispBackendError("already_exists", "This trigger already exists.");
       }
-      const held = triggers.filter((other) => other.conversationId === trigger.conversationId);
-      if (held.length >= limit) {
+      if (store.countTriggersForConversation(trigger.conversationId) >= limit) {
         throw new WispBackendError("invalid_request", "This Wisp already has too many triggers.");
       }
-      const store = await this.openStore();
       store.transaction(() => store.putTrigger(trigger));
     });
   }
@@ -1342,7 +1360,7 @@ export class ConversationRepository {
     change: (current: Trigger) => Trigger | null | undefined,
   ): Promise<Trigger | undefined> {
     return this.enqueue(async () => {
-      const current = (await this.readTriggers()).find((trigger) => trigger.id === id);
+      const current = await this.readTrigger(id);
       if (!current) return undefined;
       const next = change(current);
       if (next === undefined) return undefined;
@@ -1369,7 +1387,7 @@ export class ConversationRepository {
     maxPending = MAX_PENDING_TRIGGER_EVENTS,
   ): Promise<{ updated?: Trigger; queuedCount: number; droppedCount: number }> {
     return this.enqueue(async () => {
-      const current = (await this.readTriggers()).find((trigger) => trigger.id === id);
+      const current = await this.readTrigger(id);
       if (!current) return { queuedCount: 0, droppedCount: 0 };
       const next = change(current);
       if (!next) return { queuedCount: 0, droppedCount: 0 };
@@ -1570,6 +1588,11 @@ export class ConversationRepository {
       const run = normalizeJobRun(value);
       return run ? [run] : [];
     });
+  }
+
+  private async readTrigger(id: string): Promise<Trigger | undefined> {
+    const raw = (await this.openStore()).getTrigger(id);
+    return raw === undefined ? undefined : normalizeTrigger(raw);
   }
 
   private async readTriggers(): Promise<Trigger[]> {

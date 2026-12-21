@@ -505,9 +505,13 @@ describe("ConversationStore versions", () => {
     upgraded.readDueJobs("2026-09-01T00:00:00.000Z");
     upgraded.pruneTriggerEvents("trigger", 10);
     upgraded.resetRunningTriggerEvents();
+    upgraded.readNextTriggerPollAt();
+    upgraded.readDueTriggers("2026-09-01T00:00:00.000Z");
+    upgraded.getTrigger("trigger");
+    upgraded.countTriggersForConversation("one");
     const reads = prepare.mock.calls.map(([sql]) => sql);
     prepare.mockRestore();
-    expect(reads).toHaveLength(7);
+    expect(reads).toHaveLength(11);
     for (const sql of reads) {
       const parameters = Array.from(sql.matchAll(/\?/g), () => "x");
       const plan = (
@@ -516,7 +520,9 @@ describe("ConversationStore versions", () => {
         .map(({ detail }) => detail)
         .join("; ");
       // Scanning a partial index is fine; scanning a whole table, or sorting it, is not.
-      expect(plan, sql).not.toMatch(/SCAN (scheduled_messages|jobs|trigger_events)\b(?! USING)|TEMP B-TREE/);
+      expect(plan, sql).not.toMatch(
+        /SCAN (scheduled_messages|jobs|triggers|trigger_events|t|e)\b(?! USING)|TEMP B-TREE/,
+      );
     }
     upgraded.close();
   });
