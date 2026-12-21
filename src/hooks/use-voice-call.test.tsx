@@ -62,16 +62,43 @@ describe("useVoiceCall", () => {
     await act(() => result.current.start("atlas"));
     expect(startCall).toHaveBeenCalledWith({ conversationId: "atlas", language: "pt" });
     act(() => {
+      listener?.({ type: "caption", role: "user", text: "Oi", final: false });
+      listener?.({ type: "caption", role: "user", text: "Oi, tudo bem?", final: true });
       listener?.({ type: "state", state: "speaking" });
-      listener?.({ type: "caption", role: "wisp", text: "Oi!" });
+      listener?.({ type: "caption", role: "wisp", text: "Oi!", final: false });
+      listener?.({ type: "caption", role: "wisp", text: "Oi! Tudo certo.", final: true });
       listener?.({ type: "audio", generation: 1, pcm: new Uint8Array([1, 2]) });
     });
     expect(result.current.call).toMatchObject({
       conversationId: "atlas",
       state: "speaking",
-      caption: { role: "wisp", text: "Oi!" },
+      caption: { role: "wisp", text: "Oi! Tudo certo." },
+      transcript: [
+        { role: "user", text: "Oi, tudo bem?", final: true },
+        { role: "wisp", text: "Oi! Tudo certo.", final: true },
+      ],
     });
     expect(audio.opened[0]!.play).toHaveBeenCalledWith(1, new Uint8Array([1, 2]));
+
+    // A stale partial that turns out to be silence/echo is removed cleanly.
+    act(() => {
+      listener?.({ type: "caption", role: "user", text: "ruído", final: false });
+      listener?.({ type: "caption", role: "user", text: "", final: true });
+    });
+    expect(result.current.call?.transcript).toHaveLength(2);
+
+    // Non-fatal in-call errors appear and clear once the next reply starts.
+    act(() => {
+      listener?.({
+        type: "error",
+        error: { code: "unavailable", message: "Could not speak that reply.", retryable: true },
+      });
+    });
+    expect(result.current.error).toBe("Could not speak that reply.");
+    act(() => {
+      listener?.({ type: "state", state: "thinking" });
+    });
+    expect(result.current.error).toBeNull();
 
     act(() =>
       listener?.({

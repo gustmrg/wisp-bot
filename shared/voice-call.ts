@@ -43,7 +43,7 @@ export type CallClientMessage =
 export type CallServerEvent =
   | { type: "state"; state: CallState }
   | { type: "caption"; role: "user"; text: string; final: boolean }
-  | { type: "caption"; role: "wisp"; text: string }
+  | { type: "caption"; role: "wisp"; text: string; final?: boolean }
   /**
    * Controls the reply that is playing: `pause` and `resume` hold it while the
    * person may be interrupting, `stop` drops it, and `end` says no more audio

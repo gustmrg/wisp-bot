@@ -895,7 +895,7 @@ function ChatPanel({
           />
         </div>
       ) : null}
-      {voiceCall.error && !onCall ? (
+      {voiceCall.error ? (
         <div className="chat-composer flex-none px-3">
           <div
             role="alert"
@@ -912,6 +912,7 @@ function ChatPanel({
         <CallPill
           call={onCall}
           wispName={name}
+          level={voiceCall.level}
           onInterrupt={voiceCall.interrupt}
           onToggleMute={voiceCall.toggleMute}
           onEnd={voiceCall.end}

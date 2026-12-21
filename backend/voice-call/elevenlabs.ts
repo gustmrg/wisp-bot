@@ -9,6 +9,16 @@ const REALTIME_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 /** Predicts the end of a turn from what was said, so short pauses split fewer sentences than silence alone. */
 export const ELEVENLABS_STT_MODEL = "scribe_v3_live";
 export const ELEVENLABS_TTS_MODEL = "eleven_flash_v2_5";
+/**
+ * Conservative VAD and turn-prediction thresholds: ignore ambient noise
+ * (fans, typing, breathing) and give natural mid-sentence pauses more room
+ * without adding extra billing.
+ */
+export const ELEVENLABS_STT_VAD_THRESHOLD = "0.55";
+export const ELEVENLABS_STT_VAD_SILENCE_THRESHOLD_SECS = "2.0";
+export const ELEVENLABS_STT_MIN_SPEECH_DURATION_MS = "250";
+export const ELEVENLABS_STT_MIN_SILENCE_DURATION_MS = "250";
+export const ELEVENLABS_STT_END_OF_TURN_THRESHOLD = "0.92";
 const OPEN_TIMEOUT_MS = 10_000;
 const VOICES_TIMEOUT_MS = 15_000;
 /** ElevenLabs' largest page of voices; an account rarely has more than a page or two. */
@@ -60,6 +70,11 @@ export function elevenLabsSpeechToText(
         model_id: ELEVENLABS_STT_MODEL,
         audio_format: `pcm_${CALL_INPUT_SAMPLE_RATE}`,
         commit_strategy: "turn_prediction",
+        vad_threshold: ELEVENLABS_STT_VAD_THRESHOLD,
+        vad_silence_threshold_secs: ELEVENLABS_STT_VAD_SILENCE_THRESHOLD_SECS,
+        min_speech_duration_ms: ELEVENLABS_STT_MIN_SPEECH_DURATION_MS,
+        min_silence_duration_ms: ELEVENLABS_STT_MIN_SILENCE_DURATION_MS,
+        end_of_turn_threshold: ELEVENLABS_STT_END_OF_TURN_THRESHOLD,
         token,
       });
       if (options.language) params.set("language_code", options.language);
@@ -125,6 +140,11 @@ function openRealtime(
       if (type === "partial_transcript") onEvent({ type: "partial", text });
       else if (type === "committed_transcript") onEvent({ type: "committed", text });
       else if (typeof event.error === "string") logger?.warn("call_transcription_warning", { type });
+    });
+    socket.addEventListener("error", () => {
+      clearTimeout(timer);
+      if (!started) reject(unavailable());
+      else fail(new WispBackendError("unavailable", "The call lost its connection to ElevenLabs.", true));
     });
     socket.addEventListener("close", () => {
       clearTimeout(timer);

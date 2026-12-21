@@ -846,6 +846,27 @@
 }
 
 /* ---------- A voice call, in the composer's place ---------- */
+.call-transcript {
+  background: color-mix(in srgb, var(--card) 92%, var(--background));
+}
+.call-transcript-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  opacity: 0.45;
+}
+.call-transcript-dot-live {
+  background: var(--wisp, var(--blue));
+  opacity: 1;
+  animation: call-orb-breathe 1.2s ease-in-out infinite;
+}
+.call-transcript-speaker-wisp {
+  color: var(--wisp, var(--blue));
+}
+.call-transcript-partial {
+  opacity: 0.72;
+}
 .call-pill {
   background: var(--card);
   border: 1px solid color-mix(in srgb, var(--wisp, var(--blue)) 30%, var(--border));
@@ -878,7 +899,8 @@
   animation: call-orb-pulse 1.1s ease-out infinite;
 }
 .call-pill[data-state="thinking"] .call-orb,
-.call-pill[data-state="connecting"] .call-orb {
+.call-pill[data-state="connecting"] .call-orb,
+.call-pill[data-state="paused"] .call-orb {
   animation: call-orb-breathe 1.6s ease-in-out infinite;
 }
 .call-bars {
@@ -894,14 +916,20 @@
   border-radius: 2px;
   background: var(--wisp, var(--blue));
   opacity: 0.25;
+  transition: height 60ms linear;
 }
-.call-pill[data-state="listening"] .call-bars i {
+.call-pill[data-state="listening"] .call-bars i,
+.call-pill[data-state="paused"] .call-bars i {
   background: var(--foreground);
-  opacity: 0.55;
+  opacity: 0.6;
+}
+.call-pill[data-state="listening"] .call-bars:not([data-live-meter]) i {
   animation: call-level 1s ease-in-out infinite;
 }
 .call-pill[data-state="speaking"] .call-bars i {
   opacity: 1;
+}
+.call-pill[data-state="speaking"] .call-bars:not([data-live-meter]) i {
   animation: call-level 0.7s ease-in-out infinite;
 }
 .call-pill .call-bars[data-muted] i {
@@ -963,7 +991,8 @@
 @media (prefers-reduced-motion: reduce) {
   .call-orb,
   .call-orb::after,
-  .call-bars i {
+  .call-bars i,
+  .call-transcript-dot-live {
     animation: none !important;
   }
 }

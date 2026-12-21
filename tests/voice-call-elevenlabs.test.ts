@@ -68,6 +68,12 @@ describe("ElevenLabs speech-to-text", () => {
     expect(url.searchParams.get("token")).toBe("single-use");
     expect(url.searchParams.get("language_code")).toBe("pt");
     expect(url.searchParams.get("audio_format")).toBe("pcm_16000");
+    expect(url.searchParams.get("commit_strategy")).toBe("turn_prediction");
+    expect(url.searchParams.get("vad_threshold")).toBe("0.55");
+    expect(url.searchParams.get("vad_silence_threshold_secs")).toBe("2.0");
+    expect(url.searchParams.get("min_speech_duration_ms")).toBe("250");
+    expect(url.searchParams.get("min_silence_duration_ms")).toBe("250");
+    expect(url.searchParams.get("end_of_turn_threshold")).toBe("0.92");
     expect(url.href).not.toContain("eleven-key");
     expect(JSON.parse(sockets[0]!.sent[0]!)).toEqual({
       message_type: "input_audio_chunk",

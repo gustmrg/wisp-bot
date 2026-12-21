@@ -62,14 +62,15 @@ export interface CallSessionOptions {
 
 /**
  * While the Wisp speaks, words from the microphone pause it only when there are
- * two or more of them, or a stop word: single words in calls through a speaker
- * were mostly the Wisp's own voice or noise.
+ * two or more meaningful words, or a stop word: single words and short noise
+ * bursts in calls through a speaker were mostly the Wisp's own voice or noise.
  */
 const INTERRUPT_MIN_WORDS = 2;
+const INTERRUPT_MIN_CHARS = 5;
 /** A paused reply resumes when nothing new is heard for this long. */
-const RESUME_AFTER_MS = 1500;
+const RESUME_AFTER_MS = 1800;
 /** A turn this soon after the Wisp stopped speaking is checked against its reply for echo. */
-const ECHO_TAIL_MS = 3000;
+const ECHO_TAIL_MS = 3500;
 /** Most of the words of what was heard are in the reply: the microphone picked up the Wisp. */
 const ECHO_WORD_SHARE = 0.6;
 
@@ -92,8 +93,13 @@ const ACKNOWLEDGEMENT_WORDS: Record<string, ReadonlyArray<string>> = {
 
 interface Reply {
   generation: number;
-  /** Everything the Wisp said so far, to recognize its own voice in the microphone. */
+  /** Everything the Wisp wrote so far. */
   text: string;
+  /** Sentences sent to TTS so far, to recognize the Wisp's own voice in the microphone. */
+  spokenText: string;
+  /** Last live caption sent for this reply, so duplicates are skipped and aborts finalize cleanly. */
+  lastCaption: string;
+  captionFinalized: boolean;
   abort: AbortController;
   committedAt: number;
   audioSent: boolean;
@@ -123,6 +129,8 @@ export class CallSession {
   private resumeTimer: ReturnType<typeof setTimeout> | undefined;
   private state: CallState = "connecting";
   private ended = false;
+  private userCaptionOpen = false;
+  private lastUserPartial = "";
 
   constructor(options: CallSessionOptions) {
     this.options = options;
@@ -181,45 +189,67 @@ export class CallSession {
     else this.onCommitted(event.text);
   }
 
-  private onPartial(text: string): void {
-    if (!text.trim()) return;
-    this.options.client.send({ type: "caption", role: "user", text, final: false });
+  private onPartial(rawText: string): void {
+    const text = cleanTranscript(rawText);
+    const heard = words(text);
+    if (heard.length === 0) return;
+
     const reply = this.reply;
-    if (!reply?.audioSent || reply.doneAt !== undefined) return;
-    if (reply.pausedAt !== undefined) {
-      // Still talking: wait for them to finish before deciding.
+    const active = reply !== undefined && reply.doneAt === undefined;
+    const recent = reply?.doneAt !== undefined && this.now() - reply.doneAt < ECHO_TAIL_MS;
+    if ((active || recent) && echoes(heard, spokenSource(reply))) return;
+
+    if (reply?.audioSent && reply.doneAt === undefined) {
+      if (reply.pausedAt !== undefined) {
+        const changed = text !== this.lastUserPartial;
+        this.emitUserPartial(text);
+        // Only extend the wait while the transcript is actually progressing.
+        if (changed) this.armResume();
+        return;
+      }
+      const hasStopWord = heard.some((word) => this.stopWords.has(word));
+      const asked = reply.ended && /\?\s*$/.test(reply.text);
+      const onlyAcknowledgement = !asked && heard.every((word) => this.acknowledgements.has(word));
+      const enoughSpeech = heard.length >= INTERRUPT_MIN_WORDS && heard.join("").length >= INTERRUPT_MIN_CHARS;
+      if (!hasStopWord && (onlyAcknowledgement || !enoughSpeech)) return;
+      this.emitUserPartial(text);
+      reply.pausedAt = this.now();
+      this.options.client.send({ type: "playback", action: "pause", generation: reply.generation });
+      this.setState("paused");
       this.armResume();
       return;
     }
-    const heard = words(text);
-    if (heard.length < INTERRUPT_MIN_WORDS && !heard.some((word) => this.stopWords.has(word))) return;
-    if (echoes(heard, reply.text)) return;
-    reply.pausedAt = this.now();
-    this.options.client.send({ type: "playback", action: "pause", generation: reply.generation });
-    this.setState("paused");
-    this.armResume();
+
+    this.emitUserPartial(text);
   }
 
-  private onCommitted(text: string): void {
+  private onCommitted(rawText: string): void {
+    const text = cleanTranscript(rawText);
+    const heard = words(text);
     const reply = this.reply;
     const active = reply !== undefined && reply.doneAt === undefined;
-    if (!text.trim()) {
+    if (heard.length === 0) {
+      this.clearUserCaption();
       this.resume("silence");
       return;
     }
-    const heard = words(text);
     const recent = reply?.doneAt !== undefined && this.now() - reply.doneAt < ECHO_TAIL_MS;
-    if ((active || recent) && echoes(heard, reply.text)) {
+    if ((active || recent) && echoes(heard, spokenSource(reply))) {
+      this.clearUserCaption();
       this.resume("echo");
       return;
     }
     // After a reply that ends in a question, a "yes" answers it, even while its last words still play.
     const asked = active && reply.ended && /\?\s*$/.test(reply.text);
     if (active && !asked && heard.every((word) => this.acknowledgements.has(word))) {
+      this.userCaptionOpen = false;
+      this.lastUserPartial = "";
       this.options.client.send({ type: "caption", role: "user", text, final: true });
       this.resume("acknowledgement");
       return;
     }
+    this.userCaptionOpen = false;
+    this.lastUserPartial = "";
     this.options.client.send({ type: "caption", role: "user", text, final: true });
     if (active && heard.every((word) => this.stopWords.has(word))) {
       this.log("call_interrupted", { by: "stop_word" });
@@ -236,6 +266,9 @@ export class CallSession {
     const reply: Reply = {
       generation: ++this.generation,
       text: "",
+      spokenText: "",
+      lastCaption: "",
+      captionFinalized: false,
       abort: new AbortController(),
       committedAt: this.now(),
       audioSent: false,
@@ -249,17 +282,80 @@ export class CallSession {
   private async speak(reply: Reply, text: string): Promise<void> {
     const { signal } = reply.abort;
     const splitter = new SentenceSplitter();
-    try {
-      for await (const delta of this.options.turns.reply(text, signal)) {
-        if (signal.aborted) return;
-        reply.text += delta;
-        for (const sentence of splitter.push(delta)) await this.say(reply, sentence);
+    const emittedSentences: string[] = [];
+    const queue: string[] = [];
+    let producerDone = false;
+    let stopProducer = false;
+    let producerError: unknown;
+    let wakeConsumer: (() => void) | undefined;
+    const wake = (): void => {
+      const resolve = wakeConsumer;
+      wakeConsumer = undefined;
+      resolve?.();
+    };
+    const emitCaption = (final: boolean): void => {
+      if (signal.aborted || this.ended || reply.captionFinalized) return;
+      const preview = final ? "" : splitter.preview();
+      const caption = [...emittedSentences, ...(preview ? [preview] : [])].join(" ").trim();
+      if (!caption) return;
+      if (!final && caption === reply.lastCaption) return;
+      reply.lastCaption = caption;
+      if (final) reply.captionFinalized = true;
+      this.options.client.send({ type: "caption", role: "wisp", text: caption, final });
+    };
+
+    const produce = (async () => {
+      try {
+        for await (const delta of this.options.turns.reply(text, signal)) {
+          if (signal.aborted || stopProducer) return;
+          reply.text += delta;
+          for (const sentence of splitter.push(delta)) {
+            emittedSentences.push(sentence);
+            queue.push(sentence);
+            wake();
+          }
+          emitCaption(false);
+        }
+        if (signal.aborted || stopProducer) return;
+        for (const sentence of splitter.flush()) {
+          emittedSentences.push(sentence);
+          queue.push(sentence);
+          wake();
+        }
+        emitCaption(true);
+      } catch (error) {
+        producerError = error;
+      } finally {
+        producerDone = true;
+        wake();
       }
-      for (const sentence of splitter.flush()) await this.say(reply, sentence);
+    })();
+
+    const onAbort = (): void => wake();
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      for (;;) {
+        if (signal.aborted) return;
+        const sentence = queue.shift();
+        if (sentence !== undefined) {
+          await this.say(reply, sentence);
+          continue;
+        }
+        if (producerDone) break;
+        await new Promise<void>((resolve) => {
+          wakeConsumer = resolve;
+        });
+      }
+      await produce;
+      if (producerError !== undefined) throw producerError;
     } catch (error) {
+      stopProducer = true;
       if (signal.aborted) return;
+      emitCaption(true);
       this.options.logger?.warn("call_reply_failed", { generation: reply.generation });
       this.options.client.send({ type: "error", error: sanitizeBackendError(error) });
+    } finally {
+      signal.removeEventListener("abort", onAbort);
     }
     if (signal.aborted || this.reply !== reply) return;
     reply.ended = true;
@@ -274,7 +370,7 @@ export class CallSession {
   private async say(reply: Reply, sentence: string): Promise<void> {
     const { signal } = reply.abort;
     if (signal.aborted) return;
-    this.options.client.send({ type: "caption", role: "wisp", text: sentence });
+    reply.spokenText = reply.spokenText ? `${reply.spokenText} ${sentence}` : sentence;
     let carry: Uint8Array | undefined;
     for await (const chunk of this.options.tts.stream(sentence, signal)) {
       if (signal.aborted) return;
@@ -295,8 +391,22 @@ export class CallSession {
     }
   }
 
+  private emitUserPartial(text: string): void {
+    this.userCaptionOpen = true;
+    this.lastUserPartial = text;
+    this.options.client.send({ type: "caption", role: "user", text, final: false });
+  }
+
+  private clearUserCaption(): void {
+    if (!this.userCaptionOpen) return;
+    this.userCaptionOpen = false;
+    this.lastUserPartial = "";
+    this.options.client.send({ type: "caption", role: "user", text: "", final: true });
+  }
+
   private resume(reason: string): void {
     clearTimeout(this.resumeTimer);
+    if (reason === "timeout") this.clearUserCaption();
     const reply = this.reply;
     if (reply?.pausedAt === undefined || reply.doneAt !== undefined) return;
     this.log("call_resumed", { reason, pausedMs: this.now() - reply.pausedAt });
@@ -317,6 +427,10 @@ export class CallSession {
     reply.abort.abort();
     reply.doneAt = this.now();
     reply.pausedAt = undefined;
+    if (reply.lastCaption && !reply.captionFinalized) {
+      reply.captionFinalized = true;
+      this.options.client.send({ type: "caption", role: "wisp", text: reply.lastCaption, final: true });
+    }
     if (reply.audioSent) this.options.client.send({ type: "playback", action: "stop", generation: reply.generation });
   }
 
@@ -329,6 +443,22 @@ export class CallSession {
   private log(event: string, fields: Record<string, unknown>): void {
     this.options.logger?.info(event, fields);
   }
+}
+
+function spokenSource(reply: Reply | undefined): string {
+  if (!reply) return "";
+  return reply.spokenText || reply.text;
+}
+
+/**
+ * Removes parenthesized and bracketed audio-event tags Scribe emits for
+ * non-speech sounds (e.g. "(keyboard clicking)", "[laughter]", "(respiração)").
+ */
+export function cleanTranscript(text: string): string {
+  return text
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function wordsFor(byLanguage: Record<string, ReadonlyArray<string>>, language: string | undefined): Set<string> {

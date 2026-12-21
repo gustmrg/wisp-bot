@@ -10,12 +10,57 @@ export interface CallCaption {
   text: string;
 }
 
+export interface CallTranscriptEntry {
+  id: number;
+  role: "user" | "wisp";
+  text: string;
+  final: boolean;
+}
+
 export interface VoiceCallView {
   conversationId: string;
   state: CallState;
   muted: boolean;
   startedAt: number;
   caption: CallCaption | null;
+  transcript: ReadonlyArray<CallTranscriptEntry>;
+}
+
+const MAX_LIVE_TRANSCRIPT_ENTRIES = 60;
+
+/**
+ * Updates the live call transcript from a caption event: partial captions update
+ * the speaker's active entry in place, final captions settle it, and an empty
+ * final caption removes a discarded partial (silence or echo).
+ */
+export function applyCallCaption(
+  transcript: ReadonlyArray<CallTranscriptEntry>,
+  update: Extract<CallUpdate, { type: "caption" }>,
+  nextId: () => number,
+): ReadonlyArray<CallTranscriptEntry> {
+  const final = update.role === "user" ? update.final : (update.final ?? true);
+  const text = update.text.trim();
+  let activeIndex = -1;
+  for (let index = transcript.length - 1; index >= 0; index--) {
+    const entry = transcript[index]!;
+    if (entry.role === update.role && !entry.final) {
+      activeIndex = index;
+      break;
+    }
+  }
+  if (!text) {
+    if (final && activeIndex >= 0) {
+      return [...transcript.slice(0, activeIndex), ...transcript.slice(activeIndex + 1)];
+    }
+    return transcript;
+  }
+  if (activeIndex >= 0) {
+    const next = [...transcript];
+    next[activeIndex] = { ...transcript[activeIndex]!, text, final };
+    return next;
+  }
+  const appended = [...transcript, { id: nextId(), role: update.role, text, final }];
+  return appended.length > MAX_LIVE_TRANSCRIPT_ENTRIES ? appended.slice(-MAX_LIVE_TRANSCRIPT_ENTRIES) : appended;
 }
 
 export interface VoiceCallOptions {
@@ -45,6 +90,7 @@ export function useVoiceCall(options: VoiceCallOptions) {
   latest.current = options;
   // Bumped when a call ends, so a start still opening the microphone gives up.
   const attempt = useRef(0);
+  const nextCaptionId = useRef(1);
   // From the press of the call button until the call ends.
   const live = useRef(false);
   useScreenWakeLock(call !== null);
@@ -70,10 +116,20 @@ export function useVoiceCall(options: VoiceCallOptions) {
           current.control(update.action, update.generation);
           return;
         case "state":
+          if (update.state === "speaking" || update.state === "thinking") setError(null);
           setCall((view) => (view ? { ...view, state: update.state } : view));
           return;
         case "caption":
-          setCall((view) => (view ? { ...view, caption: { role: update.role, text: update.text } } : view));
+          setCall((view) => {
+            if (!view) return view;
+            const transcript = applyCallCaption(view.transcript, update, () => nextCaptionId.current++);
+            const latestEntry = transcript.at(-1);
+            return {
+              ...view,
+              transcript,
+              caption: latestEntry ? { role: latestEntry.role, text: latestEntry.text } : null,
+            };
+          });
           return;
         case "error":
           setError(update.error.message);
@@ -103,7 +159,14 @@ export function useVoiceCall(options: VoiceCallOptions) {
       setError(null);
       live.current = true;
       const started = ++attempt.current;
-      setCall({ conversationId, state: "connecting", muted: false, startedAt: Date.now(), caption: null });
+      setCall({
+        conversationId,
+        state: "connecting",
+        muted: false,
+        startedAt: Date.now(),
+        caption: null,
+        transcript: [],
+      });
       let opened: CallAudio;
       try {
         opened = await openCallAudio({

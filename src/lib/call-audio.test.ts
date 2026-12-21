@@ -78,34 +78,60 @@ describe("CallPlayer", () => {
     expect(reports).toEqual(["started:1", "started:2"]);
   });
 
-  it("holds a paused reply where it is and says a reply without audio finished at once", () => {
+  it("holds a paused reply where it is, resumes on a new generation, and says a reply without audio finished at once", () => {
     const { player, output, reports, chunk } = createPlayer();
     player.play(1, chunk);
 
     player.control("pause", 1);
     expect(output.state).toBe("suspended");
     expect(player.speaking).toBe(false);
-    player.control("resume", 1);
+    player.play(2, chunk);
     expect(output.state).toBe("running");
 
-    player.control("stop", 1);
-    player.control("end", 2);
-    expect(reports).toEqual(["started:1", "idle:2"]);
+    player.control("pause", 2);
+    player.control("resume", 2);
+    expect(output.state).toBe("running");
+
+    player.control("stop", 2);
+    player.control("end", 3);
+    expect(reports).toEqual(["started:1", "started:2", "idle:3"]);
   });
 });
 
 describe("Ducker", () => {
-  it("lowers the Wisp only while the person keeps talking over it, and brings it back after a quiet second", () => {
+  it("lowers the Wisp only while sustained speech exceeds the threshold, and brings it back after silence", () => {
     const ducker = new Ducker();
 
-    expect(ducker.update(-20, true, 0)).toBeUndefined();
-    expect(ducker.update(-20, true, 40)).toBeUndefined();
-    expect(ducker.update(-20, true, 60)).toBe(0.2);
-    expect(ducker.update(-60, true, 500)).toBeUndefined();
-    expect(ducker.update(-60, true, 1100)).toBe(1);
-    // A short sound is not speech.
-    expect(ducker.update(-20, true, 2000)).toBeUndefined();
-    expect(ducker.update(-60, true, 2020)).toBeUndefined();
-    expect(ducker.update(-20, false, 3000)).toBeUndefined();
+    // Brief transients (keyboard tap, click, breath) stay below the hold time and never duck.
+    expect(ducker.update(-18, true, 0)).toBeUndefined();
+    expect(ducker.update(-18, true, 120)).toBeUndefined();
+    expect(ducker.update(-55, true, 140)).toBeUndefined();
+
+    // Sustained speech ducks once it crosses the hold duration and releases after quiet.
+    expect(ducker.update(-18, true, 500)).toBeUndefined();
+    expect(ducker.update(-18, true, 680)).toBe(0.25);
+    expect(ducker.update(-55, true, 1000)).toBeUndefined();
+    expect(ducker.update(-55, true, 1500)).toBe(1);
+
+    expect(ducker.update(-18, false, 2000)).toBeUndefined();
+  });
+
+  it("adapts its threshold to steady background noise so fans or room hum do not duck playback", () => {
+    const ducker = new Ducker();
+
+    // Steady -30 dB ambient fan noise while listening raises the noise floor smoothly.
+    for (let tick = 0; tick < 120; tick++) {
+      expect(ducker.update(-30, false, tick * 20)).toBeUndefined();
+    }
+    expect(ducker.thresholdDb).toBeGreaterThan(-20);
+
+    // The same ambient level while the Wisp speaks never ducks it.
+    expect(ducker.update(-24, true, 3000)).toBeUndefined();
+    expect(ducker.update(-24, true, 3300)).toBeUndefined();
+
+    // Actual speech clearly above the room's noise floor still ducks it.
+    expect(ducker.update(-10, true, 3400)).toBeUndefined();
+    expect(ducker.update(-10, true, 3600)).toBe(0.25);
+    expect(ducker.reset()).toBe(1);
   });
 });

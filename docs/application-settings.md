@@ -195,18 +195,23 @@ list and its samples are the same as in **Settings → Voice input**. **Default*
 uses the voice chosen there. The Wisp keeps its voice on every device, and its
 template does not include it.
 
-During a call, a pill takes the composer's place. It shows what was last said,
-whether the Wisp is listening, working, or speaking, and how long the call has
-lasted, with buttons to stop the Wisp's reply, mute the microphone, and end
-the call. What you say joins the conversation as a message marked **Voice**,
-and the Wisp's replies are kept as usual, so the call can go on in text
-afterwards. A task the Wisp starts keeps running if you stop its reply or end
-the call.
+During a call, a collapsible **Live transcript** panel and a call pill take the
+composer's place. The live transcript streams both what you say and the Wisp's
+reply as they happen, labeled with **You** and the Wisp's name. The pill shows
+whether the Wisp is listening, working, speaking, or paused, a live audio level
+meter, and how long the call has lasted, with buttons to stop the Wisp's reply,
+mute the microphone, and end the call. What you say joins the conversation as a
+message marked **Voice**, and the Wisp's replies are kept as usual, so the full
+transcript stays in the conversation after the call ends and can continue in
+text. A task the Wisp starts keeps running if you stop its reply or end the
+call.
 
-When you talk over the Wisp, it lowers its voice at once and pauses. A short
-"yes" or "ok" lets it go on; anything else stops it and becomes your next
-message. Opening another conversation ends the call. In the browser app,
-calls need HTTPS, like voice input.
+When you talk over the Wisp, the call adapts to room noise to avoid cutting out
+on fans, typing, or short sounds. Short acknowledgements ("yes", "ok", "uhum")
+let the Wisp keep speaking without cutting its audio; a stop word or sustained
+speech pauses it and either stops the reply or sends your next message. Opening
+another conversation ends the call. In the browser app, calls need HTTPS, like
+voice input.
 
 ## Storage
 

@@ -322,7 +322,12 @@ describe("Wisp server", () => {
     );
 
     expect(events).toContainEqual({ type: "caption", role: "user", text: "Hello from a fake call.", final: true });
-    expect(events).toContainEqual({ type: "caption", role: "wisp", text: "Fake response to: Hello from a fake call." });
+    expect(events).toContainEqual({
+      type: "caption",
+      role: "wisp",
+      text: "Fake response to: Hello from a fake call.",
+      final: true,
+    });
     expect(frames.length).toBeGreaterThan(0);
     expect(frames[0]!.readUInt32LE(0)).toBe(1);
     const page = await rpc<{ messages: TextMessage[] }>(harness.server, credentials, "getConversationMessages", {
