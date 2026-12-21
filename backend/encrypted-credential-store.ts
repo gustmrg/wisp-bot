@@ -86,6 +86,11 @@ export class EncryptedCredentialStore implements CredentialStore {
     return credential ? structuredClone(credential) : undefined;
   }
 
+  /** Inspect a single decrypted snapshot without caching plaintext between requests. */
+  async inspect(visit: (providerId: string, credential: Readonly<Credential>) => void): Promise<void> {
+    for (const [providerId, credential] of Object.entries(await this.readAll())) visit(providerId, credential);
+  }
+
   async list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
     throwIfAborted(options);
     return Object.entries(await this.readAll()).map(([providerId, credential]) => ({
