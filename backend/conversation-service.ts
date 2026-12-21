@@ -704,8 +704,8 @@ export class ConversationService {
   async deliverNextQueued(conversationId: string, onTaken: () => void): Promise<QueuedMessage | undefined> {
     // In a circle, a message can pass one that waits for a member who is busy.
     const listCandidates = async () =>
-      (await this.repository.listQueuedMessages()).filter(
-        (queued) => queued.conversationId === conversationId && this.registry.canTake(conversationId, queued.text),
+      (await this.repository.listQueuedMessagesFor(conversationId)).filter((queued) =>
+        this.registry.canTake(conversationId, queued.text),
       );
     let candidates = await listCandidates();
     if (!candidates.length) return undefined;

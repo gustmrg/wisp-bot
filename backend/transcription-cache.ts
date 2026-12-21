@@ -72,7 +72,7 @@ export class TranscriptionCache {
     const file = this.fileFor(key);
     const name = path.basename(file);
     const payload = JSON.stringify({ text });
-    await writeFileAtomically(file, payload);
+    await writeFileAtomically(file, payload, { durable: false });
     const usedAt = this.now();
     const time = new Date(usedAt);
     await utimes(file, time, time).catch(() => undefined);

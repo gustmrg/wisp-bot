@@ -52,6 +52,9 @@ function open() {
     PRAGMA temp_store = MEMORY;
     PRAGMA cache_size = -8192;
   \`);
+  try {
+    connection.exec("PRAGMA mmap_size = 67108864");
+  } catch {}
   return connection;
 }
 parentPort.on("message", ({ id, query, limit, scope }) => {
@@ -243,8 +246,8 @@ function matchRange(text: string, needles: ReadonlyArray<string>): [number, numb
     found = [at, at + target.length];
   }
   if (!found) return undefined;
-  const start = origin[found[0]]!;
-  const last = origin[found[1] - 1]!;
+  const start = origin ? origin[found[0]]! : found[0];
+  const last = origin ? origin[found[1] - 1]! : found[1] - 1;
   return [start, last + (text.codePointAt(last)! > 0xffff ? 2 : 1)];
 }
 
@@ -254,19 +257,42 @@ function excerpt(text: string, from: number, until: number): string {
   return `${from > 0 ? "…" : ""}${body}${to < text.length ? "…" : ""}`;
 }
 
-// Case- and accent-folded text, with the original index of each folded unit.
-function fold(text: string): { folded: string; origin: number[] } {
-  let folded = "";
+/**
+ * Case- and accent-folded text, with the original index of each folded unit;
+ * `origin` is undefined when every unit kept its index. ASCII needs only
+ * lowercasing, so it is folded a run at a time and only other characters pay
+ * for normalization.
+ */
+function fold(text: string): { folded: string; origin: number[] | undefined } {
+  if (!NON_ASCII.test(text)) return { folded: text.toLowerCase(), origin: undefined };
+  const pieces: string[] = [];
   const origin: number[] = [];
+  const foldedChars = new Map<string, string>();
   let index = 0;
-  for (const char of text) {
-    const piece = char
-      .normalize("NFD")
-      .replace(/\p{Mn}/gu, "")
-      .toLowerCase();
+  while (index < text.length) {
+    ASCII_RUN.lastIndex = index;
+    const run = ASCII_RUN.exec(text)?.[0];
+    if (run) {
+      pieces.push(run.toLowerCase());
+      for (let unit = 0; unit < run.length; unit += 1) origin.push(index + unit);
+      index += run.length;
+      continue;
+    }
+    const char = String.fromCodePoint(text.codePointAt(index)!);
+    let piece = foldedChars.get(char);
+    if (piece === undefined) {
+      piece = char
+        .normalize("NFD")
+        .replace(/\p{Mn}/gu, "")
+        .toLowerCase();
+      foldedChars.set(char, piece);
+    }
     for (let unit = 0; unit < piece.length; unit += 1) origin.push(index);
-    folded += piece;
+    pieces.push(piece);
     index += char.length;
   }
-  return { folded, origin };
+  return { folded: pieces.join(""), origin };
 }
+
+const NON_ASCII = /[^\0-\x7f]/;
+const ASCII_RUN = /[\0-\x7f]+/y;

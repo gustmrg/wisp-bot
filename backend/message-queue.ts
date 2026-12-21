@@ -13,7 +13,10 @@ import { normalizeScheduledOrigin } from "./conversation-normalizer.js";
 import type { StructuredLogger } from "./structured-logger.js";
 
 export interface MessageQueueOptions {
-  repository: Pick<ConversationRepository, "listQueuedMessages" | "addQueuedMessage" | "changeQueuedMessage">;
+  repository: Pick<
+    ConversationRepository,
+    "listQueuedMessages" | "listQueuedMessagesFor" | "addQueuedMessage" | "changeQueuedMessage"
+  >;
   /** Whether the Wisp can take a message now; see `AgentRegistry.isAvailable`. */
   isAvailable: (conversationId: string) => boolean;
   /** Whether the next message can start before the one before it ends, as in a circle. */
@@ -127,9 +130,7 @@ export class MessageQueue {
   async send(conversationId: string, text: string): Promise<MessageQueueView> {
     const rest = this.startNewTopic ? newTopicMessage(text) : undefined;
     if (rest === undefined) return this.enqueue(conversationId, text);
-    const waiting = (await this.repository.listQueuedMessages()).some(
-      (message) => message.conversationId === conversationId,
-    );
+    const waiting = (await this.repository.listQueuedMessagesFor(conversationId)).length > 0;
     if (waiting)
       throw new WispBackendError("invalid_request", "Wait for the Wisp to finish before starting a new topic.");
     await this.startNewTopic!(conversationId);
@@ -153,9 +154,7 @@ export class MessageQueue {
     const previous = this.steering.get(conversationId) ?? Promise.resolve();
     const pass = previous.then(async () => {
       if (this.disposed || this.isAvailable(conversationId)) return;
-      const waiting = (await this.repository.listQueuedMessages()).filter(
-        (message) => message.conversationId === conversationId,
-      );
+      const waiting = await this.repository.listQueuedMessagesFor(conversationId);
       let offered = false;
       for (const message of waiting) {
         if (this.followUps.has(message.id)) continue;
@@ -266,10 +265,10 @@ export class MessageQueue {
 
   private async forgetFollowUps(conversationId: string): Promise<void> {
     if (!this.followUps.size) return;
-    const waiting = await this.repository.listQueuedMessages();
+    const waiting = await this.repository.listQueuedMessagesFor(conversationId);
     let forgot = false;
     for (const message of waiting) {
-      if (message.conversationId === conversationId && this.followUps.delete(message.id)) forgot = true;
+      if (this.followUps.delete(message.id)) forgot = true;
     }
     if (forgot) this.refresh();
   }

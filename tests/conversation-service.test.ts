@@ -304,7 +304,7 @@ describe("ConversationService with a decision model", () => {
       createdAt: "2026-10-06T12:00:01.000Z",
     });
 
-    const listSpy = vi.spyOn(repository, "listQueuedMessages");
+    const listSpy = vi.spyOn(repository, "listQueuedMessagesFor");
     const delivered = await service.deliverNextQueued("one", () => undefined);
     expect(delivered?.id).toBe("q-2");
     expect(listSpy).toHaveBeenCalledTimes(1);

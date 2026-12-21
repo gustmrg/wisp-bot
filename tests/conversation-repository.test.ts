@@ -1049,6 +1049,7 @@ describe("ConversationRepository", () => {
       repository.addQueuedMessage({ id: "q3", conversationId: "atlas", text: "Third", createdAt: t2 }, 2),
     ).rejects.toMatchObject({ code: "invalid_request" });
     await repository.addQueuedMessage({ id: "q-nova", conversationId: "nova", text: "Other", createdAt: t1 }, 2);
+    expect((await repository.listQueuedMessagesFor("atlas")).map(({ id }) => id)).toEqual(["q1", "q2"]);
     await repository.changeQueuedMessage("q2", (current) => ({ ...current, text: "Second edited" }));
     const takenById = await repository.takeQueuedMessage(
       "atlas",
