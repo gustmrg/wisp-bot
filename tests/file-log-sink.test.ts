@@ -51,6 +51,33 @@ describe("FileLogSink", () => {
     });
   });
 
+  it("writes lines logged together in one append", async () => {
+    const { files, fs } = fsStub();
+    const append = vi.spyOn(fs, "appendFile");
+    const sink = new FileLogSink("/data/logs", { fs });
+
+    sink.info("first");
+    sink.warn("second");
+    sink.info("third");
+    await sink.flush();
+
+    expect(files.get("/data/logs/backend.log")).toBe("first\nsecond\nthird\n");
+    expect(append).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries to create the folder again after a failed attempt", async () => {
+    const { files, fs } = fsStub();
+    vi.spyOn(fs, "mkdir").mockRejectedValueOnce(new Error("busy"));
+    const sink = new FileLogSink("/data/logs", { fs });
+
+    sink.info("lost");
+    await sink.flush();
+    sink.info("kept");
+    await sink.flush();
+
+    expect(files.get("/data/logs/backend.log")).toBe("kept\n");
+  });
+
   it("drops lines instead of throwing when the filesystem fails", async () => {
     const fs: FileLogFs = {
       appendFile: async () => {
