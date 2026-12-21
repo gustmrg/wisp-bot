@@ -25,6 +25,10 @@ import type { StructuredLogger } from "./structured-logger.js";
 
 /** Timers pause while a laptop sleeps, so the clock is rechecked regularly. */
 const MAX_TIMER_DELAY_MS = 60_000;
+/** Plugin polls run at once when several triggers are due; each can take up to its timeout. */
+const MAX_CONCURRENT_POLLS = 4;
+/** How soon to look again when a due trigger is still being checked by another poll. */
+const BUSY_RECHECK_MS = 1_000;
 /** Timeout for a single deterministic plugin poll request. */
 export const TRIGGER_POLL_TIMEOUT_MS = 30_000;
 /** Timeout for a single unattended Wisp event run. */
@@ -65,6 +69,9 @@ export interface TriggerSchedulerOptions {
   repository: Pick<
     ConversationRepository,
     | "listTriggers"
+    | "getTrigger"
+    | "getNextTriggerPollAt"
+    | "listDueTriggers"
     | "addTrigger"
     | "changeTrigger"
     | "recordTriggerPoll"
@@ -125,6 +132,10 @@ export class TriggerScheduler {
   private readonly runTimeoutMs: number;
 
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** When the soonest unpaused trigger is due: null when none is, undefined when not known. */
+  private nextPollAtMs: number | null | undefined;
+  /** A published view about to be read, which changes made in the meantime share. */
+  private pendingChange: Promise<TriggersView> | undefined;
   private checking: Promise<void> = Promise.resolve();
   private readonly polling = new Map<string, AbortController>();
   private disposed = false;
@@ -162,7 +173,7 @@ export class TriggerScheduler {
   }
 
   async getTrigger(triggerId: string): Promise<Trigger> {
-    const trigger = (await this.repository.listTriggers()).find(({ id }) => id === triggerId);
+    const trigger = await this.repository.getTrigger(triggerId);
     if (!trigger) throw notFound();
     return trigger;
   }
@@ -321,21 +332,35 @@ export class TriggerScheduler {
     return updated;
   }
 
-  private async changed(): Promise<TriggersView> {
-    const view = await this.getView();
-    this.rearm(view.triggers);
-    this.onChanged(view);
-    return view;
+  /**
+   * Publishes the trigger list and re-arms the timer. Changes that land
+   * together, such as several polls finishing at once, share one read and
+   * one update.
+   */
+  private changed(): Promise<TriggersView> {
+    this.pendingChange ??= Promise.resolve().then(async () => {
+      this.pendingChange = undefined;
+      const view = await this.getView();
+      this.rearm(view.triggers);
+      this.onChanged(view);
+      return view;
+    });
+    return this.pendingChange;
   }
 
   private rearm(triggers: ReadonlyArray<Trigger>): void {
     const soonest = triggers.find((trigger) => trigger.nextPollAt && !trigger.paused);
-    if (!soonest?.nextPollAt) {
+    this.rearmAt(soonest?.nextPollAt ?? null);
+  }
+
+  private rearmAt(nextPollAt: string | null): void {
+    this.nextPollAtMs = nextPollAt === null ? null : Date.parse(nextPollAt);
+    if (this.nextPollAtMs === null || Number.isNaN(this.nextPollAtMs)) {
       if (this.timer !== undefined) clearTimeout(this.timer);
       this.timer = undefined;
       return;
     }
-    this.arm(Date.parse(soonest.nextPollAt) - this.now().getTime());
+    this.arm(this.nextPollAtMs - this.now().getTime());
   }
 
   private arm(delayMs: number): void {
@@ -354,19 +379,28 @@ export class TriggerScheduler {
     if (this.disposed) return;
     try {
       const now = this.now();
-      const due = (await this.repository.listTriggers()).filter(
-        (trigger) =>
-          !trigger.paused &&
-          trigger.nextPollAt !== undefined &&
-          Date.parse(trigger.nextPollAt) <= now.getTime() &&
-          !this.polling.has(trigger.id),
-      );
-      for (const trigger of due) {
-        if (this.disposed) return;
-        await this.pollOne(trigger);
+      const nowMs = now.getTime();
+      // The regular recheck before anything is due needs no read.
+      if (this.nextPollAtMs !== undefined && this.nextPollAtMs !== null && this.nextPollAtMs > nowMs) {
+        this.arm(this.nextPollAtMs - nowMs);
+        return;
       }
-      this.rearm(await this.repository.listTriggers());
+      const due = (await this.repository.listDueTriggers(now.toISOString())).filter(
+        (trigger) => !this.polling.has(trigger.id),
+      );
+      // Each poll may wait on a slow plugin, so a few run at once rather than one after another.
+      let next = 0;
+      const worker = async (): Promise<void> => {
+        while (next < due.length && !this.disposed) await this.pollOne(due[next++]!);
+      };
+      await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_POLLS, due.length) }, worker));
+      if (this.disposed) return;
+      const nextPollAt = await this.repository.getNextTriggerPollAt();
+      this.rearmAt(nextPollAt);
+      // Still due means another poll, such as Check now, holds it; its end re-arms the timer too.
+      if (nextPollAt !== null && Date.parse(nextPollAt) <= this.now().getTime()) this.arm(BUSY_RECHECK_MS);
     } catch (error) {
+      this.nextPollAtMs = undefined;
       this.warn("triggers_poll_loop_failed", error);
       this.arm(MAX_TIMER_DELAY_MS);
     }
@@ -513,7 +547,7 @@ export class TriggerScheduler {
 
   /** Claims and runs a single pending event for `triggerId`, returning whether more pending events remain. */
   private async drainOneEvent(triggerId: string, poolSignal: AbortSignal): Promise<boolean> {
-    const trigger = (await this.repository.listTriggers()).find(({ id }) => id === triggerId);
+    const trigger = await this.repository.getTrigger(triggerId);
     if (!trigger || trigger.paused) return false;
     const event = await this.repository.claimNextTriggerEvent(triggerId);
     if (!event) return false;
@@ -577,7 +611,7 @@ export class TriggerScheduler {
 
   private async hasMorePendingEvents(triggerId: string): Promise<boolean> {
     if (this.disposed) return false;
-    const latest = (await this.repository.listTriggers()).find(({ id }) => id === triggerId);
+    const latest = await this.repository.getTrigger(triggerId);
     return Boolean(latest && !latest.paused && (latest.pendingEventCount ?? 0) > 0);
   }
 

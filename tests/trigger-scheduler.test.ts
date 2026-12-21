@@ -12,7 +12,7 @@ import {
   MAX_CONSECUTIVE_RUN_FAILURES,
   TriggerScheduler,
 } from "../backend/trigger-scheduler.js";
-import { DEFAULT_TRIGGER_INTERVAL_MS, type TriggerEventRecord } from "../shared/triggers.js";
+import { DEFAULT_TRIGGER_INTERVAL_MS, type Trigger, type TriggerEventRecord } from "../shared/triggers.js";
 import { DEFAULT_WISP_APPEARANCE } from "../shared/wisp-appearance.js";
 
 const tempDirs: string[] = [];
@@ -77,7 +77,32 @@ async function flushUntil(predicate: () => Promise<boolean>, attempts = 40): Pro
   throw new Error("Timed out waiting for scheduler condition.");
 }
 
+function dueTrigger(id: string, nextPollAt: string): Trigger {
+  return {
+    id,
+    conversationId: "scout",
+    title: `Watch ${id}`,
+    pluginId: "linear",
+    triggerId: "linear_issue_updated",
+    config: {},
+    configSummary: "All issues",
+    intervalMs: DEFAULT_TRIGGER_INTERVAL_MS,
+    instructions: "Watch.",
+    skills: [],
+    tools: [],
+    bootstrapped: false,
+    state: "",
+    nextPollAt,
+    consecutivePollFailures: 0,
+    consecutiveRunFailures: 0,
+    runCount: 0,
+    createdAt: nextPollAt,
+    updatedAt: nextPollAt,
+  };
+}
+
 afterEach(async () => {
+  vi.useRealTimers();
   while (cleanups.length) await cleanups.pop()!();
   while (tempDirs.length) await rm(tempDirs.pop()!, { recursive: true, force: true });
 });
@@ -236,5 +261,84 @@ describe("TriggerScheduler", () => {
     const paused = await scheduler.getTrigger(created.id);
     expect(paused.paused?.reason).toBe("run_failures");
     expect(notices).toHaveLength(1);
+  });
+
+  it("polls due triggers a few at a time instead of one after another", async () => {
+    let started = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let finished = 0;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let fourStarted!: () => void;
+    const fourRunning = new Promise<void>((resolve) => {
+      fourStarted = resolve;
+    });
+    let allFinished!: () => void;
+    const allDone = new Promise<void>((resolve) => {
+      allFinished = resolve;
+    });
+    const { repo, scheduler } = await setup({
+      poll: async () => {
+        started += 1;
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        if (started === 4) fourStarted();
+        await released;
+        inFlight -= 1;
+        finished += 1;
+        if (finished === 6) allFinished();
+        return { cursor: "v1", events: [] };
+      },
+    });
+    for (let i = 0; i < 6; i += 1) await repo.addTrigger(dueTrigger(`t${i}`, "2026-12-07T11:59:00.000Z"), 10);
+
+    await scheduler.start();
+    await fourRunning;
+    expect(started).toBe(4);
+    release();
+    await allDone;
+
+    expect(maxInFlight).toBe(4);
+  });
+
+  it("skips reading triggers on a timer wake before the soonest one is due", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let polled!: () => void;
+    const firstPoll = new Promise<void>((resolve) => {
+      polled = resolve;
+    });
+    const { repo, scheduler, advance } = await setup({
+      poll: async () => {
+        polled();
+        return { cursor: "v1", events: [] };
+      },
+    });
+    await repo.addTrigger(dueTrigger("later", "2026-12-07T12:03:00.000Z"), 10);
+    const listDue = vi.spyOn(repo, "listDueTriggers");
+    const readNext = repo.getNextTriggerPollAt.bind(repo);
+    const armed = new Promise<void>((resolve) => {
+      vi.spyOn(repo, "getNextTriggerPollAt").mockImplementationOnce(async () => {
+        const next = await readNext();
+        resolve();
+        return next;
+      });
+    });
+
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await armed;
+    expect(listDue).toHaveBeenCalledTimes(1);
+
+    advance(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(listDue).toHaveBeenCalledTimes(1);
+
+    advance(120_000);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await firstPoll;
+    expect(listDue).toHaveBeenCalledTimes(2);
   });
 });
