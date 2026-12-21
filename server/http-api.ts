@@ -25,7 +25,7 @@ import type { StructuredLogger } from "../backend/structured-logger.js";
 import type { DeviceAuth } from "./device-auth.js";
 import { boundedString, HttpError, invalidRequest, unauthorized } from "./errors.js";
 import type { EventHub, HubEvent } from "./event-hub.js";
-import { readJsonBody, sendError, sendJson } from "./http-util.js";
+import { readJsonBody, sendCompressibleJson, sendError, sendJson } from "./http-util.js";
 import { serveWeb } from "./web-assets.js";
 
 /** Every authenticated device acts for the single owner, so approvals are shared between them. */
@@ -241,7 +241,7 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
     }
     if (!pathname.startsWith(`${REMOTE_API_PREFIX}/`)) {
       if (webRoot && (method === "GET" || method === "HEAD")) {
-        await serveWeb(response, webRoot, pathname, method === "HEAD");
+        await serveWeb(request, response, webRoot, pathname, method === "HEAD");
         return;
       }
       throw new HttpError(404, "not_found", "Not found.");
@@ -318,7 +318,12 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
       if (!listener) throw new HttpError(404, "not_found", "This server does not offer that operation.");
       const limit = operation === "transcribeAudio" ? AUDIO_BODY_LIMIT : DEFAULT_BODY_LIMIT;
       const payload = await readJsonBody(request, limit);
-      sendJson(response, 200, await caller.run({ deviceId }, () => listener(OWNER_EVENT, payload)));
+      await sendCompressibleJson(
+        request,
+        response,
+        200,
+        await caller.run({ deviceId }, () => listener(OWNER_EVENT, payload)),
+      );
       return;
     }
     if (path === WORKSPACE_UPLOAD_PATH && method === "POST" && options.uploadWorkspaceFile) {

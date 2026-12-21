@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { decodeRemoteJson, encodeRemoteJson } from "../shared/remote-codec.js";
 import { HttpError, invalidRequest } from "./errors.js";
+import { acceptedEncoding, compress, MIN_COMPRESSED_BYTES } from "./http-compression.js";
 
 export const DEFAULT_BODY_TIMEOUT_MS = 30_000;
 
@@ -55,6 +56,32 @@ export function sendJson(response: ServerResponse, status: number, body: unknown
     "X-Frame-Options": "DENY",
   });
   response.end(text);
+}
+
+/**
+ * Like `sendJson`, compressed when `request` accepts it and the body is large
+ * enough to gain from it, such as a page of messages read over SSH or HTTPS.
+ */
+export async function sendCompressibleJson(
+  request: IncomingMessage,
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+): Promise<void> {
+  const text = Buffer.from(encodeRemoteJson(body), "utf8");
+  const encoding = text.length >= MIN_COMPRESSED_BYTES ? acceptedEncoding(request) : undefined;
+  const compressed = encoding ? await compress(text, encoding, "dynamic").catch(() => undefined) : undefined;
+  const sent = compressed && compressed.length < text.length ? compressed : text;
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": sent.length,
+    ...(sent === compressed ? { "Content-Encoding": encoding } : {}),
+    Vary: "Accept-Encoding",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+  });
+  response.end(sent);
 }
 
 export function sendError(response: ServerResponse, error: HttpError): void {

@@ -303,7 +303,7 @@ describe("HTTP security hardening", () => {
     await writeFile(path.join(webRoot, "favicon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'></svg>");
 
     const server = createServer((req, res) => {
-      void serveWeb(res, webRoot, req.url ?? "/", req.method === "HEAD").catch((error: unknown) => {
+      void serveWeb(req, res, webRoot, req.url ?? "/", req.method === "HEAD").catch((error: unknown) => {
         if (res.headersSent) {
           res.destroy();
           return;

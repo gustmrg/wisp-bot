@@ -3,12 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
 import { StructuredLogger } from "../../backend/structured-logger.js";
 import { adminRequest } from "../../server/admin.js";
+import * as compression from "../../server/http-compression.js";
 import { MasterKeyEncryption } from "../../server/master-key.js";
 import { createWispServer, type WispServer } from "../../server/wisp-server.js";
 
@@ -23,6 +25,7 @@ interface Reply {
   status: number;
   headers: Record<string, string | string[] | undefined>;
   body: string;
+  raw: Buffer;
 }
 
 /** A raw request, so tests control Host, Origin, and cookies exactly as a browser would send them. */
@@ -38,18 +41,21 @@ function send(
         headers: { ...(options.body === undefined ? {} : { "Content-Type": "application/json" }), ...options.headers },
       },
       (response) => {
-        let body = "";
-        response.setEncoding("utf8");
-        response.on("data", (chunk: string) => {
-          body += chunk;
+        const chunks: Buffer[] = [];
+        response.on("error", reject);
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () => {
+          const raw = Buffer.concat(chunks);
+          resolve({ status: response.statusCode ?? 0, headers: response.headers, body: raw.toString("utf8"), raw });
         });
-        response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body }));
       },
     );
     request.on("error", reject);
     request.end(options.body === undefined ? undefined : JSON.stringify(options.body));
   });
 }
+
+const LARGE_SCRIPT = "export const greeting = 'hello from the app';\n".repeat(200);
 
 async function setup(options: { webRoot?: boolean; publicOrigin?: string } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "wisp-web-"));
@@ -60,6 +66,7 @@ async function setup(options: { webRoot?: boolean; publicOrigin?: string } = {})
   await writeFile(path.join(webRoot, "favicon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'></svg>");
   await writeFile(path.join(webRoot, "sw.js"), "self.addEventListener('fetch', () => {});");
   await writeFile(path.join(webRoot, "assets", "main-abc123.js"), "console.log('app');");
+  await writeFile(path.join(webRoot, "assets", "vendor-def456.js"), LARGE_SCRIPT);
   await writeFile(path.join(root, "secret.txt"), "outside the web root");
   const dataDirectory = path.join(root, "data");
   const server = await createWispServer({
@@ -110,6 +117,53 @@ describe("browser app", () => {
     expect((await send(server, { method: "HEAD", path: "/" })).body).toBe("");
     // The API is never shadowed by the app.
     expect((await send(server, { path: "/api/v1/server" })).status).toBe(401);
+  });
+
+  it("sends the complete original file when compression fails and retries on the next request", async () => {
+    const { server } = await setup();
+    const request = { path: "/assets/vendor-def456.js", headers: { "Accept-Encoding": "gzip", Connection: "close" } };
+    const compress = vi.spyOn(compression, "compress").mockRejectedValueOnce(new Error("Compression failed"));
+    try {
+      const fallback = await send(server, request);
+      expect(fallback.headers["content-encoding"]).toBeUndefined();
+      expect(fallback.body).toBe(LARGE_SCRIPT);
+      expect(gunzipSync((await send(server, request)).raw).toString()).toBe(LARGE_SCRIPT);
+    } finally {
+      compress.mockRestore();
+    }
+  });
+
+  it("compresses text files the browser accepts, and answers 304 for the version it has", async () => {
+    const { server } = await setup();
+    const brotli = await send(server, { path: "/assets/vendor-def456.js", headers: { "Accept-Encoding": "gzip, br" } });
+    expect(brotli.headers["content-encoding"]).toBe("br");
+    expect(brotli.headers.vary).toBe("Accept-Encoding");
+    expect(Number(brotli.headers["content-length"])).toBe(brotli.raw.length);
+    expect(brotliDecompressSync(brotli.raw).toString("utf8")).toBe(LARGE_SCRIPT);
+    // Served again from what the first request made.
+    const again = await send(server, { path: "/assets/vendor-def456.js", headers: { "Accept-Encoding": "br" } });
+    expect(again.raw.equals(brotli.raw)).toBe(true);
+
+    const gzipped = await send(server, {
+      path: "/assets/vendor-def456.js",
+      headers: { "Accept-Encoding": "gzip, br;q=0" },
+    });
+    expect(gzipped.headers["content-encoding"]).toBe("gzip");
+    expect(gunzipSync(gzipped.raw).toString("utf8")).toBe(LARGE_SCRIPT);
+    const plain = await send(server, { path: "/assets/vendor-def456.js" });
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(plain.body).toBe(LARGE_SCRIPT);
+    // Too small to gain from it.
+    const small = await send(server, { path: "/sw.js", headers: { "Accept-Encoding": "br" } });
+    expect(small.headers["content-encoding"]).toBeUndefined();
+
+    const index = await send(server, { path: "/" });
+    const etag = String(index.headers.etag);
+    const unchanged = await send(server, { path: "/", headers: { "If-None-Match": etag } });
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.body).toBe("");
+    expect(unchanged.headers["cache-control"]).toBe("no-cache");
+    expect((await send(server, { path: "/", headers: { "If-None-Match": 'W/"stale"' } })).status).toBe(200);
   });
 
   it("answers only the API without a web root", async () => {
