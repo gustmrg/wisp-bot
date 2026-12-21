@@ -1,13 +1,10 @@
+import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
 import { ArrowLeftIcon, CopyIcon, DownloadIcon, PlusIcon, SearchIcon, SendIcon, UploadIcon } from "@/components/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EnvironmentIcon } from "@/components/environment-icon";
 import { MarkdownView } from "@/components/markdown-view";
-import {
-  environmentPhase,
-  isEnvironmentConnected,
-  useSettingsEnvironment,
-} from "@/components/settings/settings-environment-selector";
+import { useSettingsEnvironment } from "@/components/settings/settings-environment-selector";
 import { ConfirmAction, SettingsCard, SettingsGroup } from "@/components/settings/settings-primitives";
 import { SettingsPanelTitle } from "@/components/settings/settings-scope";
 import { Button } from "@/components/ui/button";

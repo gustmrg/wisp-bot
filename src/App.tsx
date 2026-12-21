@@ -33,8 +33,6 @@ import { matchesShortcut, TOGGLE_SIDEBAR_SHORTCUT } from "@/lib/shortcuts";
 import { mainPanel } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import type { SettingsPluginId } from "@/lib/plugin-access";
-import { createWispFromTemplate } from "@/lib/create-wisp-from-template";
-import { uniqueWispName } from "@/lib/wisp-template-actions";
 import { rememberWorkspace, workspaceMemory } from "@/lib/workspace-memory";
 import { CHIEF_WISP } from "../shared/chief-wisp";
 import { LOCAL_CONNECTION_ID } from "../shared/connections";
@@ -725,25 +723,8 @@ function Workspace({
                 persistenceStatus={workspace.persistenceStatus}
                 persistenceError={workspace.persistenceError}
                 onPreferencesChange={workspace.updatePreferences}
-                onUseTemplate={({ template }) =>
-                  createWispFromTemplate(
-                    template,
-                    wisps.map(({ name }) => name),
-                    createWisp,
-                  )
-                }
-                onCustomizeTemplate={(entry) =>
-                  setTemplateToCustomize({
-                    ...entry,
-                    template: {
-                      ...entry.template,
-                      name: uniqueWispName(
-                        entry.template.name,
-                        wisps.map(({ name }) => name),
-                      ),
-                    },
-                  })
-                }
+                onCreateWisp={createWisp}
+                onCustomizeTemplate={setTemplateToCustomize}
               />
             </Suspense>
           ) : null}

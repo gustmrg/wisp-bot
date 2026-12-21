@@ -1,10 +1,9 @@
+import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  environmentPhase,
-  isEnvironmentConnected,
   SettingsEnvironmentContext,
   SettingsEnvironmentSelector,
   type SettingsEnvironmentContextValue,

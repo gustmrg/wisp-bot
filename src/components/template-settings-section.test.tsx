@@ -1,3 +1,4 @@
+import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -5,11 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_WISP_TEMPLATES } from "../../shared/builtin-wisp-templates";
 import type { ConnectionsView } from "../../shared/connections";
 import { parseWispTemplate, type WispTemplateEntry } from "../../shared/wisp-template";
-import {
-  environmentPhase,
-  isEnvironmentConnected,
-  SettingsEnvironmentContext,
-} from "@/components/settings/settings-environment-selector";
+import { SettingsEnvironmentContext } from "@/components/settings/settings-environment-selector";
 import { TemplateSettingsSection } from "./template-settings-section";
 
 const builtIns: WispTemplateEntry[] = BUILTIN_WISP_TEMPLATES.map(({ id, template }) => ({
