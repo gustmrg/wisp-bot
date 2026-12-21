@@ -106,7 +106,7 @@ export class DeviceAuth {
   }
 
   isLocal(deviceId: string): boolean {
-    const row = this.store.database.prepare("SELECT local FROM devices WHERE id = ?").get(deviceId) as
+    const row = this.store.statement("SELECT local FROM devices WHERE id = ?").get(deviceId) as
       | { local: number }
       | undefined;
     return row?.local === 1;
@@ -115,9 +115,9 @@ export class DeviceAuth {
   private storeCode(raw: string, ttlMs: number, local: boolean): number {
     const expiresAt = this.now() + ttlMs;
     this.store.transaction(() => {
-      this.store.database.prepare("DELETE FROM pairing_codes WHERE expires_at <= ?").run(this.now());
-      this.store.database
-        .prepare("INSERT INTO pairing_codes (hash, expires_at, local) VALUES (?, ?, ?)")
+      this.store.statement("DELETE FROM pairing_codes WHERE expires_at <= ?").run(this.now());
+      this.store
+        .statement("INSERT INTO pairing_codes (hash, expires_at, local) VALUES (?, ?, ?)")
         .run(hash(raw), expiresAt, local ? 1 : 0);
     });
     return expiresAt;
@@ -131,8 +131,8 @@ export class DeviceAuth {
     }
     const consumed = this.store.transaction(
       () =>
-        this.store.database
-          .prepare("DELETE FROM pairing_codes WHERE hash = ? AND expires_at > ? RETURNING local")
+        this.store
+          .statement("DELETE FROM pairing_codes WHERE hash = ? AND expires_at > ? RETURNING local")
           .get(hash(normalize(code)), now) as { local: number } | undefined,
     );
     if (!consumed) {
@@ -141,8 +141,8 @@ export class DeviceAuth {
     }
     const deviceId = randomUUID();
     const refreshToken = token();
-    this.store.database
-      .prepare(
+    this.store
+      .statement(
         "INSERT INTO devices (id, name, created_at, last_seen_at, refresh_hash, refresh_expires_at, local, transport) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
@@ -166,8 +166,8 @@ export class DeviceAuth {
     }
     const presentedDigest = hashDigest(refreshToken);
     const presented = presentedDigest.toString("hex");
-    const row = this.store.database
-      .prepare(
+    const row = this.store
+      .statement(
         "SELECT id, refresh_hash, refresh_expires_at, previous_refresh_hash, rotated_at, transport FROM devices WHERE refresh_hash = ? OR previous_refresh_hash = ?",
       )
       .get(presented, presented) as DeviceRow | undefined;
@@ -186,8 +186,8 @@ export class DeviceAuth {
     }
     const next = token();
     // The previous token stays the one first replaced, so a retry window never extends itself.
-    this.store.database
-      .prepare(
+    this.store
+      .statement(
         "UPDATE devices SET refresh_hash = ?, refresh_expires_at = ?, previous_refresh_hash = ?, rotated_at = ?, last_seen_at = ? WHERE id = ?",
       )
       .run(
@@ -217,20 +217,20 @@ export class DeviceAuth {
     }
     if ((this.lastSeen.get(entry.deviceId) ?? 0) + LAST_SEEN_INTERVAL_MS <= now) {
       this.lastSeen.set(entry.deviceId, now);
-      this.store.database
-        .prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?")
+      this.store
+        .statement("UPDATE devices SET last_seen_at = ? WHERE id = ?")
         .run(new Date(now).toISOString(), entry.deviceId);
     }
     return entry.deviceId;
   }
 
   isActive(deviceId: string): boolean {
-    return Boolean(this.store.database.prepare("SELECT 1 FROM devices WHERE id = ?").get(deviceId));
+    return Boolean(this.store.statement("SELECT 1 FROM devices WHERE id = ?").get(deviceId));
   }
 
   devices(): DeviceView[] {
-    const rows = this.store.database
-      .prepare(
+    const rows = this.store
+      .statement(
         "SELECT id, name, created_at AS createdAt, last_seen_at AS lastSeenAt, local FROM devices ORDER BY created_at",
       )
       .all() as unknown as Array<Omit<DeviceView, "local"> & { local: number }>;
@@ -239,7 +239,7 @@ export class DeviceAuth {
 
   /** Removes the device and ends its sessions, including open event streams. Resolves false when unknown. */
   revoke(deviceId: string): boolean {
-    const removed = this.store.database.prepare("DELETE FROM devices WHERE id = ?").run(deviceId).changes > 0;
+    const removed = this.store.statement("DELETE FROM devices WHERE id = ?").run(deviceId).changes > 0;
     for (const [key, entry] of this.accessTokens) if (entry.deviceId === deviceId) this.accessTokens.delete(key);
     this.lastSeen.delete(deviceId);
     if (removed) for (const listener of this.revokeListeners) listener(deviceId);

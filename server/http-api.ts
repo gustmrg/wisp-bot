@@ -24,7 +24,7 @@ import type { WorkspaceAttachment } from "../shared/workspace.js";
 import type { StructuredLogger } from "../backend/structured-logger.js";
 import type { DeviceAuth } from "./device-auth.js";
 import { boundedString, HttpError, invalidRequest, unauthorized } from "./errors.js";
-import { formatSseFrame, type EventHub, type HubEvent } from "./event-hub.js";
+import type { EventHub, HubEvent } from "./event-hub.js";
 import { readJsonBody, sendError, sendJson } from "./http-util.js";
 import { serveWeb } from "./web-assets.js";
 
@@ -166,13 +166,15 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
     failHostRequests(deviceId, "The device was revoked.");
   });
   let publicOrigin = options.publicOrigin;
+  /** Parsed once per change rather than on each of the several checks a request makes. */
+  let publicHostname = hostnameOfOrigin(publicOrigin);
   let webRoot = options.webRoot;
   let publicAccess: URL | undefined;
 
   /** The origin the browser sees for this request: the public HTTPS origin, or a loopback address. */
   const ownOrigin = (request: IncomingMessage): string => {
     const host = request.headers.host ?? "";
-    if (publicOrigin && hostNameOf(host) === new URL(publicOrigin).hostname) return publicOrigin;
+    if (publicOrigin && hostNameOf(host) === publicHostname) return publicOrigin;
     return `http://${host}`;
   };
 
@@ -375,7 +377,7 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
       response.write(text);
       if (response.writableLength > MAX_STREAM_BACKLOG_BYTES) response.destroy();
     };
-    const writeEvent = (event: HubEvent): void => write(formatSseFrame(event));
+    const writeEvent = (event: HubEvent): void => write(event.sseFrame);
     const writeResync = (): void => {
       const type: RemoteEventType = "resync";
       // Carries the current cursor so the client resumes from here after reloading.
@@ -484,9 +486,14 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
     setPublicAccess(access) {
       publicAccess = access ? new URL(access.publicOrigin) : undefined;
       publicOrigin = access?.publicOrigin ?? options.publicOrigin;
+      publicHostname = hostnameOfOrigin(publicOrigin);
       webRoot = access?.webRoot ?? options.webRoot;
     },
   };
+}
+
+function hostnameOfOrigin(origin: string | undefined): string | undefined {
+  return origin ? new URL(origin).hostname : undefined;
 }
 
 const ACCESS_COOKIE = "wisp_access";

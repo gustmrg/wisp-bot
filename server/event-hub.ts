@@ -7,18 +7,12 @@ export interface HubEvent {
   /** `<bootId>:<sequence>`, sent as the SSE event id. */
   id: string;
   type: RemoteEventType;
-  payload: unknown;
-  /** Lazily cached SSE wire frame shared across subscribers and replays. */
-  sseFrame?: string;
-}
-
-/**
- * Formats a `HubEvent` as an SSE frame and caches it on the event so multiple
- * connected subscribers and reconnecting replays serialize the payload once.
- */
-export function formatSseFrame(event: HubEvent): string {
-  event.sseFrame ??= `id: ${event.id}\nevent: ${event.type}\ndata: ${encodeRemoteJson(event.payload)}\n\n`;
-  return event.sseFrame;
+  /**
+   * The SSE wire frame, encoded once when the event is published and shared
+   * by every subscriber and replay. The payload itself is not kept: the
+   * buffer holds only what it sends.
+   */
+  sseFrame: string;
 }
 
 export interface EventSubscription {
@@ -30,12 +24,16 @@ export interface EventSubscription {
 }
 
 const DEFAULT_CAPACITY = 15_000;
+/** Most characters of frames buffered for replay, so a run of large events cannot hold unbounded memory. */
+const DEFAULT_MAX_BUFFERED_CHARACTERS = 32 * 1024 * 1024;
 
 /**
  * Orders every pushed event with one sequence and keeps the latest ones in
  * memory, so a client that reconnects after a short drop replays what it
  * missed. Anything older, or from before a restart, asks the client to
- * reload state, which the backend always holds in full.
+ * reload state, which the backend always holds in full. The buffer keeps at
+ * most `capacity` events and `maxBufferedCharacters` of their frames, always
+ * keeping the latest event.
  */
 export class EventHub {
   readonly bootId = randomUUID();
@@ -44,9 +42,13 @@ export class EventHub {
   private readonly slots: Array<HubEvent | undefined>;
   private head = 0;
   private count = 0;
+  private bufferedCharacters = 0;
   private readonly listeners = new Set<(event: HubEvent) => void>();
 
-  constructor(capacity = DEFAULT_CAPACITY) {
+  constructor(
+    capacity = DEFAULT_CAPACITY,
+    private readonly maxBufferedCharacters = DEFAULT_MAX_BUFFERED_CHARACTERS,
+  ) {
     this.capacity = Math.max(0, Math.floor(capacity));
     this.slots = new Array<HubEvent | undefined>(this.capacity);
   }
@@ -56,17 +58,23 @@ export class EventHub {
   }
 
   publish<T extends Exclude<RemoteEventType, "resync">>(type: T, payload: RemoteEventPayloads[T]): void {
-    const event: HubEvent = { id: `${this.bootId}:${++this.sequence}`, type, payload };
+    const id = `${this.bootId}:${++this.sequence}`;
+    const event: HubEvent = { id, type, sseFrame: `id: ${id}\nevent: ${type}\ndata: ${encodeRemoteJson(payload)}\n\n` };
     if (this.capacity > 0) {
-      if (this.count < this.capacity) {
-        this.slots[(this.head + this.count) % this.capacity] = event;
-        this.count++;
-      } else {
-        this.slots[this.head] = event;
-        this.head = (this.head + 1) % this.capacity;
-      }
+      if (this.count === this.capacity) this.dropOldest();
+      this.slots[(this.head + this.count) % this.capacity] = event;
+      this.count++;
+      this.bufferedCharacters += event.sseFrame.length;
+      while (this.bufferedCharacters > this.maxBufferedCharacters && this.count > 1) this.dropOldest();
     }
     for (const listener of this.listeners) listener(event);
+  }
+
+  private dropOldest(): void {
+    this.bufferedCharacters -= this.slots[this.head]!.sseFrame.length;
+    this.slots[this.head] = undefined;
+    this.head = (this.head + 1) % this.capacity;
+    this.count--;
   }
 
   /** Subscribes after `cursor`; without one, only new events are delivered. */
