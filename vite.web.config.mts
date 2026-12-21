@@ -65,6 +65,8 @@ export default defineConfig(({ command }) => ({
         }
         const file = path.join(options.dir!, "sw.js");
         const source = await readFile(file, "utf8");
+        /** A worker-only update also needs its own cache until installation succeeds. */
+        hash.update(source);
         const built = source
           .replace('const VERSION = "dev";', `const VERSION = ${JSON.stringify(hash.digest("hex").slice(0, 12))};`)
           .replace("const ASSETS = [];", `const ASSETS = ${JSON.stringify(assets)};`);

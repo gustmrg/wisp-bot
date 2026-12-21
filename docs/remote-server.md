@@ -728,7 +728,9 @@ The browser app is the same Wisp with a few differences:
   desktop app does after sleep. Going offline alone does not close it.
 - A service worker caches only the app's files, never conversations or API
   responses, so the app opens without a network and reconnects when it can.
-  A new server version is picked up on the next launch.
+  If the server takes longer than 750 ms to answer, the browser opens the
+  cached app when available. A late response updates the next launch.
+  Updates reuse unchanged app files from the previous version.
 
 ## HTTP API
 

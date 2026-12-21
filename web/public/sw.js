@@ -10,26 +10,44 @@ const ASSETS = [];
 const CACHE = `wisp-shell-${VERSION}`;
 // The splash shows the touch icon, so it must not depend on the network either.
 const ICONS = ["/apple-touch-icon.png", "/favicon.svg", "/icons/icon-256.png", "/icons/icon-512.png"];
-const SHELL = ["/", "/manifest.webmanifest", ...ICONS, ...ASSETS];
+const SHELL = ["/", "/manifest.webmanifest", ...ICONS];
 // How long opening the app waits for the server before it uses the cached shell.
-const NAVIGATION_TIMEOUT_MS = 4_000;
+const NAVIGATION_TIMEOUT_MS = 750;
 // With no cached shell, how long it waits before saying the server is not answering.
 const UNCACHED_NAVIGATION_TIMEOUT_MS = 15_000;
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
-      .then(() => self.skipWaiting()),
+/** Only content-hashed build assets are safe to reuse across versions. */
+async function installShell() {
+  const names = await caches.keys();
+  const previous = names.find((name) => name.startsWith("wisp-shell-") && name !== CACHE);
+  const cache = await caches.open(CACHE);
+  if (!previous) return cache.addAll([...SHELL, ...ASSETS]);
+
+  const old = await caches.open(previous);
+  const missing = [];
+  await Promise.all(
+    ASSETS.map(async (url) => {
+      const response = await old.match(url);
+      if (response) await cache.put(url, response);
+      else missing.push(url);
+    }),
   );
+  await cache.addAll([...SHELL, ...missing]);
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(installShell().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((names) => Promise.all(names.filter((name) => name !== CACHE).map((name) => caches.delete(name))))
+      .then((names) =>
+        Promise.all(
+          names.filter((name) => name.startsWith("wisp-shell-") && name !== CACHE).map((name) => caches.delete(name)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
