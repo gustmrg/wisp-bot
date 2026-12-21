@@ -46,9 +46,23 @@ export function createCallSockets(options: CallSocketsOptions): CallSockets {
       socket.send(JSON.stringify(event));
       if (event.type === "ended") socket.close(1000);
     };
-    const ping = setInterval(() => socket.ping(), PING_INTERVAL_MS);
+    let alive = true;
+    socket.on("pong", () => {
+      alive = true;
+    });
+    const ping = setInterval(() => {
+      if (!alive) {
+        socket.terminate();
+        return;
+      }
+      alive = false;
+      socket.ping();
+    }, PING_INTERVAL_MS);
     let handle: CallHandle | undefined;
     let closed = false;
+    socket.on("error", () => {
+      options.logger.warn("call_socket_error", {});
+    });
     socket.once("close", () => {
       closed = true;
       clearInterval(ping);

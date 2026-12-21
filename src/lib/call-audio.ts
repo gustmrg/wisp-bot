@@ -5,37 +5,71 @@ import captureWorkletUrl from "./call-capture-worklet.js?url&no-inline";
 /** How often the microphone level is checked for ducking and the pill's meter. */
 const LEVEL_INTERVAL_MS = 20;
 /** Speech over the Wisp lowers it to this gain at once, before the transcript says anything. */
-const DUCK_GAIN = 0.2;
-/** The level, after echo cancellation, that counts as the person talking. */
-const DUCK_THRESHOLD_DB = -35;
-const DUCK_HOLD_MS = 60;
-const DUCK_RELEASE_MS = 1000;
+const DUCK_GAIN = 0.25;
+/** Minimum microphone level (dBFS) that can duck the Wisp, even in a quiet room. */
+const DUCK_MIN_THRESHOLD_DB = -26;
+/** Speech must exceed the ambient noise floor by at least this much to duck the Wisp. */
+const DUCK_SNR_DB = 12;
+/** Sustained speech required before ducking, so keyboard taps, clicks, and breaths do not dip playback. */
+const DUCK_HOLD_MS = 180;
+const DUCK_RELEASE_MS = 750;
+const INITIAL_NOISE_FLOOR_DB = -55;
+const MIN_NOISE_FLOOR_DB = -75;
+const MAX_NOISE_FLOOR_DB = -24;
+/** Removes low-frequency fan hum, desk vibration, and breath pops before STT and level metering. */
+const MIC_HIGHPASS_HZ = 85;
 /** Audio is scheduled a little ahead, so the first chunk of a reply does not click. */
 const SCHEDULE_AHEAD_SECONDS = 0.03;
 
 /**
- * Lowers the Wisp while the microphone hears the person over it. The
- * transcript decides whether they interrupted; this only keeps the Wisp from
- * talking over them in the meantime.
+ * Lowers the Wisp while the microphone hears sustained speech clearly above the
+ * ambient noise floor. The transcript decides whether the person interrupted;
+ * this only keeps the Wisp from talking over them without dipping on room noise
+ * or brief transients.
  */
 export class Ducker {
   private loudSince: number | undefined;
   private lastLoudAt = 0;
+  private noiseFloorDb = INITIAL_NOISE_FLOOR_DB;
   ducked = false;
+
+  get thresholdDb(): number {
+    return Math.max(DUCK_MIN_THRESHOLD_DB, this.noiseFloorDb + DUCK_SNR_DB);
+  }
 
   /** The gain to apply, or undefined when it stays as it is. */
   update(levelDb: number, wispSpeaking: boolean, now: number): number | undefined {
+    const threshold = this.thresholdDb;
     if (!wispSpeaking) {
       this.loudSince = undefined;
+      this.trackNoiseFloor(levelDb, false);
       return this.set(false);
     }
-    if (levelDb > DUCK_THRESHOLD_DB) {
+    if (levelDb > threshold) {
       this.loudSince ??= now;
       this.lastLoudAt = now;
       return now - this.loudSince >= DUCK_HOLD_MS ? this.set(true) : undefined;
     }
     this.loudSince = undefined;
+    if (!this.ducked) this.trackNoiseFloor(levelDb, true);
     return now - this.lastLoudAt > DUCK_RELEASE_MS ? this.set(false) : undefined;
+  }
+
+  reset(): number | undefined {
+    this.loudSince = undefined;
+    return this.set(false);
+  }
+
+  private trackNoiseFloor(levelDb: number, whileSpeaking: boolean): void {
+    if (!Number.isFinite(levelDb)) return;
+    const clamped = Math.max(MIN_NOISE_FLOOR_DB, Math.min(MAX_NOISE_FLOOR_DB, levelDb));
+    if (clamped < this.noiseFloorDb) {
+      this.noiseFloorDb += (clamped - this.noiseFloorDb) * 0.2;
+      return;
+    }
+    // Only follow steady room noise upward, not loud speech while listening.
+    if (!whileSpeaking && levelDb > DUCK_MIN_THRESHOLD_DB) return;
+    this.noiseFloorDb += (clamped - this.noiseFloorDb) * 0.03;
   }
 
   private set(ducked: boolean): number | undefined {
@@ -82,6 +116,7 @@ export class CallPlayer {
     if (generation !== this.generation) {
       this.clear();
       this.generation = generation;
+      if (this.output.state === "suspended") void this.output.resume();
     }
     const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
     const buffer = this.output.createBuffer(1, Math.floor(pcm.length / 2), CALL_OUTPUT_SAMPLE_RATE);
@@ -153,7 +188,12 @@ export interface CallAudio {
 
 async function openCallMicrophone(deviceId: string): Promise<MediaStream> {
   // Echo cancellation keeps the Wisp's own voice, played through a speaker, out of what it hears.
-  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const audio: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    channelCount: { ideal: 1 },
+  };
   if (deviceId === "default") return navigator.mediaDevices.getUserMedia({ audio });
   try {
     return await navigator.mediaDevices.getUserMedia({ audio: { ...audio, deviceId: { exact: deviceId } } });
@@ -186,11 +226,13 @@ export async function openCallAudio(options: CallAudioOptions): Promise<CallAudi
     throw error;
   }
   const microphone = capture.createMediaStreamSource(stream);
+  const highpass = new BiquadFilterNode(capture, { type: "highpass", frequency: MIC_HIGHPASS_HZ, Q: 0.707 });
   const worklet = new AudioWorkletNode(capture, "call-capture");
   worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => options.onMicrophone(new Uint8Array(event.data));
-  microphone.connect(worklet);
+  microphone.connect(highpass);
+  highpass.connect(worklet);
   const micAnalyser = new AnalyserNode(capture, { fftSize: 512 });
-  microphone.connect(micAnalyser);
+  highpass.connect(micAnalyser);
 
   const gain = new GainNode(output);
   const wispAnalyser = new AnalyserNode(output, { fftSize: 512 });
@@ -200,22 +242,30 @@ export async function openCallAudio(options: CallAudioOptions): Promise<CallAudi
   const ducker = new Ducker();
   const samples = new Float32Array(512);
   let micPower = 0;
+  let muted = false;
+  const applyGain = (next: number | undefined): void => {
+    if (next !== undefined) gain.gain.setTargetAtTime(next, output.currentTime, next < 1 ? 0.03 : 0.15);
+  };
   const timer = setInterval(() => {
-    micPower = levelOf(micAnalyser, samples);
-    const next = ducker.update(10 * Math.log10(micPower + 1e-12), player.speaking, performance.now());
-    if (next !== undefined) gain.gain.setTargetAtTime(next, output.currentTime, next < 1 ? 0.02 : 0.15);
+    micPower = muted ? 0 : levelOf(micAnalyser, samples);
+    applyGain(ducker.update(10 * Math.log10(micPower + 1e-12), !muted && player.speaking, performance.now()));
   }, LEVEL_INTERVAL_MS);
   // A suspended context stays silent until a gesture resumes it; the call starts from one.
   void output.resume();
 
   return {
     play: (generation, pcm) => player.play(generation, pcm),
-    control: (action, generation) => player.control(action, generation),
-    setMuted(muted) {
-      for (const track of stream.getAudioTracks()) track.enabled = !muted;
+    control(action, generation) {
+      player.control(action, generation);
+      if (action === "stop") applyGain(ducker.reset());
+    },
+    setMuted(next) {
+      muted = next;
+      for (const track of stream.getAudioTracks()) track.enabled = !next;
+      if (next) applyGain(ducker.reset());
     },
     level() {
-      const power = player.speaking ? levelOf(wispAnalyser, samples) : micPower;
+      const power = player.speaking ? levelOf(wispAnalyser, samples) : muted ? 0 : micPower;
       return Math.min(1, Math.sqrt(power) * 4);
     },
     close() {

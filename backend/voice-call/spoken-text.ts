@@ -21,6 +21,14 @@ export class SentenceSplitter {
     return this.take(true);
   }
 
+  /** Speakable text still buffered mid-sentence, for live captions while the reply streams. */
+  preview(): string {
+    if (this.inCode || !this.buffer) return "";
+    const fence = this.buffer.indexOf(FENCE);
+    const visible = fence < 0 ? this.buffer.replace(/`{1,2}$/, "") : this.buffer.slice(0, fence);
+    return speakable(visible);
+  }
+
   private take(final: boolean): string[] {
     const sentences: string[] = [];
     const emit = (text: string): void => {

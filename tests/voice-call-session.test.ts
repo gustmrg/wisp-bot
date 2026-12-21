@@ -102,12 +102,24 @@ afterEach(() => {
 });
 
 describe("CallSession", () => {
-  it("speaks the reply a sentence at a time and listens again once it finished playing", async () => {
+  it("speaks the reply a sentence at a time, streams live wisp captions, and listens again once played", async () => {
     const call = await speakingCall();
 
     expect(call.asked).toEqual(["Oi"]);
     expect(call.spoken).toEqual(["Olá!", "Tudo certo por aqui."]);
     expect(call.events).toContainEqual({ type: "caption", role: "user", text: "Oi", final: true });
+    const wispCaptions = call.events.filter(
+      (event): event is Extract<CallServerEvent, { type: "caption"; role: "wisp" }> =>
+        event.type === "caption" && event.role === "wisp",
+    );
+    expect(wispCaptions.length).toBeGreaterThan(1);
+    expect(wispCaptions[0]).toEqual({ type: "caption", role: "wisp", text: "Olá!", final: false });
+    expect(wispCaptions.at(-1)).toEqual({
+      type: "caption",
+      role: "wisp",
+      text: "Olá! Tudo certo por aqui.",
+      final: true,
+    });
     expect(call.frames).toHaveLength(2);
     const frame = call.frames[0]!;
     expect(new DataView(frame.buffer).getUint32(0, true)).toBe(1);
@@ -117,25 +129,34 @@ describe("CallSession", () => {
     expect(call.states()).toEqual(["listening", "thinking", "speaking", "listening"]);
   });
 
-  it("pauses for two words over the reply and resumes when they only acknowledged it", async () => {
+  it("keeps speaking through pure backchannel acknowledgements without cutting audio", async () => {
     const call = await speakingCall();
 
     call.emit({ type: "partial", text: "Sim, tá." });
     call.emit({ type: "committed", text: "Sim, tá." });
 
-    expect(call.actions()).toEqual(["end:1", "pause:1", "resume:1"]);
+    expect(call.actions()).toEqual(["end:1"]);
     expect(call.asked).toEqual(["Oi"]);
   });
 
-  it("does not pause for a single word or for its own voice", async () => {
+  it("ignores non-speech noise tags, short syllables, single words, and its own echo", async () => {
     const call = await speakingCall();
 
+    call.emit({ type: "partial", text: "(keyboard clicking)" });
+    call.emit({ type: "committed", text: "(background noise) [sighs]" });
+    call.emit({ type: "partial", text: "a e" });
     call.emit({ type: "partial", text: "Alô." });
     call.emit({ type: "partial", text: "Tudo certo, olá" });
     call.emit({ type: "committed", text: "Olá! Tudo certo por aqui." });
 
     expect(call.actions()).toEqual(["end:1"]);
     expect(call.asked).toEqual(["Oi"]);
+    // Echo and noise tags never leak into user captions.
+    const userCaptions = call.events.filter((event) => event.type === "caption" && event.role === "user");
+    expect(userCaptions).toEqual([
+      { type: "caption", role: "user", text: "Oi", final: false },
+      { type: "caption", role: "user", text: "Oi", final: true },
+    ]);
   });
 
   it("stops without a new turn when the person only says a stop word", async () => {
@@ -169,16 +190,20 @@ describe("CallSession", () => {
     expect(call.asked).toEqual(["Oi", "Sim."]);
   });
 
-  it("resumes a paused reply when nothing is said for a moment", async () => {
+  it("resumes a paused reply when nothing new is said and clears stale partial captions", async () => {
     const call = await speakingCall();
     vi.useFakeTimers();
 
     call.emit({ type: "partial", text: "Hum, deixa eu" });
-    vi.advanceTimersByTime(1499);
+    // Duplicate partial with unchanged text must not reset the resume timer forever.
+    vi.advanceTimersByTime(1000);
+    call.emit({ type: "partial", text: "Hum, deixa eu" });
+    vi.advanceTimersByTime(799);
     expect(call.actions()).toEqual(["end:1", "pause:1"]);
     vi.advanceTimersByTime(1);
 
     expect(call.actions()).toEqual(["end:1", "pause:1", "resume:1"]);
+    expect(call.events).toContainEqual({ type: "caption", role: "user", text: "", final: true });
   });
 
   it("stops the reply when the person presses the button", async () => {
@@ -241,5 +266,43 @@ describe("CallSession", () => {
     expect(call.events.at(-1)).toEqual({ type: "ended", reason: "failed", error });
     expect(call.actions()).toEqual(["end:1", "stop:1"]);
     expect(call.stream.closed).toBe(true);
+  });
+
+  it("streams live wisp captions without waiting for TTS and finalizes them on interrupt", async () => {
+    let releaseFirstSentence: () => void = () => {};
+    const call = createCall({
+      replies: { Oi: "Primeira frase. Segunda frase." },
+      tts: {
+        async *stream(text, signal) {
+          if (text === "Primeira frase.") {
+            yield new Uint8Array([1, 2, 3, 4]);
+            await new Promise<void>((resolve) => {
+              releaseFirstSentence = resolve;
+              signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+            return;
+          }
+          yield new Uint8Array([5, 6, 7, 8]);
+        },
+      },
+    });
+    await call.session.start();
+    const finalCaption = call.next(
+      (event) => event.type === "caption" && event.role === "wisp" && event.final === true,
+    );
+    call.say("Oi");
+    await finalCaption;
+
+    // Even while TTS is still blocked on the first sentence, the full live Wisp transcript has arrived.
+    expect(call.events).toContainEqual({
+      type: "caption",
+      role: "wisp",
+      text: "Primeira frase. Segunda frase.",
+      final: true,
+    });
+    const ended = call.playback("end");
+    releaseFirstSentence();
+    await ended;
+    expect(call.frames).toHaveLength(2);
   });
 });

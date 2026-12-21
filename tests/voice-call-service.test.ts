@@ -163,7 +163,7 @@ describe("CallService", () => {
     expect(enqueued).toEqual([{ conversationId: "chat", text: FAKE_CALL_UTTERANCE, id: expect.any(String) }]);
     expect(service.isVoiceMessage(enqueued[0]!.id)).toBe(true);
     expect(service.isVoiceMessage("typed")).toBe(false);
-    expect(call.events).toContainEqual({ type: "caption", role: "wisp", text: "Hi there." });
+    expect(call.events).toContainEqual({ type: "caption", role: "wisp", text: "Hi there.", final: true });
     expect(call.frames).toHaveLength(1);
     handle.end();
   });

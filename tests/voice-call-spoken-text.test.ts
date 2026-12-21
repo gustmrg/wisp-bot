@@ -32,4 +32,17 @@ describe("SentenceSplitter", () => {
 
     expect(first).toBe(`${"palavra ".repeat(20).trim()} ,`);
   });
+
+  it("previews speakable buffered text mid-sentence while skipping open code blocks", () => {
+    const splitter = new SentenceSplitter();
+
+    splitter.push("Vou conferir **agora**");
+    expect(splitter.preview()).toBe("Vou conferir agora");
+
+    splitter.push(".\n```ts\nconst x = 1;");
+    expect(splitter.preview()).toBe("");
+
+    splitter.push("\n```\nPronto");
+    expect(splitter.preview()).toBe("Pronto");
+  });
 });
