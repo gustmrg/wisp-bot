@@ -25,6 +25,7 @@ import type { MessageQueueView } from "../shared/message-queue.js";
 import { describeSchedule } from "../shared/schedule.js";
 import type { ScheduledMessagesView } from "../shared/scheduled-messages.js";
 import type { AgentMode } from "./agent-mode.js";
+import { BackgroundTasks, type TaskRecord } from "./background-tasks.js";
 import { AgentRegistry } from "./agent-registry.js";
 import { CircleAgentFactory } from "./circle-conversation-agent.js";
 import { appendAuxiliaryUsage, CircleRouter } from "./circle-router.js";
@@ -153,6 +154,7 @@ export interface BackendRuntime {
   conversations: ConversationService;
   scheduledMessages: MessageScheduler;
   messageQueue: MessageQueue;
+  tasks: BackgroundTasks;
   jobs: JobScheduler;
   triggers: TriggerScheduler;
   sessionReports: SessionReportService;
@@ -264,6 +266,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   };
   // The job tools reach the scheduler, which is created once the conversations are.
   const jobHost: JobToolHost = {
+    tasks: () => tasks,
     list: async (conversationId) =>
       (await requireJobs().getView()).jobs.filter((job) => job.conversationId === conversationId),
     create: async (job) => {
@@ -764,7 +767,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       logger,
     }),
     publishAgentEvent,
-    (conversationId) => toolAuthorizationBroker.cancelConversation(conversationId),
+    (conversationId) => {
+      tasks.stop(conversationId);
+      toolAuthorizationBroker.cancelConversation(conversationId);
+    },
     {
       validateModel: (selection) => modelService.validateConversationSelection(selection),
       onAvailable: (conversationId) => messageQueue?.pump(conversationId),
@@ -896,6 +902,54 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   messageScheduler = scheduler;
 
   const backgroundRunPool = new BackgroundRunPool(MAX_CONCURRENT_BACKGROUND_RUNS);
+  const saveTask = async (record: TaskRecord) => {
+    await conversationRepository.saveTask(record);
+    const { id, title, status, createdAt, conversationId, step, endedAt } = record;
+    const elapsed = Math.floor((Date.parse(endedAt ?? new Date().toISOString()) - Date.parse(createdAt)) / 1000);
+    await service.taskMessage(conversationId, {
+      id: "task-card-" + id,
+      type: "card",
+      createdAt,
+      ...(!endedAt ? { activeTaskId: id } : {}),
+      items: [
+        { label: "Background task", text: title },
+        { label: "Status", text: status + " · " + elapsed + "s" },
+        ...(step ? [{ label: "Step", text: step }] : []),
+      ],
+    });
+  };
+  const tasks: BackgroundTasks = new BackgroundTasks({
+    sessionFactory,
+    onError: (error) => logger?.warn("task_update_failed", { code: sanitizeBackendError(error).code }),
+    broker: toolAuthorizationBroker,
+    fake: options.agentMode === "fake",
+    getContext: (id) => conversationRepository.getAgentContext(id),
+    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
+    slot: (signal, run) => registry.withTaskSlot(signal, run),
+    save: async (record) => {
+      if (storageService?.isCleaning(record.conversationId))
+        throw new WispBackendError("unavailable", "The workspace is being cleaned.");
+      storageService?.markChanged(record.conversationId);
+      if (record.status === "Waiting" && record.fromComposer)
+        await service.taskMessage(record.conversationId, {
+          id: "task-request-" + record.id,
+          type: "outgoing",
+          text: record.instructions,
+          status: "complete",
+          createdAt: record.createdAt,
+        });
+      await saveTask(record);
+    },
+    deliver: async (record, text) =>
+      service.taskMessage(record.conversationId, {
+        type: "incoming",
+        id: "task-result-" + record.id,
+        createdAt: new Date().toISOString(),
+        text: record.title + " — " + record.status + "\n\n" + text,
+        status: "complete",
+        authorId: record.conversationId,
+      }),
+  });
   const jobRunner = new JobRunner({
     sessionFactory,
     getContext: (conversationId) => conversationRepository.getAgentContext(conversationId),
@@ -993,7 +1047,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     listWorkspaces: () => conversationRepository.listWorkspaceFolders(),
     resolveWorkspace: (id) => conversationRepository.getWorkspaceDirectory(id),
     archiveDirectory: conversationRepository.getArchiveDirectory(),
-    isBusy: (id) => registry.isBusy(id),
+    isBusy: (id) => registry.isBusy(id) || tasks.list(id).length > 0,
     // Messages queued during the cleanup are delivered once it ends.
     onCleanupFinished: (id) => queue.pump(id),
     measurementsFile: path.join(dataDirectory, "storage-measurements.json"),
@@ -1039,6 +1093,9 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     await service.start(await modelService.getSelection());
     // Containers of Wisps deleted while the server was down; never blocks startup.
     void executionService.reconcile().catch(() => undefined);
+    /** A server restart ends attended work. Never replay a partially executed request. */
+    for (const task of await conversationRepository.interruptedTasks())
+      await saveTask({ ...task, status: "Stopped", endedAt: new Date().toISOString() });
     // Reconnect saved per-Wisp WhatsApp sessions without blocking startup.
     void whatsappService.activate().catch(() => undefined);
     await queue.start();
@@ -1068,6 +1125,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     mcp: mcpService,
     registry,
     conversations: service,
+    tasks,
     scheduledMessages: scheduler,
     messageQueue: queue,
     jobs,
@@ -1105,14 +1163,18 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       }
       await service.applyConversationFallback(conversationId, fallback);
     },
-    abortConversation: async (conversationId) => ({
-      followUps: await queue.returnFollowUps(await registry.abort(conversationId)),
-    }),
+    abortConversation: async (conversationId) => {
+      tasks.stop(conversationId);
+      return {
+        followUps: await queue.returnFollowUps(await registry.abort(conversationId)),
+      };
+    },
     reapplySavedModel: async () => service.applyModel(await modelService.getSelection()),
     dispose: async () => {
       // Stop new work and integrations first, then the agents, which may still be settling their last turn.
       stopFollowingClaudeCode();
       stopCatalogRefresh();
+      await tasks.dispose();
       await jobs.dispose();
       await triggers.dispose();
       await dreams.dispose();

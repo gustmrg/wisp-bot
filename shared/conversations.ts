@@ -206,6 +206,7 @@ export interface TimeMessage extends MessageMetadata {
 }
 
 export interface CardMessage extends MessageMetadata {
+  activeTaskId?: string;
   type: "card";
   items: ReadonlyArray<{ label: string; text: string }>;
 }

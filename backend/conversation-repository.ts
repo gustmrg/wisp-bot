@@ -936,6 +936,25 @@ export class ConversationRepository {
     });
   }
 
+  saveTask(task: import("./background-tasks.js").TaskRecord) {
+    return this.enqueue(async () => {
+      const db = (await this.openStore()).database;
+      db.prepare(
+        "INSERT INTO background_tasks(id,conversation_id,record) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record",
+      ).run(task.id, task.conversationId, JSON.stringify(task));
+      if (task.endedAt)
+        db.prepare(
+          "DELETE FROM background_tasks WHERE seq IN (SELECT seq FROM background_tasks WHERE conversation_id=? AND json_extract(record,'$.endedAt') IS NOT NULL ORDER BY seq DESC LIMIT -1 OFFSET 50)",
+        ).run(task.conversationId);
+    });
+  }
+  async interruptedTasks(): Promise<import("./background-tasks.js").TaskRecord[]> {
+    const db = (await this.openStore()).database;
+    return db
+      .prepare("SELECT record FROM background_tasks WHERE json_extract(record,'$.endedAt') IS NULL")
+      .all()
+      .map((row) => JSON.parse(String(row.record)));
+  }
   async appendMessage(conversationId: string, message: Message): Promise<MessageChange> {
     return this.enqueue(() => this.applyAppend(conversationId, message));
   }

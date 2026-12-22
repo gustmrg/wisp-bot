@@ -28,6 +28,7 @@ const PAST_TIME_GRACE_MS = 60_000;
 
 /** What the job tools act through; see `JobScheduler`. */
 export interface JobToolHost {
+  tasks?: () => import("./background-tasks.js").BackgroundTasks;
   list(conversationId: string): Promise<ReadonlyArray<Job>>;
   create(job: NewJob): Promise<Job>;
   update(jobId: string, changes: JobChanges): Promise<Job>;

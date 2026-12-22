@@ -82,6 +82,7 @@ export interface ChatComposerProps {
   voiceShortcutEnabled?: boolean;
   onConfigureVoice?: () => void;
   /** Stops the response; follow-ups it resolves with, never read by the Wisp, go back into the draft. */
+  hasTasks?: boolean;
   onAbort: () => Promise<ReadonlyArray<QueuedMessage> | null> | void;
   onSend: (text: string) => void;
   /** Schedules the draft instead of sending it; resolves with an error message, or null. Absent when unavailable. */
@@ -105,6 +106,7 @@ export const ChatComposer = memo(function ChatComposer({
   voice = DEFAULT_VOICE_SETTINGS,
   voiceShortcutEnabled = true,
   onConfigureVoice,
+  hasTasks,
   onAbort,
   onSend,
   onSchedule,
@@ -224,6 +226,31 @@ export const ChatComposer = memo(function ChatComposer({
     onSend(messageWithAttachments(text, files));
   }
 
+  async function background() {
+    if (!canSchedule) return;
+    setScheduling(true);
+    setScheduleError("");
+    try {
+      const sent = await window.wisp.backgroundTask({
+        action: "start",
+        conversationId: chat.id,
+        text: messageWithAttachments(draft.trim(), attachments),
+      });
+      if (!sent.ok) {
+        setScheduleError(sent.error.message);
+        return;
+      }
+      setMenuOpen(false);
+      if (latest.current.draft === draft) setDraft("");
+      if (latest.current.attachments === attachments) setAttachments([]);
+      setScheduledAt(null);
+      textareaRef.current?.focus();
+    } catch {
+      setScheduleError("Could not start the background task.");
+    } finally {
+      setScheduling(false);
+    }
+  }
   async function stop(): Promise<void> {
     const followUps = await onAbort();
     if (!followUps?.length) return;
@@ -502,12 +529,12 @@ export const ChatComposer = memo(function ChatComposer({
     }
     if (primary === "stop") {
       return (
-        <ComposerTooltip message="Stop response">
+        <ComposerTooltip message={hasTasks ? "Stop response and background tasks" : "Stop response"}>
           <button
             type="button"
             className={PRIMARY_BUTTON}
             data-variant={primary}
-            aria-label="Stop response"
+            aria-label={hasTasks ? "Stop response and background tasks" : "Stop response"}
             onClick={() => void stop()}
           >
             <SquareIcon aria-hidden="true" fill="currentColor" />
@@ -667,6 +694,12 @@ export const ChatComposer = memo(function ChatComposer({
                   Attach files
                 </button>
               )}
+              {schedulable && typeof window.wisp?.backgroundTask === "function" ? (
+                <button type="button" className={MENU_ROW} disabled={!canSchedule} onClick={() => void background()}>
+                  <MessageSquarePlusIcon aria-hidden="true" />
+                  Run in background
+                </button>
+              ) : null}
               {schedulable ? (
                 <button
                   type="button"
@@ -978,6 +1011,17 @@ export const ChatComposer = memo(function ChatComposer({
               {showInlineVoice ? voiceButton(INLINE_BUTTON) : null}
             </div>
           </div>
+          {hasTasks && primary !== "stop" ? (
+            <button
+              type="button"
+              className={PRIMARY_BUTTON}
+              aria-label="Stop all background tasks"
+              title="Stop all background tasks"
+              onClick={() => void stop()}
+            >
+              <SquareIcon aria-hidden="true" fill="currentColor" />
+            </button>
+          ) : null}
           {primaryButton()}
         </div>
       </div>

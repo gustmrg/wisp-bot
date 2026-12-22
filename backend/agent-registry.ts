@@ -249,7 +249,7 @@ export class AgentRegistry {
     const entry = this.entries.get(event.conversationId);
     if (!entry) return;
     // Time spent waiting for the person does not count toward the request deadline.
-    if (event.type === "tool_approval_requested") {
+    if (event.type === "tool_approval_requested" && !event.request.taskTitle) {
       entry.pendingApprovals.add(event.request.approvalId);
       for (const deadline of entry.deadlines.values()) deadline.pause();
     } else if (event.type === "tool_approval_resolved" && entry.pendingApprovals.delete(event.approvalId)) {
@@ -605,16 +605,34 @@ export class AgentRegistry {
     this.publish({ ...event, sequence: this.eventSequence });
   }
 
-  private acquireActiveSlot(): Promise<void> {
+  async withTaskSlot(signal: AbortSignal, run: () => Promise<void>) {
+    signal.throwIfAborted();
+    await this.acquireActiveSlot(signal);
+    try {
+      signal.throwIfAborted();
+      await run();
+    } finally {
+      this.releaseActiveSlot();
+    }
+  }
+  private acquireActiveSlot(signal?: AbortSignal): Promise<void> {
     if (this.activeAgents < MAX_SIMULTANEOUS_AGENTS) {
       this.activeAgents += 1;
       return Promise.resolve();
     }
-    return new Promise((resolve) => {
-      this.activeWaiters.push(() => {
-        this.activeAgents += 1;
+    return new Promise((resolve, reject) => {
+      const cancel = () => {
+        const index = this.activeWaiters.indexOf(grant);
+        if (index >= 0) this.activeWaiters.splice(index, 1);
+        reject(signal?.reason);
+      };
+      const grant = () => {
+        signal?.removeEventListener("abort", cancel);
+        this.activeAgents++;
         resolve();
-      });
+      };
+      this.activeWaiters.push(grant);
+      signal?.addEventListener("abort", cancel, { once: true });
     });
   }
 

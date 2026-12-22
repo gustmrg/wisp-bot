@@ -7,6 +7,22 @@ reaches the Wisp's conversation.
 To send your own message later instead, see
 [scheduled messages](scheduled-messages.md).
 
+## Run a task in the background
+
+In a Wisp's own chat, write a request and choose **+ → Run in background**.
+You can also ask the Wisp to start a background task. Keep chatting while
+it works. The card shows progress, and the result appears in the chat.
+You can ask about the result later.
+
+The task has its own session. It shares the Wisp's workspace and asks for
+approval in the chat. Avoid changing the same files at the same time.
+Two tasks can run per Wisp. Others wait in line. Each has 30 minutes,
+excluding time spent waiting for approval.
+
+Choose **Stop** on a card to cancel that task. The chat's **Stop** cancels
+the current reply and all running and queued tasks for that Wisp.
+Stopping the server ends its tasks. They do not resume on restart.
+
 ## Creating and changing jobs
 
 Jobs are created by asking a Wisp in its own conversation. The Wisp writes

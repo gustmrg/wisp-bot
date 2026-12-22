@@ -15,6 +15,7 @@ const NO_USAGE: SessionReportUsage = {
 };
 
 export interface ClaudeCodeJobSessionOptions {
+  recordTask?: (result: ClaudeCodeTurnResult, converter: ClaudeCodeEventConverter) => void;
   query: ClaudeCodeQuery;
   /** The run's query options: the job's tools and skills, and no session to keep. */
   queryOptions: () => Promise<ClaudeCodeQueryOptions>;
@@ -81,6 +82,7 @@ export class ClaudeCodeJobSession implements RuntimeJobSession {
     } finally {
       signal.removeEventListener("abort", stop);
     }
+    if (this.result) this.options.recordTask?.(this.result, converter);
     if (this.aborted) return;
     if (this.result && !this.result.ok) throw describeFailure(this.result);
     if (!this.result) {

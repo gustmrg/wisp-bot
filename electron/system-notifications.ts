@@ -294,6 +294,9 @@ export class SystemNotifier {
         this.host.dismiss({ conversationId: id, approvalId: event.approvalId });
         this.updateBadge();
         return;
+      case "task_message_delivered":
+        void this.notify(id, "finished", "Sent a background task result.");
+        return;
       case "job_message_delivered":
         void this.notify(id, "finished", this.jobMessages.get(event.messageId) || "Sent an update from a job.");
         return;

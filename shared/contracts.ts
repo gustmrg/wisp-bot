@@ -184,6 +184,7 @@ export const WISP_IPC_CHANNELS = {
   conversationChanged: "wisp:conversations:changed",
   getConversationMessages: "wisp:conversations:get-messages",
   searchMessages: "wisp:conversations:search",
+  backgroundTask: "wisp:background-task",
   getScheduledMessages: "wisp:scheduled-messages:get",
   scheduleMessage: "wisp:scheduled-messages:create",
   updateScheduledMessage: "wisp:scheduled-messages:update",
@@ -739,7 +740,13 @@ type ConversationAgentEventBody =
       followUpId: string;
     }
   | {
-      /** A job's run added its message to the conversation; it notifies like a reply. */
+      /** A task added its result to the conversation. */
+      type: "task_message_delivered";
+      conversationId: string;
+      messageId: string;
+    }
+  | {
+      /** A job run delivered a reply. */
       type: "job_message_delivered";
       conversationId: string;
       jobId: string;
@@ -1023,6 +1030,10 @@ export interface WispApi {
   subscribeToConversationChanges(listener: (delta: ConversationDelta) => void): () => void;
   /** Pushes the Wisps and conversation summaries after a Wisp was created, changed or deleted, by anyone. */
   subscribeToWisps(listener: (view: WispsView) => void): () => void;
+  /** Start attended work or cancel one task in the Wisp’s own conversation. */
+  backgroundTask(
+    request: { conversationId: string } & ({ action: "start"; text: string } | { action: "stop"; taskId: string }),
+  ): Promise<EmptyResult>;
   /** Every scheduled message, soonest first. */
   getScheduledMessages(): Promise<BackendResult<ScheduledMessagesView>>;
   /** Schedules a message the backend sends to a Wisp later, even with no app open. */

@@ -51,7 +51,8 @@ import type { ConversationRecord, ParticipantSession, WispRecord, WorkspaceRecor
 // Version 22 adds indexes for what the schedulers read most: due scheduled
 // messages, jobs and triggers, and a trigger's events in order. Older writers
 // keep indexes up to date without knowing them.
-const STORE_VERSION = 22;
+/** Version 23 adds attended tasks without changing older readers' records. */
+const STORE_VERSION = 23;
 const MIN_READER_VERSION = 12;
 /** The first layout whose job runs name their session files under the runtime-neutral folders. */
 const WISP_FOLDERS_VERSION = 12;
@@ -302,6 +303,13 @@ const JOBS_SCHEMA = `
     updated_at TEXT NOT NULL
   ) STRICT;
   CREATE INDEX IF NOT EXISTS jobs_by_conversation ON jobs (conversation_id);
+  CREATE TABLE IF NOT EXISTS background_tasks (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    record TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS tasks_by_chat ON background_tasks(conversation_id,seq);
   CREATE TABLE IF NOT EXISTS job_runs (
     seq INTEGER PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,

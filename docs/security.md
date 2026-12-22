@@ -186,6 +186,11 @@ manage circles, and consult another Wisp directly:
   caller's conversation attributed to and governed by the consulted Wisp.
   Stopping the caller's turn cancels the consultation, and each consultation is
   bounded by a timeout.
+- [Background tasks](jobs.md#run-a-task-in-the-background) ask for approval
+  in the Wisp's chat. Starting a task grants no extra access. **Run in
+  background** limits the dispatch session to workspace reads, history
+  search and one handoff. Tasks cannot start other tasks, manage Wisps,
+  schedule jobs or save skills or memory.
 - Scheduled jobs (`schedule_job`, `update_job`, and `cancel_job`) require user
   approval to create a job, widen its instructions, skills, or tools, or cancel
   an existing job; **Allow everything** cannot bypass job approvals. Unattended

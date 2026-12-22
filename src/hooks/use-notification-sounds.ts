@@ -69,6 +69,7 @@ export function useNotificationSounds(options: NotificationSoundsOptions): void 
         case "tool_approval_requested":
           notify(id, "needs-input");
           return;
+        case "task_message_delivered":
         case "job_message_delivered":
         case "trigger_message_delivered":
           notify(id, "finished");

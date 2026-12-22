@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, readFile } from "node:fs/promises";
+import { access, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ModelSelection } from "../../shared/contracts.js";
@@ -187,9 +187,16 @@ export class ClaudeCodeSessionFactory {
     selection: ModelSelection,
     job: JobSessionSpec,
   ): Promise<ClaudeCodeJobSession> {
+    if (job.task) await mkdir(job.runDirectory, { recursive: true });
     const prepared = await this.prepare(context, selection, { job });
     const effort = claudeCodeEffort(selection.thinkingLevel ?? "off");
     return new ClaudeCodeJobSession({
+      ...(job.task
+        ? {
+            recordTask: (result: ClaudeCodeTurnResult, converter: ClaudeCodeEventConverter) =>
+              this.recordTurn({ ...context, sessionDirectory: job.runDirectory }, prepared.model.id, result, converter),
+          }
+        : {}),
       query: prepared.query,
       ...(this.options.activity ? { activity: this.options.activity } : {}),
       toolNames: prepared.toolNames,

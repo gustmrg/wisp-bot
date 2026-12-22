@@ -58,6 +58,7 @@ const REQUIRED_WISP_METHODS = [
   "subscribeToWisps",
   "getConversationMessages",
   "searchMessages",
+  "backgroundTask",
   "getScheduledMessages",
   "scheduleMessage",
   "updateScheduledMessage",

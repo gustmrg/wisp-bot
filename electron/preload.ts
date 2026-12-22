@@ -68,6 +68,7 @@ const WISP_IPC_CHANNELS = {
   conversationChanged: "wisp:conversations:changed",
   getConversationMessages: "wisp:conversations:get-messages",
   searchMessages: "wisp:conversations:search",
+  backgroundTask: "wisp:background-task",
   getScheduledMessages: "wisp:scheduled-messages:get",
   scheduleMessage: "wisp:scheduled-messages:create",
   updateScheduledMessage: "wisp:scheduled-messages:update",
@@ -277,6 +278,7 @@ const wispApi: WispApi = {
     ipcRenderer.on(WISP_IPC_CHANNELS.wispsChanged, handleView);
     return () => ipcRenderer.removeListener(WISP_IPC_CHANNELS.wispsChanged, handleView);
   },
+  backgroundTask: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.backgroundTask, request),
   getScheduledMessages: () => ipcRenderer.invoke(WISP_IPC_CHANNELS.getScheduledMessages),
   scheduleMessage: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.scheduleMessage, request),
   updateScheduledMessage: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.updateScheduledMessage, request),

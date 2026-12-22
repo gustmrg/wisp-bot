@@ -343,6 +343,7 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
               </time>
             )}
           </div>
+          {credential && request.taskTitle ? <p className="text-sm text-dim">Task · {request.taskTitle}</p> : null}
           {job ? (
             <JobDetails job={job} />
           ) : trigger ? (

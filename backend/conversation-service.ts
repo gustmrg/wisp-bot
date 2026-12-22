@@ -818,6 +818,18 @@ export class ConversationService {
     return message.id;
   }
 
+  /** Progress replaces one card by ID. Only the final answer enters the main session. */
+  async taskMessage(conversationId: string, message: Message) {
+    const change = await this.repository.appendMessage(conversationId, message);
+    this.publish(conversationId, changesOf(change));
+    if (message.type === "incoming" && message.id) {
+      this.registry.publishExternalEvent({ type: "task_message_delivered", conversationId, messageId: message.id });
+      void this.registry
+        .rememberJobResult(conversationId, message.text)
+        .catch(() => this.logger?.warn("task_context_failed", { conversationId }));
+    }
+  }
+
   /** Adds a line about a job to its conversation, such as that it paused itself. */
   async addJobNotice(conversationId: string, text: string, id: string): Promise<void> {
     const change = await this.repository.appendMessage(conversationId, {

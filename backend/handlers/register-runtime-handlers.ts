@@ -1,3 +1,7 @@
+import { WISP_IPC_CHANNELS } from "../../shared/contracts.js";
+import { taskRequest } from "../background-tasks.js";
+import { WispBackendError } from "../backend-error.js";
+import { registerGuardedHandlers } from "./guarded-handlers.js";
 import type { BackendRuntime } from "../runtime.js";
 import type { HandlerRouter, SenderAuthorizer } from "./guarded-handlers.js";
 import { registerAgentHandlers } from "./register-agent-handlers.js";
@@ -30,6 +34,24 @@ export function registerRuntimeHandlers(
 ): { dispose: () => void } {
   const { conversations } = runtime;
   const registrations = [
+    registerGuardedHandlers(router, authorizeSender, [
+      [
+        WISP_IPC_CHANNELS.backgroundTask,
+        async (payload) => {
+          const parsed = taskRequest.safeParse(payload);
+          if (!parsed.success) throw new WispBackendError("invalid_request", "Invalid background task.");
+          const request = parsed.data;
+          if (request.action === "start")
+            await runtime.tasks.start(
+              request.conversationId,
+              { title: request.text.slice(0, 100), instructions: request.text },
+              true,
+            );
+          else runtime.tasks.stop(request.conversationId, request.taskId);
+          return {};
+        },
+      ],
+    ]),
     registerToolPolicyHandlers(router, runtime.toolAuthorization, authorizeSender),
     registerPluginHandlers(router, runtime.plugins, authorizeSender),
     registerMcpHandlers(router, runtime.mcp, authorizeSender),
