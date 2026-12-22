@@ -6,7 +6,7 @@ import { UserMemorySettings } from "@/components/wisp-memory-settings";
 import type { UserProfileController } from "@/hooks/use-user-profile";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ChartColumnIcon,
+  BarChart3Icon,
   BellIcon,
   BotIcon,
   CableIcon,
@@ -30,8 +30,8 @@ import {
   SmartphoneIcon,
   UserIcon,
   ZapIcon,
-  type IconComponent,
-} from "@/components/icons";
+  type LucideIcon,
+} from "lucide-react";
 
 import { GeneralSettingsSections, PreferenceSwitch } from "@/components/general-settings-sections";
 import { NotificationSettingsSection } from "@/components/notification-settings-section";
@@ -124,7 +124,7 @@ export type SettingsEntrySection =
 
 /** Navigation order; entries without a section are announced but not available yet. */
 const NAV_ITEMS: ReadonlyArray<
-  { label: string; description: string; icon: IconComponent } & (
+  { label: string; description: string; icon: LucideIcon } & (
     | { section: SettingsSection; panelId: string }
     | { soon: true }
   )
@@ -232,7 +232,7 @@ const NAV_ITEMS: ReadonlyArray<
     panelId: "usage-settings-panel",
     label: "Token usage",
     description: "How many tokens each Wisp used",
-    icon: ChartColumnIcon,
+    icon: BarChart3Icon,
   },
   {
     section: "storage",

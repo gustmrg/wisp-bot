@@ -1,4 +1,4 @@
-import { DicesIcon } from "@/components/icons";
+import { DicesIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import {

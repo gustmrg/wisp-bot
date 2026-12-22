@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ServerIcon } from "@/components/icons";
+import { ServerIcon } from "lucide-react";
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 

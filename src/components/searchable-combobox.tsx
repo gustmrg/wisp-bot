@@ -1,6 +1,6 @@
 import { type ReactNode, type SyntheticEvent, useRef, useState } from "react";
 import { Combobox } from "@base-ui/react/combobox";
-import { CheckIcon, ChevronDownIcon, SearchIcon } from "@/components/icons";
+import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
 
 import { LogoTile } from "@/components/logo-tile";
 import { Button } from "@/components/ui/button";

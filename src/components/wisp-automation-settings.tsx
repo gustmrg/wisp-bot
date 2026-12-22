@@ -1,4 +1,4 @@
-import { ZapIcon } from "@/components/icons";
+import { ZapIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useTimeFormat, useTimeZone } from "@/hooks/use-time-zone";

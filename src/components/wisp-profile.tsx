@@ -6,7 +6,7 @@ import {
   PencilIcon,
   Share2Icon,
   Trash2Icon,
-} from "@/components/icons";
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { WispChatView } from "@/chat-data";

@@ -1,5 +1,5 @@
 import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
-import { ArrowLeftIcon, CopyIcon, DownloadIcon, PlusIcon, SearchIcon, SendIcon, UploadIcon } from "@/components/icons";
+import { ArrowLeftIcon, CopyIcon, DownloadIcon, PlusIcon, SearchIcon, SendIcon, UploadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EnvironmentIcon } from "@/components/environment-icon";

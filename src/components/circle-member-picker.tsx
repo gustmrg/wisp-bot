@@ -1,5 +1,5 @@
 import { Checkbox } from "@base-ui/react/checkbox";
-import { CheckIcon, XIcon } from "@/components/icons";
+import { CheckIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import type { Wisp, WispId } from "@/chat-data";

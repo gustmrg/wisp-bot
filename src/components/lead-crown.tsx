@@ -1,4 +1,4 @@
-import { CrownIcon } from "@/components/icons";
+import { CrownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { WispId } from "@/chat-data";

@@ -1,4 +1,4 @@
-import { ArrowUpCircleIcon } from "@/components/icons";
+import { ArrowUpCircleIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {

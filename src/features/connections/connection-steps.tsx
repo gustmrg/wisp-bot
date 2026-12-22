@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckIcon, CircleXIcon, LoaderCircleIcon, MinusIcon } from "@/components/icons";
+import { CheckIcon, CircleXIcon, LoaderCircleIcon, MinusIcon } from "lucide-react";
 
 import { APP_METADATA } from "@/config/app-metadata";
 import { cn } from "@/lib/utils";

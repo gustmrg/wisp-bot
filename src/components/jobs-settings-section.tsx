@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDownIcon, PauseIcon, PlayIcon, RefreshCwIcon, Trash2Icon } from "@/components/icons";
+import { ChevronDownIcon, PauseIcon, PlayIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 
 import { Wisp } from "@/components/wisp";
 import {

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { BrainIcon, FilePenIcon, FilePlusIcon, GlobeIcon, TriangleAlertIcon, XIcon } from "@/components/icons";
+import { BrainIcon, FilePenIcon, FilePlusIcon, GlobeIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 
 import { CLAUDE_CODE_PROVIDER } from "../../shared/claude-code";
 import {

@@ -1,6 +1,6 @@
 import { environmentPhase, isEnvironmentConnected } from "@/features/environments/environment-phase";
 import { createContext, useContext, useState } from "react";
-import { LoaderCircleIcon, WifiOffIcon } from "@/components/icons";
+import { LoaderCircleIcon, WifiOffIcon } from "lucide-react";
 
 import { EnvironmentIcon } from "@/components/environment-icon";
 

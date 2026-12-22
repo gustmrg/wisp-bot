@@ -59,7 +59,7 @@ describe("Sidebar current user", () => {
     );
 
     const profile = screen.getByRole("button", { name: "Open user settings" });
-    expect(profile.querySelector("svg")).toBeInTheDocument();
+    expect(profile.querySelector("svg.lucide-user")).toBeInTheDocument();
     expect(profile).not.toHaveTextContent("?");
   });
 
@@ -151,10 +151,10 @@ describe("Sidebar environments", () => {
     const remote = within(list).getByText("Remote Atlas").closest("button")!;
     expect(remote).toHaveTextContent("Searching the web");
     expect(within(remote).getByText("Home server")).not.toHaveClass("sr-only");
-    expect(within(remote).getByTitle("Home server").querySelector("[data-environment-icon='desktop']")).not.toBeNull();
+    expect(within(remote).getByTitle("Home server").querySelector("svg.lucide-monitor")).not.toBeNull();
     // Hidden, the environment is named on hover and still read out.
     rerender(sidebar(false));
-    expect(remote.querySelector("[data-environment-icon='desktop']")).toBeNull();
+    expect(remote.querySelector("svg.lucide-monitor")).toBeNull();
     expect(remote).toHaveAttribute("title", "Home server");
     expect(remote).toHaveAccessibleName(/Home server/);
     expect(remote).not.toHaveAttribute("aria-current");
@@ -184,7 +184,7 @@ describe("Sidebar environments", () => {
 
     const remote = screen.getByTitle("Remote Atlas · Home server");
     expect(remote).toHaveAccessibleName(/Home server/);
-    expect(remote.querySelector("[data-environment-icon]")).toBeNull();
+    expect(remote.querySelector("svg.lucide-server")).toBeNull();
   });
 
   it("sends a list action on another environment's conversation to that environment", async () => {

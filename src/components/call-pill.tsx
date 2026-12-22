@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDownIcon, ChevronUpIcon, MicIcon, MicOffIcon, PhoneOffIcon, SquareIcon } from "@/components/icons";
+import { ChevronDownIcon, ChevronUpIcon, MicIcon, MicOffIcon, PhoneOffIcon, SquareIcon } from "lucide-react";
 
 import type { VoiceCallView } from "@/hooks/use-voice-call";
 import { useClock } from "@/hooks/use-clock";
@@ -197,7 +197,7 @@ export function CallPill({ call, wispName, level, onInterrupt, onToggleMute, onE
             title={interruptLabel}
             onClick={onInterrupt}
           >
-            <SquareIcon aria-hidden="true" className="size-3" />
+            <SquareIcon aria-hidden="true" className="size-3 fill-current" />
           </button>
         ) : null}
         <button

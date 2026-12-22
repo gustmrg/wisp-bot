@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { MessageCircleIcon } from "@/components/icons";
+import { MessageCircleIcon } from "lucide-react";
 
 import type { ChatId, ChatView, WispCollection } from "@/chat-data";
 import { ChatAvatar } from "@/components/chat-avatar";

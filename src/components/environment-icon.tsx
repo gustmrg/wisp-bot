@@ -1,13 +1,6 @@
-import {
-  CloudIcon,
-  type IconProps,
-  LinuxIcon,
-  LaptopIcon,
-  type IconComponent,
-  MonitorIcon,
-  ServerIcon,
-} from "@/components/icons";
+import { CloudIcon, createLucideIcon, LaptopIcon, type LucideIcon, MonitorIcon, ServerIcon } from "lucide-react";
 
+import { LinuxIcon } from "@/components/linux-icon";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 
 import {
@@ -19,34 +12,17 @@ import {
 } from "../../shared/connections";
 
 /** The mini PC and workstation shapes are adapted from T3 Code (MIT License, © 2026 T3 Tools Inc.). */
-function MiniPcIcon(props: IconProps) {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" {...props}>
-      <rect width="18" height="12" x="3" y="6" rx="2.5" />
-      <circle cx="7.5" cy="12" r="1" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
+const MiniPcIcon = createLucideIcon("mini-pc", [
+  ["rect", { width: "18", height: "12", x: "3", y: "6", rx: "2.5", key: "case" }],
+  ["circle", { cx: "7.5", cy: "12", r: "1", fill: "currentColor", stroke: "none", key: "light" }],
+]);
 
-function WorkstationIcon(props: IconProps) {
-  return (
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      {...props}
-    >
-      <rect width="18" height="14" x="3" y="5" rx="2" />
-      <path d="M7 15h.01M11 15h.01M15 15h.01" />
-    </svg>
-  );
-}
+const WorkstationIcon = createLucideIcon("workstation", [
+  ["rect", { width: "18", height: "14", x: "3", y: "5", rx: "2", key: "case" }],
+  ["path", { d: "M7 15h.01M11 15h.01M15 15h.01", key: "ports" }],
+]);
 
-const ICONS: Record<EnvironmentIconName, { icon: IconComponent; label: string }> = {
+const ICONS: Record<EnvironmentIconName, { icon: LucideIcon; label: string }> = {
   server: { icon: ServerIcon, label: "Server" },
   cloud: { icon: CloudIcon, label: "Cloud VM" },
   linux: { icon: LinuxIcon, label: "Linux/WSL" },
@@ -63,9 +39,8 @@ function EnvironmentIcon({
   profile: Pick<ConnectionProfile, "kind" | "icon">;
   className?: string;
 }) {
-  const name = environmentIconOf(profile);
-  const Icon = ICONS[name].icon;
-  return <Icon data-environment-icon={name} aria-hidden="true" className={className} />;
+  const Icon = ICONS[environmentIconOf(profile)].icon;
+  return <Icon aria-hidden="true" className={className} />;
 }
 
 /** A menu of the offered icons, marking the one an environment of this kind has until another is picked. */

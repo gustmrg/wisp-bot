@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LoaderCircleIcon } from "@/components/icons";
+import { LoaderCircleIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 

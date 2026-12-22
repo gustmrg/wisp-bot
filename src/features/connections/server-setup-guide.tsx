@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { CheckIcon, CopyIcon, ExternalLinkIcon } from "@/components/icons";
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
