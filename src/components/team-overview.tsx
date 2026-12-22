@@ -9,7 +9,7 @@ import {
   SettingsIcon,
   ShieldAlertIcon,
   UsersIcon,
-} from "@/components/icons";
+} from "lucide-react";
 
 import type { ChatView, NewCircle, NewWisp, Wisp } from "@/chat-data";
 import { ApprovalSheet } from "@/components/approval-summary";

@@ -1,4 +1,4 @@
-import { LoaderCircleIcon, PlayFilledIcon, SquareIcon } from "@/components/icons";
+import { LoaderCircleIcon, PlayIcon, SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { SearchableCombobox, type SearchableOption } from "@/components/searchable-combobox";
@@ -122,9 +122,9 @@ export function CallVoiceRow({
         {status === "loading" ? (
           <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
         ) : status === "playing" ? (
-          <SquareIcon aria-hidden="true" className="size-3" />
+          <SquareIcon aria-hidden="true" className="size-3 fill-current" />
         ) : (
-          <PlayFilledIcon aria-hidden="true" className="size-3.5" />
+          <PlayIcon aria-hidden="true" className="size-3.5 fill-current" />
         )}
       </Button>
     );

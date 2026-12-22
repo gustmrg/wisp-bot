@@ -12,7 +12,7 @@ import {
 } from "../../shared/plugins";
 import type { McpServerSummary, McpSettingsView } from "../../shared/mcp";
 import { MCP_PRESETS, isMcpPresetId, type McpPreset, type McpPresetId } from "../../shared/mcp-presets";
-import { ChevronLeftIcon, ExternalLinkIcon, PlusIcon } from "@/components/icons";
+import { ChevronLeftIcon, ExternalLinkIcon, Plus } from "lucide-react";
 import { McpServerForm } from "@/components/mcp-settings-section";
 import { countWispsWithMcpAccess, mcpServersKey, useMcpAccessIndex } from "@/components/mcp-wisp-access";
 import { ManualSignInForm } from "@/components/manual-sign-in";
@@ -438,7 +438,7 @@ function AvailablePluginCard({
         <span className="mt-1 block text-sm leading-relaxed text-dim">{description}</span>
         <PluginTags tags={tags} />
       </span>
-      <PlusIcon className="size-5 shrink-0 text-dim group-hover:text-foreground" aria-hidden="true" />
+      <Plus className="size-5 shrink-0 text-dim group-hover:text-foreground" aria-hidden="true" />
     </button>
   );
 }

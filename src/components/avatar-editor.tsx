@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ChevronDownIcon, ShuffleIcon } from "@/components/icons";
+import { ChevronDownIcon, ShuffleIcon } from "lucide-react";
 
 import type { NewWisp, WispChanges } from "@/chat-data";
 import type { WispAppearance } from "../../shared/wisp-appearance";

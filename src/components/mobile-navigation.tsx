@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { MessageCircleIcon, SettingsIcon, ShieldAlertIcon, type IconComponent } from "@/components/icons";
+import { MessageCircleIcon, SettingsIcon, ShieldAlertIcon, type LucideIcon } from "lucide-react";
 
 interface MobileNavigationProps {
   current: "wisps" | "approvals" | "settings" | "team";
@@ -67,7 +67,7 @@ function Tab({
   onClick,
   badge,
 }: {
-  icon: IconComponent;
+  icon: LucideIcon;
   label: string;
   widest: string;
   current: boolean;

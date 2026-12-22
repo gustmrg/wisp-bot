@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleCheckIcon, QrCodeIcon, SmartphoneIcon } from "@/components/icons";
+import { CheckCircle2Icon, QrCodeIcon, SmartphoneIcon } from "lucide-react";
 import { encode } from "uqr";
 
 import {
@@ -233,7 +233,7 @@ export function RemoteAccessSettingsSection() {
           <SettingsGroup label="Pair a device">
             {paired && view.enabled && !pairing ? (
               <p role="status" className="mb-2 flex items-center gap-1.5 text-xs text-dim">
-                <CircleCheckIcon className="size-3.5 text-emerald-500" aria-hidden="true" />
+                <CheckCircle2Icon className="size-3.5 text-emerald-500" aria-hidden="true" />
                 {paired} is paired with this computer.
               </p>
             ) : null}

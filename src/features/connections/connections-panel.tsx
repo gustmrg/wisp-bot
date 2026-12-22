@@ -1,5 +1,5 @@
 import { type ComponentProps, useId, useRef, useState } from "react";
-import { ChevronLeftIcon, PlusIcon, Settings2Icon } from "@/components/icons";
+import { ChevronLeftIcon, Plus, Settings2 } from "lucide-react";
 
 import { EnvironmentIcon, EnvironmentIconPicker } from "@/components/environment-icon";
 import { ConfirmAction, SettingsField, StatusDot, type StatusTone } from "@/components/settings/settings-primitives";
@@ -171,7 +171,7 @@ export function ConnectionsPanel({
                   disabled={busy !== null}
                   onClick={() => setEditing(profile.id)}
                 >
-                  <Settings2Icon aria-hidden="true" />
+                  <Settings2 aria-hidden="true" />
                 </Button>
               </li>
             );
@@ -183,7 +183,7 @@ export function ConnectionsPanel({
         className="group mt-1 flex w-full min-w-0 items-center gap-3 rounded-xl px-4 py-4 text-left outline-none transition-colors hover:bg-popover focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex size-9 flex-none items-center justify-center rounded-lg bg-muted">
-          <PlusIcon className="size-4 text-dim group-hover:text-foreground" aria-hidden="true" />
+          <Plus className="size-4 text-dim group-hover:text-foreground" aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-base font-medium">Add a server</span>

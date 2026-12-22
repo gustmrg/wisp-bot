@@ -1,4 +1,4 @@
-import { MonitorCogIcon } from "@/components/icons";
+import { MonitorCogIcon } from "lucide-react";
 
 function DesktopBridgeRequired() {
   return (

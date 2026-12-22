@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { LaptopIcon, ServerIcon, SparklesIcon } from "@/components/icons";
+import { LaptopIcon, ServerIcon, SparklesIcon } from "lucide-react";
 
 import type { AiSettingsView } from "../../shared/contracts";
 import { missingModelSetup, type SetupRequirement } from "../../shared/setup-status";

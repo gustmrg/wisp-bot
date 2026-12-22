@@ -6,7 +6,7 @@ import {
   PencilIcon,
   SendIcon,
   XIcon,
-} from "@/components/icons";
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 

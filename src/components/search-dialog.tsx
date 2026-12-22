@@ -1,5 +1,5 @@
 import { useDeferredValue, useState } from "react";
-import { ChevronLeftIcon, SearchIcon } from "@/components/icons";
+import { ChevronLeftIcon, SearchIcon } from "lucide-react";
 
 import type { ChatId, ChatView, ChatViewCollection } from "@/chat-data";
 import { chatName } from "@/lib/chat-schema";

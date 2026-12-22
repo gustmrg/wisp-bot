@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCwIcon, SearchIcon } from "@/components/icons";
+import { RefreshCwIcon, SearchIcon } from "lucide-react";
 
 import { ChatAvatar } from "@/components/chat-avatar";
 import { StorageInspector } from "@/components/storage-inspector";

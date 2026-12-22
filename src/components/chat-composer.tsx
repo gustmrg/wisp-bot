@@ -11,7 +11,7 @@ import {
   PlusIcon,
   SquareIcon,
   XIcon,
-} from "@/components/icons";
+} from "lucide-react";
 import type { DragEvent, FormEvent, KeyboardEvent, ReactNode } from "react";
 import { memo, useEffect, useRef, useState } from "react";
 
@@ -495,7 +495,7 @@ export const ChatComposer = memo(function ChatComposer({
             aria-label="Stop recording and transcribe"
             onClick={toggleVoiceInput}
           >
-            <SquareIcon aria-hidden="true" />
+            <SquareIcon aria-hidden="true" fill="currentColor" />
           </button>
         </ComposerTooltip>
       );
@@ -510,7 +510,7 @@ export const ChatComposer = memo(function ChatComposer({
             aria-label="Stop response"
             onClick={() => void stop()}
           >
-            <SquareIcon aria-hidden="true" />
+            <SquareIcon aria-hidden="true" fill="currentColor" />
           </button>
         </ComposerTooltip>
       );
@@ -971,7 +971,7 @@ export const ChatComposer = memo(function ChatComposer({
                     aria-label="Stop response"
                     onClick={() => void stop()}
                   >
-                    <SquareIcon aria-hidden="true" className="size-3! text-foreground" />
+                    <SquareIcon aria-hidden="true" fill="currentColor" className="size-3! text-foreground" />
                   </button>
                 </ComposerTooltip>
               ) : null}

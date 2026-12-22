@@ -30,14 +30,6 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     {
-      name: "mingcute-license",
-      apply: "build",
-      async generateBundle() {
-        const fileName = "mingcute-license.txt";
-        this.emitFile({ type: "asset", fileName, source: await readFile(path.join(repository, "public", fileName)) });
-      },
-    },
-    {
       name: "wisp-web-content-security-policy",
       transformIndexHtml(html) {
         // Vite's development server injects inline scripts; the built app needs none.
@@ -140,6 +132,11 @@ export default defineConfig(({ command }) => ({
               name: "vendor-markdown",
               test: /[\\/]node_modules[\\/](?:react-markdown|remark-|rehype-|unified|mdast-|micromark|hast-|unist-|vfile|property-information|comma-separated-tokens|space-separated-tokens|decode-named-character-reference|character-entities|bail|trough|is-plain-obj|devlop|ccount|escape-string-regexp|markdown-table|longest-streak|trim-lines|zwitch|html-url-attributes|estree-util-)/,
               priority: 30,
+            },
+            {
+              name: "vendor-icons",
+              test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+              priority: 20,
             },
             {
               name: "vendor-ui",

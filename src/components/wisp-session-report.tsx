@@ -7,7 +7,7 @@ import {
   RefreshCwIcon,
   TriangleAlertIcon,
   XIcon,
-} from "@/components/icons";
+} from "lucide-react";
 
 import type { SessionReportToolCall, WispSessionReport } from "../../shared/contracts";
 import { SettingsCard, SettingsGroup } from "@/components/settings/settings-primitives";

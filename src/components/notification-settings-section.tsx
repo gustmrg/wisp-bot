@@ -1,4 +1,4 @@
-import { PlayIcon } from "@/components/icons";
+import { PlayIcon } from "lucide-react";
 
 import { ConnectionNoticeSetting } from "@/components/connection-notice-setting";
 import { PreferenceSwitch } from "@/components/general-settings-sections";
