@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ConversationService } from "../backend/conversation-service.js";
 import { FakeConversationAgent } from "../backend/fake-conversation-agent.js";
 import { jobCardItems, jobResultContext } from "../backend/job-host.js";
 import type { ConversationAgentEvent } from "../shared/contracts.js";
+import type { ConversationDelta } from "../shared/conversations.js";
 import type { Job } from "../shared/jobs.js";
 import { setupMessaging } from "./helpers/messaging-harness.js";
 
@@ -94,6 +96,34 @@ describe("job delivery", () => {
         { label: "Next run", text: "Sat, Oct 10, 2026, 9:00 AM (America/Sao_Paulo)" },
       ],
     });
+    await harness.close();
+  });
+
+  it("adds a background task's result to the chat and, marked as the task's, to the Wisp's context", async () => {
+    const harness = await setupMessaging();
+    const events: ConversationAgentEvent[] = [];
+    vi.spyOn(harness.registry, "publishExternalEvent").mockImplementation((event) => events.push(event));
+    const deltas: ConversationDelta[] = [];
+    let active = true;
+    const service = new ConversationService(harness.repository, harness.registry, undefined, {
+      onConversationChanged: (delta) => deltas.push(delta),
+      hasTasks: (id) => active && id === "one",
+    });
+
+    await service.deliverTaskMessage("one", "Build — Done\n\nPassed.", "t1", "[Your background task]\n\nPassed.");
+    active = false;
+    await service.taskMessage("one", { id: "task-card-t1", type: "card", items: [] });
+
+    expect((await harness.transcript()).at(-2)).toMatchObject({
+      id: "task-result-t1",
+      type: "incoming",
+      text: "Build — Done\n\nPassed.",
+      authorId: "one",
+    });
+    expect(events).toEqual([{ type: "task_message_delivered", conversationId: "one", messageId: "task-result-t1" }]);
+    expect(deltas.map(({ chat }) => chat.hasTasks)).toEqual([true, undefined]);
+    const agent = harness.registry.get("one") as FakeConversationAgent;
+    await vi.waitFor(() => expect(agent.jobResults).toEqual(["[Your background task]\n\nPassed."]));
     await harness.close();
   });
 

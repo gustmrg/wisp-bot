@@ -170,7 +170,8 @@ export class WispSessionBuilder {
     options: {
       /**
        * Whether the runtime can load tools with tool_search, as Pi can. A job
-       * run offers only the tools approved with it, so it defers none.
+       * run offers only the tools approved with it, so it defers none; a
+       * background task has every tool the Wisp has, so it defers as a chat does.
        */
       deferTools?: boolean;
       /** Set when this session answers an `ask_wisp` consultation. */
@@ -203,7 +204,7 @@ export class WispSessionBuilder {
     // Nor do job runs or consultations manage Wisps or call ask_wisp (prevents recursion).
     const wispTools = this.wisps && !job && !consultation ? [...WISP_TOOL_NAMES] : [];
     const deferred =
-      options.deferTools && !job && snapshot
+      options.deferTools && (!job || (job.task && !job.task.router)) && snapshot
         ? deferIntegrationTools(snapshot.metadata, snapshot.activeNames)
         : NO_DEFERRED_TOOLS;
     // Read when used, so turning the Wisp's memory off applies from the next message.

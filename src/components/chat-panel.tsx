@@ -929,7 +929,6 @@ function ChatPanel({
           voice={voice}
           voiceShortcutEnabled={!hidden}
           onConfigureVoice={onConfigureVoice}
-          hasTasks={messages.some((m) => m.type === "card" && m.activeTaskId)}
           onAbort={onAbort}
           onSend={send}
           onSchedule={handleSchedule}

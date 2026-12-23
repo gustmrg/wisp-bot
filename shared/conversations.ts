@@ -69,6 +69,8 @@ export interface ChatBase {
   lastActivityAt?: string;
   /** When the conversation was created (ISO 8601), set by the backend; a Wisp's own one, with the Wisp. */
   createdAt?: string;
+  /** Whether background tasks run or wait here; set by the backend as it sends the conversation, never stored. */
+  hasTasks?: boolean;
 }
 
 /** The conversation between the person and one Wisp. It shares the Wisp's ID. */

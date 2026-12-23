@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { BackgroundTasks } from "../../backend/background-tasks.js";
 import { StructuredLogger } from "../../backend/structured-logger.js";
 import { adminRequest } from "../../server/admin.js";
 import { createBackup, restoreBackup, verifyBackup } from "../../server/backup.js";
@@ -227,6 +228,12 @@ describe("backups", () => {
       cli("backup", "--output", path.join(backups, "busy.wispbak"), "--key-file", keys.file),
     ).rejects.toThrow(/working/);
     await new Promise((resolve) => setTimeout(resolve, 700));
+    // A background task changes files too, while its conversation is idle.
+    const tasks = vi.spyOn(BackgroundTasks.prototype, "activeConversations").mockReturnValue(new Set(["atlas"]));
+    await expect(
+      cli("backup", "--output", path.join(backups, "task.wispbak"), "--key-file", keys.file),
+    ).rejects.toThrow(/1 Wisp is working/);
+    tasks.mockRestore();
     await cli("backup", "--output", path.join(backups, "live.wispbak"), "--key-file", keys.file);
     expect(JSON.parse(output.pop()!)).toMatchObject({ manifest: { serverId: source.server.serverId } });
     await cli("verify", "--input", path.join(backups, "live.wispbak"), "--key-file", keys.file);

@@ -16,11 +16,14 @@ You can ask about the result later.
 
 The task has its own session. It shares the Wisp's workspace and asks for
 approval in the chat. Avoid changing the same files at the same time.
-Two tasks can run per Wisp. Others wait in line. Each has 30 minutes,
+Two tasks can run per Wisp, and four at once across all Wisps. Others wait
+in line. Tasks never take the place of a chat reply. Each has 30 minutes,
 excluding time spent waiting for approval.
 
-Choose **Stop** on a card to cancel that task. The chat's **Stop** cancels
-the current reply and all running and queued tasks for that Wisp.
+Choose **Stop** on a card to cancel that task. **Stop all background tasks**
+beside the message field cancels every running and queued task for that Wisp
+and leaves the current reply alone. **Stop response and background tasks**
+cancels the reply as well.
 Stopping the server ends its tasks. They do not resume on restart.
 
 ## Creating and changing jobs

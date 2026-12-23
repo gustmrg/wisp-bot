@@ -81,8 +81,10 @@ export interface ChatComposerProps {
   /** Listen for the voice input shortcut; off while the composer is not on screen. */
   voiceShortcutEnabled?: boolean;
   onConfigureVoice?: () => void;
-  /** Stops the response; follow-ups it resolves with, never read by the Wisp, go back into the draft. */
-  hasTasks?: boolean;
+  /**
+   * Stops the response and the Wisp's background tasks; follow-ups it resolves
+   * with, never read by the Wisp, go back into the draft.
+   */
   onAbort: () => Promise<ReadonlyArray<QueuedMessage> | null> | void;
   onSend: (text: string) => void;
   /** Schedules the draft instead of sending it; resolves with an error message, or null. Absent when unavailable. */
@@ -106,7 +108,6 @@ export const ChatComposer = memo(function ChatComposer({
   voice = DEFAULT_VOICE_SETTINGS,
   voiceShortcutEnabled = true,
   onConfigureVoice,
-  hasTasks,
   onAbort,
   onSend,
   onSchedule,
@@ -251,6 +252,18 @@ export const ChatComposer = memo(function ChatComposer({
       setScheduling(false);
     }
   }
+
+  /** Leaves the response alone, unlike `stop`. */
+  async function stopTasks(): Promise<void> {
+    setScheduleError("");
+    try {
+      const stopped = await window.wisp.backgroundTask({ action: "stop", conversationId: chat.id });
+      if (!stopped.ok) setScheduleError(stopped.error.message);
+    } catch {
+      setScheduleError("Could not stop the background tasks.");
+    }
+  }
+
   async function stop(): Promise<void> {
     const followUps = await onAbort();
     if (!followUps?.length) return;
@@ -486,6 +499,7 @@ export const ChatComposer = memo(function ChatComposer({
   // On a phone the microphone moves into the field once there is text, and leaves it to the stop button.
   const showInlineVoice = !recording && primary !== "voice" && (!mobile || (hasDraft && !working));
   const sendLabel = working ? "Queue message" : "Send message";
+  const stopLabel = chat.hasTasks ? "Stop response and background tasks" : "Stop response";
   const now = new Date();
 
   function voiceButton(className: string, variant?: PrimaryAction) {
@@ -529,12 +543,12 @@ export const ChatComposer = memo(function ChatComposer({
     }
     if (primary === "stop") {
       return (
-        <ComposerTooltip message={hasTasks ? "Stop response and background tasks" : "Stop response"}>
+        <ComposerTooltip message={stopLabel}>
           <button
             type="button"
             className={PRIMARY_BUTTON}
             data-variant={primary}
-            aria-label={hasTasks ? "Stop response and background tasks" : "Stop response"}
+            aria-label={stopLabel}
             onClick={() => void stop()}
           >
             <SquareIcon aria-hidden="true" fill="currentColor" />
@@ -997,13 +1011,8 @@ export const ChatComposer = memo(function ChatComposer({
                 onKeyDown={handleKeyDown}
               />
               {showInlineStop ? (
-                <ComposerTooltip message="Stop response">
-                  <button
-                    type="button"
-                    className={INLINE_BUTTON}
-                    aria-label="Stop response"
-                    onClick={() => void stop()}
-                  >
+                <ComposerTooltip message={stopLabel}>
+                  <button type="button" className={INLINE_BUTTON} aria-label={stopLabel} onClick={() => void stop()}>
                     <SquareIcon aria-hidden="true" fill="currentColor" className="size-3! text-foreground" />
                   </button>
                 </ComposerTooltip>
@@ -1011,13 +1020,13 @@ export const ChatComposer = memo(function ChatComposer({
               {showInlineVoice ? voiceButton(INLINE_BUTTON) : null}
             </div>
           </div>
-          {hasTasks && primary !== "stop" ? (
+          {chat.hasTasks && primary !== "stop" ? (
             <button
               type="button"
               className={PRIMARY_BUTTON}
               aria-label="Stop all background tasks"
               title="Stop all background tasks"
-              onClick={() => void stop()}
+              onClick={() => void stopTasks()}
             >
               <SquareIcon aria-hidden="true" fill="currentColor" />
             </button>

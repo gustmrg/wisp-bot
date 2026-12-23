@@ -203,8 +203,12 @@ export async function createWispServer(options: WispServerOptions): Promise<Wisp
     const startedAt = new Date(startedAtMs).toISOString();
     const shutdownController = new AbortController();
     cleanup.push(() => shutdownController.abort());
-    const workingCount = (): number =>
-      Object.values(runtime.registry.statuses()).filter((status) => status === "working").length;
+    /** Wisps replying or running background tasks, which also change their files. */
+    const workingCount = (): number => {
+      const working = runtime.tasks.activeConversations();
+      for (const [id, status] of Object.entries(runtime.registry.statuses())) if (status === "working") working.add(id);
+      return working.size;
+    };
     const serverSummary = (): ServerSummary => ({
       serverId: store.serverId,
       bootId: hub.bootId,

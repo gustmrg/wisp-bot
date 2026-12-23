@@ -106,7 +106,7 @@ export class SessionReportService {
           periodStartMs,
           seenFiles,
         );
-        if (tasks.totals.totalTokens) rows.push(tasks);
+        if (tasks.totals.totalTokens) rows.push({ ...tasks, tasksOf: context.conversationId });
         // The Wisp's sessions in circles and its dreams count as its own; one not started has no folder yet.
         rows.push(
           await this.usageRow(

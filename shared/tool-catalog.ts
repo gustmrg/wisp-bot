@@ -13,7 +13,7 @@ export interface ToolMetadata {
   pluginIds?: ReadonlyArray<PluginId>;
   /** Set for dynamically discovered MCP tools; references the owning server. */
   mcpServerId?: string;
-  /** Manages the Wisp's jobs; offered only where jobs can run. */
+  /** Manages the Wisp's jobs and background tasks; offered only where they can run. */
   jobs?: boolean;
   /** Manages the Wisp's plugin polling triggers; offered only where triggers can run. */
   triggers?: boolean;
@@ -96,6 +96,27 @@ export const TOOL_CATALOG: ReadonlyArray<ToolMetadata> = [
   { name: "list_jobs", label: "List jobs", activityLabel: "Checking jobs…", category: "read", jobs: true },
   { name: "update_job", label: "Update job", activityLabel: "Updating a job…", category: "schedule_job", jobs: true },
   { name: "cancel_job", label: "Cancel job", activityLabel: "Cancelling a job…", category: "schedule_job", jobs: true },
+  {
+    name: "start_task",
+    label: "Start background task",
+    activityLabel: "Starting a background task…",
+    category: "read",
+    jobs: true,
+  },
+  {
+    name: "list_tasks",
+    label: "List background tasks",
+    activityLabel: "Checking background tasks…",
+    category: "read",
+    jobs: true,
+  },
+  {
+    name: "stop_task",
+    label: "Stop background task",
+    activityLabel: "Stopping a background task…",
+    category: "read",
+    jobs: true,
+  },
   // Trigger tools are offered only to Wisps with at least one plugin that supports triggers.
   {
     name: "create_trigger",

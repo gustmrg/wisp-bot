@@ -55,7 +55,7 @@ export const JOB_INSTRUCTIONS = [
   "Write a job's instructions so they stand alone: a run does not see this conversation. Include the sources and how to reach them (sites, search queries, APIs), what counts as worth reporting, and the language and format of the message, with a heading that has the date. Do not repeat the schedule in the instructions; each run is told when it runs.",
   "In tools, list exactly the tools a run needs; in skills, the skills it relies on. Runs happen with no one present, and only the tools approved with the job are available to them. Jobs run at most once a day.",
   "The user approves each job in a card that shows all of this, so do not repeat it in the chat or ask for confirmation; call schedule_job directly and confirm in one short sentence. Use list_jobs, update_job and cancel_job to manage this conversation's jobs.",
-  "Messages that start with [Your job ...] are results your jobs already sent to the user; you can follow up on them.",
+  "Messages that start with [Your job ...] or [Your background task ...] are results your jobs and tasks already sent to the user, not words from the user; you can follow up on them.",
 ].join("\n");
 
 const SCHEDULE_PARAMETER = z

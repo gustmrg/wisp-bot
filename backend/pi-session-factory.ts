@@ -492,16 +492,22 @@ function adaptJobSession(session: AgentSession): RuntimeJobSession {
       return session.sessionFile;
     },
     getActiveToolNames: () => session.getActiveToolNames(),
-    prompt: async (text, signal) => {
+    prompt: async (text, signal, onToolEnd) => {
       signal.throwIfAborted();
       const abort = () => {
         session.abortCompaction();
         void session.abort();
       };
       signal.addEventListener("abort", abort, { once: true });
+      const unsubscribe = onToolEnd
+        ? session.subscribe((event) => {
+            if (event.type === "tool_execution_end") onToolEnd(event);
+          })
+        : undefined;
       try {
         await session.prompt(text, { expandPromptTemplates: false });
       } finally {
+        unsubscribe?.();
         signal.removeEventListener("abort", abort);
       }
     },

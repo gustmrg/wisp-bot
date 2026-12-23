@@ -25,7 +25,7 @@ import type { MessageQueueView } from "../shared/message-queue.js";
 import { describeSchedule } from "../shared/schedule.js";
 import type { ScheduledMessagesView } from "../shared/scheduled-messages.js";
 import type { AgentMode } from "./agent-mode.js";
-import { BackgroundTasks, type TaskRecord } from "./background-tasks.js";
+import { BackgroundTasks, taskResultContext, taskResultText, type TaskRecord } from "./background-tasks.js";
 import { AgentRegistry } from "./agent-registry.js";
 import { CircleAgentFactory } from "./circle-conversation-agent.js";
 import { appendAuxiliaryUsage, CircleRouter } from "./circle-router.js";
@@ -809,6 +809,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       onCircleMembersLeft: () => void executionService.reconcile().catch(() => undefined),
       onFollowUpTaken: (_conversationId, queuedMessageId) => messageQueue?.followUpTaken(queuedMessageId),
       isVoiceMessage: (queuedMessageId) => callService?.isVoiceMessage(queuedMessageId) ?? false,
+      hasTasks: (conversationId) => tasks.list(conversationId).length > 0,
       // Claude Code keeps the transcripts of a Wisp that ran on it outside Wisp's data: a
       // deleted workspace's go with its project, a circle member's one session at a time.
       onSessionsEnding: async ({ workspaces, sessions }) => {
@@ -904,7 +905,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const backgroundRunPool = new BackgroundRunPool(MAX_CONCURRENT_BACKGROUND_RUNS);
   const saveTask = async (record: TaskRecord) => {
     await conversationRepository.saveTask(record);
-    const { id, title, status, createdAt, conversationId, step, endedAt } = record;
+    const { id, title, status, createdAt, conversationId, step, error, endedAt } = record;
     const elapsed = Math.floor((Date.parse(endedAt ?? new Date().toISOString()) - Date.parse(createdAt)) / 1000);
     await service.taskMessage(conversationId, {
       id: "task-card-" + id,
@@ -915,6 +916,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         { label: "Background task", text: title },
         { label: "Status", text: status + " · " + elapsed + "s" },
         ...(step ? [{ label: "Step", text: step }] : []),
+        ...(error ? [{ label: "Error", text: error }] : []),
       ],
     });
   };
@@ -925,7 +927,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     fake: options.agentMode === "fake",
     getContext: (id) => conversationRepository.getAgentContext(id),
     getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
-    slot: (signal, run) => registry.withTaskSlot(signal, run),
     save: async (record) => {
       if (storageService?.isCleaning(record.conversationId))
         throw new WispBackendError("unavailable", "The workspace is being cleaned.");
@@ -940,15 +941,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         });
       await saveTask(record);
     },
-    deliver: async (record, text) =>
-      service.taskMessage(record.conversationId, {
-        type: "incoming",
-        id: "task-result-" + record.id,
-        createdAt: new Date().toISOString(),
-        text: record.title + " — " + record.status + "\n\n" + text,
-        status: "complete",
-        authorId: record.conversationId,
-      }),
+    deliver: async (record, result) => {
+      const text = taskResultText(record, result);
+      await service.deliverTaskMessage(record.conversationId, text, record.id, taskResultContext(record, text));
+    },
   });
   const jobRunner = new JobRunner({
     sessionFactory,

@@ -1220,6 +1220,18 @@ describe("SdkPiSessionFactory", () => {
     const prompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
     expect(prompt).toContain("## Background job");
     expect(prompt).toContain("## Skill: job-search");
+
+    const toolEnd = { type: "tool_execution_end", toolCallId: "1", toolName: "edit", isError: true };
+    const unsubscribe = vi.fn();
+    sdk.session.subscribe.mockImplementationOnce(((listener: (event: unknown) => void) => {
+      listener({ type: "agent_start" });
+      listener(toolEnd);
+      return unsubscribe;
+    }) as never);
+    const ended = vi.fn();
+    await run.prompt("Go", new AbortController().signal, ended);
+    expect(ended.mock.calls).toEqual([[toolEnd]]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
     expect(prompt).toContain("Search three boards.");
     expect(prompt).not.toContain("first write one short sentence");
     expect(run.sessionFile).toBe("/sessions/concrete.jsonl");

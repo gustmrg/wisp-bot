@@ -576,7 +576,7 @@ wispctl verify --input /backups/wisp-2026-10-05.wispbak --key-file ~/.config/wis
 
 A running server writes the backup itself, so give paths the server's account
 can write (inside a container, container paths). By default it refuses while a
-Wisp is working, and pauses API calls while it copies; databases are copied
+Wisp is working or runs a background task, and pauses API calls while it copies; databases are copied
 through SQLite's backup API. Pass `--wait <seconds>` (up to 600) to wait for
 working Wisps to finish before starting the backup:
 

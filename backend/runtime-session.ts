@@ -63,12 +63,15 @@ export interface RuntimeSessionFactory {
   sameRuntime?(current: ModelSelection, next: ModelSelection): boolean;
 }
 
+export type ToolEndEvent = Extract<PiAgentEvent, { type: "tool_execution_end" }>;
+
 /** A job run's own session: no conversation history, and it never becomes the conversation's session. */
 export interface RuntimeJobSession {
   readonly sessionFile: string | undefined;
   /** The names of the tools the run is offered. */
   getActiveToolNames(): string[];
-  prompt(text: string, signal: AbortSignal): Promise<void>;
+  /** `onToolEnd` receives every tool call that ended, including ones refused before the tool ran. */
+  prompt(text: string, signal: AbortSignal, onToolEnd?: (event: ToolEndEvent) => void): Promise<void>;
   /** The run's last assistant message, if the model answered. */
   lastAssistantMessage(): { text: string; stopReason?: string; errorMessage?: string } | undefined;
   usage(): SessionReportUsage;

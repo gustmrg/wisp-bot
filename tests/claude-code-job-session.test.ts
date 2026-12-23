@@ -73,6 +73,46 @@ describe("ClaudeCodeJobSession", () => {
     expect(activity.busy).toBe(false);
   });
 
+  it("reports each tool call that ended, including one refused before the tool ran", async () => {
+    const fake = queryAnswering(() => [
+      {
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: { content: [{ type: "tool_use", id: "t1", name: "mcp__wisp__edit", input: {} }] },
+      },
+      {
+        type: "user",
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "t1",
+              is_error: true,
+              content: [{ type: "text", text: "Invalid path." }],
+            },
+          ],
+        },
+      },
+      result(),
+    ]);
+    const ended = vi.fn();
+
+    await session(fake.query).prompt("Go", new AbortController().signal, ended);
+
+    expect(ended.mock.calls).toEqual([
+      [
+        {
+          type: "tool_execution_end",
+          toolCallId: "t1",
+          toolName: "edit",
+          isError: true,
+          result: { content: [{ type: "text", text: "Invalid path." }] },
+        },
+      ],
+    ]);
+  });
+
   it("turns a failed run into an error the person can act on", async () => {
     const fake = queryAnswering(() => [
       result({ subtype: "error_during_execution", is_error: true, errors: ["Not logged in · Please run /login"] }),

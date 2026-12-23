@@ -605,34 +605,16 @@ export class AgentRegistry {
     this.publish({ ...event, sequence: this.eventSequence });
   }
 
-  async withTaskSlot(signal: AbortSignal, run: () => Promise<void>) {
-    signal.throwIfAborted();
-    await this.acquireActiveSlot(signal);
-    try {
-      signal.throwIfAborted();
-      await run();
-    } finally {
-      this.releaseActiveSlot();
-    }
-  }
-  private acquireActiveSlot(signal?: AbortSignal): Promise<void> {
+  private acquireActiveSlot(): Promise<void> {
     if (this.activeAgents < MAX_SIMULTANEOUS_AGENTS) {
       this.activeAgents += 1;
       return Promise.resolve();
     }
-    return new Promise((resolve, reject) => {
-      const cancel = () => {
-        const index = this.activeWaiters.indexOf(grant);
-        if (index >= 0) this.activeWaiters.splice(index, 1);
-        reject(signal?.reason);
-      };
-      const grant = () => {
-        signal?.removeEventListener("abort", cancel);
-        this.activeAgents++;
+    return new Promise((resolve) => {
+      this.activeWaiters.push(() => {
+        this.activeAgents += 1;
         resolve();
-      };
-      this.activeWaiters.push(grant);
-      signal?.addEventListener("abort", cancel, { once: true });
+      });
     });
   }
 

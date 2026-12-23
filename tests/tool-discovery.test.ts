@@ -218,7 +218,24 @@ describe("WispSessionBuilder with many integration tools", () => {
       { deferTools: true },
     );
 
-    for (const plan of [claudeCode, job]) {
+    const task = (router: boolean) =>
+      builder(server).plan(
+        wisp,
+        {
+          runId: "task",
+          runDirectory: wisp.sessionDirectory,
+          tools: [],
+          skills: [],
+          runTools: [],
+          memory: true,
+          task: { router, monitor: (tool) => tool },
+        },
+        { deferTools: true },
+      );
+    // A background task has every tool the Wisp has, so it defers them as a chat does; its dispatch has none.
+    expect((await task(false)).deferred.names.size).toBe(MAX_DECLARED_INTEGRATION_TOOLS + 1);
+
+    for (const plan of [claudeCode, job, await task(true)]) {
       expect(plan.deferred.names.size).toBe(0);
       expect(plan.systemPrompt()).not.toContain(TOOL_SEARCH_TOOL);
     }
