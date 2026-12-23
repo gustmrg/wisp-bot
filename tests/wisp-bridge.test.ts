@@ -158,6 +158,7 @@ function completeBridge(): WispApi {
     subscribeToWisps: () => () => undefined,
     getConversationMessages: async () => ({ ok: true, value: { messages: [], olderCursor: null, newerCursor: null } }),
     searchMessages: async () => ({ ok: true, value: [] }),
+    backgroundTask: async () => ({ ok: true, value: {} }),
     getScheduledMessages: async () => ({ ok: true, value: { messages: [] } }),
     scheduleMessage: async () => ({ ok: true, value: { messages: [] } }),
     updateScheduledMessage: async () => ({ ok: true, value: { messages: [] } }),

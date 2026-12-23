@@ -249,7 +249,7 @@ export class AgentRegistry {
     const entry = this.entries.get(event.conversationId);
     if (!entry) return;
     // Time spent waiting for the person does not count toward the request deadline.
-    if (event.type === "tool_approval_requested") {
+    if (event.type === "tool_approval_requested" && !event.request.taskTitle) {
       entry.pendingApprovals.add(event.request.approvalId);
       for (const deadline of entry.deadlines.values()) deadline.pause();
     } else if (event.type === "tool_approval_resolved" && entry.pendingApprovals.delete(event.approvalId)) {

@@ -98,6 +98,21 @@ describe("usage history", () => {
     expect((await restoredService.getUsageReport({ period: "all" })).totals).toEqual(all.totals);
   });
 
+  it("gives a Wisp's background tasks a row that names the Wisp they belong to", async () => {
+    const { repository, service } = await setup();
+    const { sessionDirectory } = repository.getAgentContext("first");
+    await mkdir(path.join(sessionDirectory, "tasks"));
+    const line = `${JSON.stringify(entry(new Date(Date.now() - 1000).toISOString()))}\n`;
+    await writeFile(path.join(sessionDirectory, "tasks", "task.jsonl"), line);
+
+    const { wisps } = await service.getUsageReport({ period: "all" });
+
+    expect(wisps.filter((row) => row.tasksOf)).toMatchObject([
+      { conversationId: "tasks:first", tasksOf: "first", totals: { totalTokens: 1350 } },
+    ]);
+    expect(wisps.find((row) => row.conversationId === "first")?.totals.totalTokens).toBe(0);
+  });
+
   it("splits usage by model for each Wisp and for every Wisp, adding up to the totals", async () => {
     const { repository, service } = await setup();
     const first = repository.getAgentContext("first");

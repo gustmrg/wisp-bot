@@ -97,6 +97,16 @@ export class SessionReportService {
       );
     } else {
       for (const context of this.repository.listAgentContexts()) {
+        const tasks = await this.usageRow(
+          report,
+          "tasks:" + context.conversationId,
+          context.name + " — Background tasks",
+          context.workspaceDirectory,
+          { optional: [path.join(context.sessionDirectory, "tasks")] },
+          periodStartMs,
+          seenFiles,
+        );
+        if (tasks.totals.totalTokens) rows.push({ ...tasks, tasksOf: context.conversationId });
         // The Wisp's sessions in circles and its dreams count as its own; one not started has no folder yet.
         rows.push(
           await this.usageRow(

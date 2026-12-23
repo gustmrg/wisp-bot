@@ -145,6 +145,7 @@ const MessageView = memo(function MessageView({
     message.type === "incoming" ? message.text : "",
     message.status,
   );
+  const [taskError, setTaskError] = useState("");
   const retry = onRetry ? () => onRetry(message.id) : undefined;
   if (message.type === "incoming" && message.steps?.length && !message.text) {
     return (
@@ -200,6 +201,22 @@ const MessageView = memo(function MessageView({
               </li>
             ))}
           </ul>
+          {message.activeTaskId && conversationId ? (
+            <button
+              type="button"
+              className="mt-2 inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-sm hover:bg-muted"
+              onClick={() =>
+                void window.wisp.backgroundTask({ action: "stop", conversationId, taskId: message.activeTaskId! }).then(
+                  (r) => setTaskError(r.ok ? "" : r.error.message),
+                  () => setTaskError("Could not stop the task."),
+                )
+              }
+            >
+              <CircleStopIcon className="size-4" />
+              Stop
+            </button>
+          ) : null}
+          {taskError && message.activeTaskId ? <p role="alert">{taskError}</p> : null}
         </div>
       </div>
     );

@@ -205,6 +205,7 @@ export type CredentialValues = Partial<Record<CredentialFieldKind, string>>;
 export const MAX_CREDENTIAL_LENGTH = 1_000;
 
 export interface ToolApprovalRequest {
+  taskTitle?: string;
   approvalId: string;
   conversationId: string;
   /** The Wisp asking, set in a circle; in a Wisp's own conversation it is the conversation's Wisp. */

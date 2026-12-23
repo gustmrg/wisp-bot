@@ -162,6 +162,10 @@ export class ToolAuthorizationBroker {
   private readonly audit: ToolAuditSink;
   private readonly wispPolicies: WispToolPolicySource;
   private readonly unattended = new AsyncLocalStorage<UnattendedGrant>();
+  private readonly task = new AsyncLocalStorage<{ title: string; waiting: (pending: boolean) => void }>();
+  inTask<T>(title: string, waiting: (pending: boolean) => void, run: () => Promise<T>) {
+    return this.task.run({ title, waiting }, run);
+  }
   private readonly approvalRoute = new AsyncLocalStorage<string>();
 
   constructor(publish: (event: ConversationAgentEvent) => void, options: ToolAuthorizationBrokerOptions = {}) {
@@ -370,6 +374,7 @@ export class ToolAuthorizationBroker {
     const approvalId = actionId;
     const expiresAt = new Date(this.now().getTime() + this.approvalTtlMs).toISOString();
     const metadata = getToolMetadata(effectiveAction.toolName);
+    const task = this.task.getStore();
     const request: ToolApprovalRequest = {
       approvalId,
       conversationId: effectiveAction.conversationId,
@@ -380,7 +385,8 @@ export class ToolAuthorizationBroker {
       ...(metadata?.mcpServerId ? { toolLabel: metadata.label } : {}),
       category: effectiveAction.category,
       scope: { kind: effectiveAction.scope.kind, display: sanitizeSummary(effectiveAction.scope.value) },
-      summary: sanitizeSummary(effectiveAction.summary),
+      ...(task ? { taskTitle: sanitizeSummary(task.title) } : {}),
+      summary: (task ? "Task " + sanitizeSummary(task.title) + " · " : "") + sanitizeSummary(effectiveAction.summary),
       ...(effectiveAction.preview ? { preview: sanitizePreview(effectiveAction.preview) } : {}),
       ...(effectiveAction.job && effectiveAction.category === "schedule_job"
         ? { job: sanitizeJob(effectiveAction.job) }
@@ -400,6 +406,7 @@ export class ToolAuthorizationBroker {
       expiresAt,
     };
     this.auditDecision(actionId, effectiveAction, behavior, "ask", "policy", "pending");
+    task?.waiting(true);
     return new Promise<CredentialValues | undefined>((resolve, reject) => {
       const timer = setTimeout(() => this.expire(approvalId), this.approvalTtlMs);
       const abortListener = signal ? () => this.cancel(approvalId) : undefined;
@@ -417,7 +424,7 @@ export class ToolAuthorizationBroker {
         ...(offerSite ? { site: offerSite } : {}),
       });
       this.publish({ type: "tool_approval_requested", conversationId: effectiveAction.conversationId, request });
-    });
+    }).finally(() => task?.waiting(false));
   }
 
   async resolve(request: ResolveToolApprovalRequest, senderWindowId: number): Promise<void> {

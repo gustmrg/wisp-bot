@@ -57,6 +57,7 @@ export const RUNTIME_OPERATIONS = [
   "markConversationUnread",
   "getConversationMessages",
   "searchMessages",
+  "backgroundTask",
   "getScheduledMessages",
   "scheduleMessage",
   "updateScheduledMessage",

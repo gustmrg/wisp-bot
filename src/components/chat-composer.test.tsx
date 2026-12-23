@@ -227,6 +227,32 @@ describe("ChatComposer", () => {
     expect(onAbort).toHaveBeenCalledOnce();
   });
 
+  it("stops background tasks without stopping the response, and says when the response's stop ends both", async () => {
+    const user = userEvent.setup();
+    const onAbort = vi.fn();
+    const backgroundTask = vi
+      .fn<WispApi["backgroundTask"]>()
+      .mockResolvedValueOnce({ ok: false, error: { code: "unavailable", message: "Try again.", retryable: true } })
+      .mockResolvedValue({ ok: true, value: {} });
+    vi.stubGlobal("wisp", { ...window.wisp, backgroundTask });
+    const chat = { ...wisp("one", "One"), hasTasks: true };
+    render(<ChatComposer {...defaultProps} chat={chat} status="working" onAbort={onAbort} />);
+    // With nothing typed, one button stops everything.
+    expect(screen.queryByRole("button", { name: "Stop all background tasks" })).toBeNull();
+    await user.type(screen.getByRole("combobox", { name: "Message One" }), "Next");
+
+    await user.click(screen.getByRole("button", { name: "Stop all background tasks" }));
+    expect(backgroundTask).toHaveBeenCalledWith({ action: "stop", conversationId: "one" });
+    expect(await screen.findByText("Try again.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Stop all background tasks" }));
+    await waitFor(() => expect(screen.queryByText("Try again.")).toBeNull());
+    expect(onAbort).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Stop response and background tasks" }));
+    expect(onAbort).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
   it("uses Enter for newlines on mobile and sends only through the send control", async () => {
     const user = userEvent.setup();
     const onSend = vi.fn();

@@ -226,6 +226,7 @@ function createApi(initialState: ConversationStateView): WispApi {
     })),
     searchMessages: vi.fn(async () => ({ ok: true as const, value: [] })),
     getScheduledMessages: vi.fn(async () => ({ ok: true as const, value: { messages: [] } })),
+    backgroundTask: vi.fn(async () => ({ ok: true as const, value: {} })),
     scheduleMessage: vi.fn(async () => ({ ok: true as const, value: { messages: [] } })),
     updateScheduledMessage: vi.fn(async () => ({ ok: true as const, value: { messages: [] } })),
     cancelScheduledMessage: vi.fn(async () => ({ ok: true as const, value: { messages: [] } })),

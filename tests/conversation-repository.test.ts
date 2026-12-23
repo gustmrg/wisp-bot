@@ -60,6 +60,29 @@ function circle(id: string, memberIds: string[] = []): CircleChat {
 }
 
 describe("ConversationRepository", () => {
+  it("keeps pending tasks across restarts, prunes completed records and removes them with the Wisp", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-task-store-"));
+    const repository = await reload(directory);
+    await seedConversations(repository, { first: chat("first") });
+    const pending = {
+      conversationId: "first",
+      id: "pending",
+      title: "Test",
+      instructions: "Run tests",
+      status: "Running" as const,
+      createdAt: new Date().toISOString(),
+    };
+    await repository.saveTask(pending);
+    for (let i = 0; i < 51; i++)
+      await repository.saveTask({ ...pending, id: String(i), status: "Done", endedAt: pending.createdAt });
+    await repository.close();
+    const restored = await reload(directory);
+    expect(await restored.interruptedTasks()).toEqual([pending]);
+    expect(storedRows(directory, "SELECT count(*) AS count FROM background_tasks")[0]?.count).toBe(51);
+    await restored.deleteWisp("first");
+    expect(await restored.interruptedTasks()).toEqual([]);
+    await restored.close();
+  });
   it("finds Pi sessions after its data directory moves, such as a restored backup", async () => {
     const original = await mkdtemp(path.join(os.tmpdir(), "wisp-original-"));
     const repository = await reload(original);
@@ -1206,7 +1229,7 @@ describe("ConversationRepository upgrades", () => {
     expect(await upgraded.listScheduledMessages()).toEqual([scheduled]);
     expect(storedRows(directory, "SELECT key, value FROM meta WHERE key LIKE '%version'")).toEqual(
       expect.arrayContaining([
-        { key: "store_version", value: "22" },
+        { key: "store_version", value: "23" },
         { key: "min_reader_version", value: "12" },
       ]),
     );

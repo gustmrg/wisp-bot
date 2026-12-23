@@ -47,6 +47,10 @@ results, so read a copy before sharing it.
 
 ## Token usage dashboard
 
+[Background tasks](jobs.md#run-a-task-in-the-background) have a separate row
+for each Wisp that used them. Their session files stay until the Wisp is
+deleted, so this history remains complete.
+
 Open **Settings → Token usage** for totals and a breakdown by Wisp over the
 last 7 days, 30 days, or all saved history. Refresh reloads the persisted Pi
 sessions, including earlier session files and compacted turns, without adding

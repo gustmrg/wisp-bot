@@ -1220,6 +1220,18 @@ describe("SdkPiSessionFactory", () => {
     const prompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
     expect(prompt).toContain("## Background job");
     expect(prompt).toContain("## Skill: job-search");
+
+    const toolEnd = { type: "tool_execution_end", toolCallId: "1", toolName: "edit", isError: true };
+    const unsubscribe = vi.fn();
+    sdk.session.subscribe.mockImplementationOnce(((listener: (event: unknown) => void) => {
+      listener({ type: "agent_start" });
+      listener(toolEnd);
+      return unsubscribe;
+    }) as never);
+    const ended = vi.fn();
+    await run.prompt("Go", new AbortController().signal, ended);
+    expect(ended.mock.calls).toEqual([[toolEnd]]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
     expect(prompt).toContain("Search three boards.");
     expect(prompt).not.toContain("first write one short sentence");
     expect(run.sessionFile).toBe("/sessions/concrete.jsonl");
@@ -1338,6 +1350,7 @@ describe("SdkPiSessionFactory", () => {
       getModel: () => ({ provider: "provider", id: "model" }),
     } as unknown as ModelRuntimeLike;
     const host = {
+      tasks: vi.fn(),
       list: vi.fn(async () => []),
       create: vi.fn(),
       update: vi.fn(),
@@ -1345,7 +1358,7 @@ describe("SdkPiSessionFactory", () => {
       recordChange: vi.fn(),
     };
     const factory = new SdkPiSessionFactory(runtime, undefined, undefined, undefined, host);
-    const jobTools = ["schedule_job", "list_jobs", "update_job", "cancel_job"];
+    const jobTools = ["start_task", "list_tasks", "stop_task", "schedule_job", "list_jobs", "update_job", "cancel_job"];
 
     await factory.create(context, { providerId: "provider", modelId: "model" });
     const options = sdk.createAgentSession.mock.calls.at(-1)?.[0] as { customTools: { name: string }[] };
@@ -1365,6 +1378,25 @@ describe("SdkPiSessionFactory", () => {
     const runPrompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
     expect(runPrompt).not.toContain("## Jobs");
 
+    const taskSpec = {
+      runId: "task",
+      runDirectory: directory,
+      tools: ["read", "search_history"],
+      skills: [],
+      runTools: [],
+      memory: true,
+      task: { router: true, monitor: <T>(tool: T) => tool },
+    };
+    await factory.createJobSession(context, { providerId: "provider", modelId: "model" }, taskSpec);
+    expect(sdk.session.setActiveToolsByName.mock.calls.at(-1)?.[0]).toEqual(
+      expect.arrayContaining(["read", "search_history"]),
+    );
+    expect(sdk.session.setActiveToolsByName.mock.calls.at(-1)?.[0]).not.toContain("write");
+    taskSpec.task.router = false;
+    await factory.createJobSession(context, { providerId: "provider", modelId: "model" }, taskSpec);
+    const worker = sdk.session.setActiveToolsByName.mock.calls.at(-1)?.[0];
+    expect(worker).toContain("write");
+    expect(worker).not.toContain("start_task");
     // A job delivers to the Wisp's own conversation, so a circle has no job tools.
     await factory.create(
       {

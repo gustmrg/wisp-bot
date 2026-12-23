@@ -109,7 +109,7 @@ export class JobRunner {
 }
 
 /** A model or network failure, retryable when it may pass. */
-function providerError(message: string | undefined): WispBackendError {
+export function providerError(message: string | undefined): WispBackendError {
   const described = describeProviderError(sanitizeErrorMessage(message ?? ""));
   return new WispBackendError("internal_error", described.message, described.retryable);
 }

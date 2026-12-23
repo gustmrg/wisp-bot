@@ -1,6 +1,6 @@
 import type { SessionReportUsage } from "../../shared/contracts.js";
 import { WispBackendError } from "../backend-error.js";
-import type { RuntimeJobSession } from "../runtime-session.js";
+import type { RuntimeJobSession, ToolEndEvent } from "../runtime-session.js";
 import type { ClaudeCodeActivity } from "./claude-code-activity.js";
 import { ClaudeCodeEventConverter, type ClaudeCodeTurnResult } from "./claude-code-events.js";
 import { claudeCodeUserMessage, type ClaudeCodeQueryOptions } from "./claude-code-launch.js";
@@ -15,6 +15,7 @@ const NO_USAGE: SessionReportUsage = {
 };
 
 export interface ClaudeCodeJobSessionOptions {
+  recordTask?: (result: ClaudeCodeTurnResult, converter: ClaudeCodeEventConverter) => void;
   query: ClaudeCodeQuery;
   /** The run's query options: the job's tools and skills, and no session to keep. */
   queryOptions: () => Promise<ClaudeCodeQueryOptions>;
@@ -45,16 +46,16 @@ export class ClaudeCodeJobSession implements RuntimeJobSession {
     return [...this.options.toolNames];
   }
 
-  async prompt(text: string, signal: AbortSignal): Promise<void> {
+  async prompt(text: string, signal: AbortSignal, onToolEnd?: (event: ToolEndEvent) => void): Promise<void> {
     const endActivity = this.options.activity?.begin();
     try {
-      await this.run(text, signal);
+      await this.run(text, signal, onToolEnd);
     } finally {
       endActivity?.();
     }
   }
 
-  private async run(text: string, signal: AbortSignal): Promise<void> {
+  private async run(text: string, signal: AbortSignal, onToolEnd?: (event: ToolEndEvent) => void): Promise<void> {
     signal.throwIfAborted();
     const queryOptions = await this.options.queryOptions();
     signal.throwIfAborted();
@@ -72,7 +73,8 @@ export class ClaudeCodeJobSession implements RuntimeJobSession {
     const converter = new ClaudeCodeEventConverter();
     try {
       for await (const message of handle) {
-        const { result } = converter.convert(message);
+        const { events, result } = converter.convert(message);
+        for (const event of events) if (event.type === "tool_execution_end") onToolEnd?.(event);
         if (result) this.result = result;
       }
     } catch (error) {
@@ -81,6 +83,7 @@ export class ClaudeCodeJobSession implements RuntimeJobSession {
     } finally {
       signal.removeEventListener("abort", stop);
     }
+    if (this.result) this.options.recordTask?.(this.result, converter);
     if (this.aborted) return;
     if (this.result && !this.result.ok) throw describeFailure(this.result);
     if (!this.result) {

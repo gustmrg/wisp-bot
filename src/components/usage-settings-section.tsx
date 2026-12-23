@@ -242,13 +242,13 @@ export function UsageReportPanel({ wisps = [], conversationId, active = true }: 
 
 function UsageSummary({ report, model }: { report: UsageReport; model?: ModelUsageRow }) {
   const { totals } = report;
-  const unpriced = report.wisps.filter((wisp) => wisp.totals.costUsd === null && !wisp.decisionModel).length;
+  const unpriced = countWisps(report.wisps.filter((wisp) => wisp.totals.costUsd === null));
   const decisionsUnpriced = report.wisps.some((wisp) => wisp.decisionModel && wisp.totals.costUsd === null);
   // With a Wisp missing prices the total is unknown; the priced part is still a floor worth showing.
   const pricedCost = report.wisps.reduce((sum, wisp) => sum + (wisp.totals.costUsd ?? 0), 0);
   const pricedSavings = report.wisps.reduce((sum, wisp) => sum + (wisp.totals.cacheSavingsUsd ?? 0), 0);
   const sessions = report.wisps.reduce((sum, wisp) => sum + wisp.sessions, 0);
-  const active = report.wisps.filter((wisp) => wisp.totals.totalTokens > 0 && !wisp.decisionModel).length;
+  const active = countWisps(report.wisps.filter((wisp) => wisp.totals.totalTokens > 0));
   return (
     <SettingsGroup label="Summary">
       <SettingsCard className="space-y-4 p-4">
@@ -281,6 +281,11 @@ function UsageSummary({ report, model }: { report: UsageReport; model?: ModelUsa
       </SettingsCard>
     </SettingsGroup>
   );
+}
+
+/** How many Wisps the rows belong to: one with a row for its background tasks counts once, the decision model never. */
+function countWisps(rows: ReadonlyArray<WispUsageRow>): number {
+  return new Set(rows.filter((row) => !row.decisionModel).map((row) => row.tasksOf ?? row.conversationId)).size;
 }
 
 /** Who has usage without a price, the decision model named apart from the Wisps. */
@@ -332,7 +337,7 @@ function UsageTable({
         </thead>
         <tbody className="[&>tr:not(:last-child)>*]:border-b [&>tr>*]:border-border">
           {rows.map((wisp) => {
-            const option = wispsById.get(wisp.conversationId);
+            const option = wispsById.get(wisp.tasksOf ?? wisp.conversationId);
             return (
               <tr key={wisp.conversationId}>
                 <th scope="row" className="max-w-44 px-3 py-2.5 text-left text-sm font-medium">
@@ -510,7 +515,7 @@ function ModelTable({
         </thead>
         <tbody className="[&>tr:not(:last-child)>*]:border-b [&>tr>*]:border-border">
           {rows.map((model) => {
-            const users = wisps.filter((wisp) => !wisp.decisionModel && wispModel(wisp, model)).length;
+            const users = countWisps(wisps.filter((wisp) => wispModel(wisp, model)));
             return (
               <tr key={model.key}>
                 <th scope="row" className="max-w-52 px-3 py-2.5 text-left text-sm font-medium">

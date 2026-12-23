@@ -311,6 +311,7 @@ export function normalizeMessage(value: unknown, fallbackId?: string): Message {
     if (!Array.isArray(raw.items) || raw.items.length > 100) throw invalidRequest();
     return {
       ...metadata,
+      ...(typeof raw.activeTaskId === "string" ? { activeTaskId: string(raw.activeTaskId, 100) } : {}),
       type: "card",
       items: raw.items.map((item) => {
         const record = asRecord(item);

@@ -298,6 +298,29 @@ describe("UsageSettingsSection", () => {
     expect(screen.getByText(/1 Wisp with usage/)).toBeVisible();
   });
 
+  it("counts a Wisp and its background tasks as one Wisp", async () => {
+    const models = [modelRow("openrouter:x", "x", 500, 0.001)];
+    const row = { sessions: 1, totals: usage(500, 0.001), models };
+    const getUsageReport = vi.fn(async () => ({
+      ok: true,
+      value: {
+        ...report,
+        models: [modelRow("openrouter:x", "x", 1_000, 0.002)],
+        wisps: [
+          { ...row, conversationId: "one", name: "Research Wisp" },
+          { ...row, conversationId: "tasks:one", name: "Research Wisp — Background tasks", tasksOf: "one" },
+        ],
+        totals: usage(1_000, 0.002),
+      },
+    }));
+    Object.defineProperty(window, "wisp", { configurable: true, value: { getUsageReport } });
+    render(<UsageSettingsSection />);
+
+    expect(await screen.findByText("Research Wisp — Background tasks")).toBeVisible();
+    expect(screen.getByText(/1 Wisp with usage/)).toBeVisible();
+    expect(screen.queryByText(/2 Wisps/)).toBeNull();
+  });
+
   it("names the decision model apart when its cost is unknown", async () => {
     const getUsageReport = vi.fn(async () => ({
       ok: true,

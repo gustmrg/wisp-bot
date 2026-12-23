@@ -15,6 +15,7 @@ import {
   messageFailure,
   type ChatChanges,
   type ChatSummary,
+  type ChatSummaryCollection,
   type CircleChat,
   type ConversationDelta,
   type ConversationStateView,
@@ -69,6 +70,8 @@ export interface ConversationServiceOptions {
   onSessionsEnding?: (ending: EndingSessions) => Promise<(() => void) | undefined>;
   /** Whether the person said a queued message in a voice call; it is marked so in the transcript and for the Wisp. */
   isVoiceMessage?: (queuedMessageId: string) => boolean;
+  /** Whether background tasks run or wait in a conversation. */
+  hasTasks?: (conversationId: string) => boolean;
 }
 
 /** Agent sessions about to end; see `ConversationServiceOptions.onSessionsEnding`. */
@@ -105,6 +108,7 @@ export class ConversationService {
   private readonly onWispsChanged: (view: WispsView) => void;
   private readonly onSessionsEnding: ConversationServiceOptions["onSessionsEnding"];
   private readonly isVoiceMessage: (queuedMessageId: string) => boolean;
+  private readonly hasTasks: (conversationId: string) => boolean;
 
   constructor(
     repository: ConversationRepository,
@@ -123,6 +127,7 @@ export class ConversationService {
     this.onWispsChanged = options.onWispsChanged ?? (() => undefined);
     this.onSessionsEnding = options.onSessionsEnding;
     this.isVoiceMessage = options.isVoiceMessage ?? (() => false);
+    this.hasTasks = options.hasTasks ?? (() => false);
   }
 
   /** The members the decision model chose, for the turns each circle has running. */
@@ -186,9 +191,7 @@ export class ConversationService {
       initialized: this.repository.isInitialized(),
       wisps: this.repository.readWisps(),
       // Transcripts are read a page at a time; `messages` stays for apps that expect the field.
-      chats: Object.fromEntries(
-        Object.entries(this.repository.readChats()).map(([id, chat]) => [id, { ...chat, messages: [] }]),
-      ),
+      chats: Object.fromEntries(Object.entries(this.readChats()).map(([id, chat]) => [id, { ...chat, messages: [] }])),
       statuses: this.registry.statuses(),
       liveMessages: Object.fromEntries(
         [...this.liveMessages].map(([conversationId, messages]) => [conversationId, [...messages.values()]]),
@@ -607,11 +610,22 @@ export class ConversationService {
     return this.repository.readWisps();
   }
 
+  /** The conversations as clients receive them: as stored, with whether tasks are active. */
+  private readChats(): ChatSummaryCollection {
+    return Object.fromEntries(
+      Object.entries(this.repository.readChats()).map(([id, chat]) => [id, this.withTasks(chat)]),
+    );
+  }
+
+  private withTasks(chat: Readonly<ChatSummary>): Readonly<ChatSummary> {
+    return this.hasTasks(chat.id) ? { ...chat, hasTasks: true } : chat;
+  }
+
   /** Tells every device the Wisps changed; the device that asked also gets the state in its reply. */
   private publishWisps(): void {
     this.onWispsChanged({
       wisps: this.repository.readWisps(),
-      chats: this.repository.readChats(),
+      chats: this.readChats(),
       statuses: this.registry.statuses(),
     });
   }
@@ -818,6 +832,29 @@ export class ConversationService {
     return message.id;
   }
 
+  /** Adds a task's request or progress; progress replaces one card by ID and never enters the main session. */
+  async taskMessage(conversationId: string, message: Message): Promise<void> {
+    const change = await this.repository.appendMessage(conversationId, message);
+    this.publish(conversationId, changesOf(change));
+  }
+
+  /** Adds a task's result as the Wisp's own message, and then to the Wisp's context, as a job's. */
+  async deliverTaskMessage(conversationId: string, text: string, taskId: string, context: string): Promise<void> {
+    const messageId = `task-result-${taskId}`;
+    await this.taskMessage(conversationId, {
+      id: messageId,
+      type: "incoming",
+      text,
+      status: "complete",
+      createdAt: new Date().toISOString(),
+      ...this.authorOf(conversationId),
+    });
+    this.registry.publishExternalEvent({ type: "task_message_delivered", conversationId, messageId });
+    void this.registry.rememberJobResult(conversationId, context).catch((error) => {
+      this.logger?.warn("task_result_context_failed", { conversationId, code: sanitizeBackendError(error).code });
+    });
+  }
+
   /** Adds a line about a job to its conversation, such as that it paused itself. */
   async addJobNotice(conversationId: string, text: string, id: string): Promise<void> {
     const change = await this.repository.appendMessage(conversationId, {
@@ -1014,13 +1051,13 @@ export class ConversationService {
 
   private publish(conversationId: string, changes: MessageChanges): void {
     const chat = this.repository.readChat(conversationId);
-    if (chat) this.onConversationChanged(deltaOf(chat, changes));
+    if (chat) this.onConversationChanged(deltaOf(this.withTasks(chat), changes));
   }
 
   private requireDelta(conversationId: string, changes: MessageChanges): ConversationDelta {
     const chat = this.repository.readChat(conversationId);
     if (!chat) throw new WispBackendError("not_found", "The conversation was not found.");
-    return deltaOf(chat, changes);
+    return deltaOf(this.withTasks(chat), changes);
   }
 
   private reportPersistenceFailure(conversationId: string, messageId: string, error: unknown): void {
