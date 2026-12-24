@@ -54,7 +54,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          # Apple silicon runners queue for minutes and often never arrive. This
+          # job only compiles, so an Intel one serves; release-macos.yml packages on arm64.
+          - os: macos-15-intel
             name: macOS
           - os: windows-latest
             name: Windows
