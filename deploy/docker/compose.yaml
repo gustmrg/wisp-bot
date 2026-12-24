@@ -10,12 +10,17 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8787:8787"
+      # Webhook deliveries, with WISP_WEBHOOKS below:
+      # - "127.0.0.1:8788:8788"
     environment:
       WISP_MASTER_KEY_FILE: /run/secrets/wisp_master_key
       # Set when a private HTTPS proxy (such as Tailscale Serve) exposes the server:
       # WISP_PUBLIC_ORIGIN: https://machine.tailnet-name.ts.net
       # Uncomment to serve the browser app (for browsers and phone installs; pair with WISP_PUBLIC_ORIGIN):
       # WISP_WEB: "1"
+      # Uncomment both, and the port above, to receive webhooks:
+      # WISP_WEBHOOKS: "1"
+      # WISP_WEBHOOK_HOST: "0.0.0.0"
     secrets:
       - wisp_master_key
     volumes:

@@ -377,6 +377,9 @@ use the same names:
 | `--public-origin` | `WISP_PUBLIC_ORIGIN` | none |
 | `--web` | `WISP_WEB=1` | off |
 | `--web-root` | `WISP_WEB_ROOT` | the package's `web/` folder, used with `WISP_WEB=1` |
+| `--webhooks` | `WISP_WEBHOOKS=1` | off |
+| `--webhook-host` | `WISP_WEBHOOK_HOST` | `127.0.0.1` |
+| `--webhook-port` | `WISP_WEBHOOK_PORT` | `8788` |
 
 The server listens on loopback only. Reach it through an SSH tunnel or a
 private HTTPS proxy such as Tailscale Serve; never publish the port. Binding
@@ -385,6 +388,18 @@ publish the port on host loopback. Requests must address a loopback name
 (`127.0.0.1`, `localhost`, or `[::1]`, on any port, since tunnels forward from
 another port) or the public origin's host name when one is set; anything else
 is refused, which blocks DNS rebinding.
+
+#### Webhooks
+
+`WISP_WEBHOOKS=1` opens a second listener for [webhooks](automations.md#webhooks).
+It has its own port and answers nothing of the API, so it is the only port you
+may publish on the internet, through an HTTPS proxy. It listens on loopback;
+another address requires `--allow-external-bind` too. Clients see in
+**Settings → Automations** whether it is on, but cannot change it.
+
+On **This computer**, that setting turns the receiver on instead, and the port
+is 8788 unless the app starts with `WISP_WEBHOOK_PORT` set. The choice is kept
+in `backend/webhook-receiver.json` in the server's data directory.
 
 One server owns a data directory at a time. A second one exits with "Another
 Wisp server is already using this data directory." On `SIGTERM` the server
@@ -440,6 +455,8 @@ docker compose -f deploy/docker/compose.yaml exec wisp wispctl pair
 The compose file publishes the port on host loopback only and keeps data in the
 `wisp-data` volume. To serve the browser app, uncomment `WISP_WEB` in it. To
 give Wisps a [browser](browser.md#docker), uncomment `args` and `WISP_BROWSER`.
+To receive webhooks, uncomment `WISP_WEBHOOKS`, `WISP_WEBHOOK_HOST`, and port
+8788.
 
 Images built before `WISP_WEB` existed always served the browser app. Docker
 runs no setup that could keep it on, so after rebuilding from a newer checkout

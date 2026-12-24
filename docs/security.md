@@ -197,6 +197,43 @@ manage circles, and consult another Wisp directly:
   job runs receive only the tools explicitly approved with that job and never
   receive `manage_wisp`, `ask_wisp`, `save_skill`, `save_memory`, or job tools.
 
+## Webhooks
+
+A [webhook](automations.md#webhooks) lets another system start a run. Its
+receiver may be published on the internet, so it is a listener of its own,
+separate from the server's API:
+
+- It is off by default and binds to loopback by default. Another address needs
+  `--allow-external-bind`, as the server's own does. Wisp never sets up
+  Tailscale Funnel or any other public route to it.
+- It answers `POST /hooks/<id>` and `GET /health`. Everything else is a plain
+  `404` or `405`. It has no CORS headers and no cookies, and closes slow
+  requests. Forwarding its port exposes nothing of the API.
+- A secret is 32 random bytes. The server stores its SHA-256 hash and compares
+  in constant time. A fast hash is enough because the secret is random, not a
+  password someone chose.
+- A wrong secret, a missing one, and an unknown ID get the same `401` after the
+  same work, before the body is read, so it does not tell which webhooks exist.
+- Only the `Authorization: Bearer` header is accepted. An address that carried
+  the secret would leave it in the logs of proxies and senders.
+
+The secret never reaches a Wisp. Approving the trigger creates it without one,
+so nothing in the tool result, prompt, or session file could hold it. A person
+then creates the secret in **Settings → Automations**, and only the reply to
+that request carries it. It is not stored, logged, or sent to other connected
+devices, which learn only when it was created. Replacing it is the same
+operation.
+
+Whoever holds the secret can start runs, but only with the instructions and
+tools the person approved. The body is text the model reads as untrusted data:
+it is encoded as a JSON string inside the section marked untrusted, so it
+cannot close that section. Approve only the tools a trigger needs, as a body
+can still try to persuade the model.
+
+Runs from a webhook never repeat, unlike a failed job's. An interrupted run may
+already have sent or changed something, so Wisp records it as failed and tells
+the person.
+
 ## Wisp templates
 
 A template only describes a Wisp. It carries no credentials:
