@@ -5,9 +5,7 @@ import { useTimeFormat, useTimeZone } from "@/hooks/use-time-zone";
 import { useTriggers } from "@/hooks/use-triggers";
 import { clockTimeOptions } from "@/lib/clock-time";
 import type { IntegrationSettingsTarget } from "@/lib/plugin-access";
-import { pluginCatalogEntry } from "../../shared/plugins";
-import { getPluginTriggerMetadata } from "../../shared/plugin-triggers/index";
-import { formatTriggerInterval } from "../../shared/triggers";
+import { describeTriggerInterval, describeTriggerSource } from "../../shared/plugin-triggers/index";
 
 /** A Wisp's event triggers at a glance, with a link to Settings → Automations. */
 export function WispAutomationSettings({
@@ -25,19 +23,19 @@ export function WispAutomationSettings({
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-xs leading-relaxed text-dim">
-        Event triggers that watch granted plugins in the background and run when something new arrives. Ask this Wisp in
-        its conversation to create or change one.
+        Event triggers that watch granted plugins or wait for webhooks, and run when something new arrives. Ask this
+        Wisp in its conversation to create or change one.
       </p>
       {own.length ? (
         <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
           {own.map((trigger) => {
-            const pluginName = pluginCatalogEntry(trigger.pluginId)?.name ?? trigger.pluginId;
-            const triggerLabel = getPluginTriggerMetadata(trigger.triggerId)?.label ?? trigger.triggerId;
             return (
               <li key={trigger.id} className="flex flex-col gap-0.5">
                 <span className="font-medium">{trigger.title}</span>
                 <span className="text-xs text-dim">
-                  {`${pluginName} · ${triggerLabel} · ${formatTriggerInterval(trigger.intervalMs)}`}
+                  {[describeTriggerSource({ ...trigger, configSummary: "" }), describeTriggerInterval(trigger)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
                 <span className="text-xs text-dim">
                   {trigger.paused

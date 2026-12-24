@@ -117,7 +117,47 @@ describe("Trigger persistence", () => {
         .map((row) => [String(row.key), String(row.value)]),
     );
     verify.close();
-    expect(meta).toMatchObject({ store_version: "23", min_reader_version: "12" });
+    expect(meta).toMatchObject({ store_version: "24", min_reader_version: "12" });
+  });
+
+  it("upgrades a v23 store additively, keeping its triggers, and gives webhooks no poll time", async () => {
+    const dir = await tempDir();
+    const file = path.join(dir, "conversations.sqlite");
+    const before = new ConversationRepository({ dataDirectory: dir });
+    await before.load();
+    await before.createWisp(
+      { id: "scout", name: "Scout", role: "Watcher", soul: "Watch.", appearance: DEFAULT_WISP_APPEARANCE },
+      { notifyOnUpdatesEnabled: true },
+    );
+    await before.addTrigger(makeTrigger("scout"), 10);
+    const stored = await before.listTriggers();
+    await before.close();
+    const raw = new DatabaseSync(file);
+    raw.exec("DROP TABLE webhook_secrets; UPDATE meta SET value = '23' WHERE key = 'store_version'");
+    raw.close();
+
+    const upgraded = new ConversationRepository({ dataDirectory: dir });
+    await upgraded.load();
+    expect(await upgraded.listTriggers()).toEqual(stored);
+    const { nextPollAt: _nextPollAt, ...webhook } = makeTrigger("scout", "hook-1", { pluginId: "webhook" });
+    await upgraded.addTrigger(webhook, 10);
+    expect(await upgraded.setWebhookSecret("hook-1", "hash", "2026-12-07T12:00:00.000Z")).toBe(true);
+    expect(await upgraded.setWebhookSecret("trig-1", "hash", "2026-12-07T12:00:00.000Z")).toBe(false);
+    await upgraded.close();
+
+    const verify = new DatabaseSync(file);
+    const rows = verify.prepare("SELECT id, next_poll_at FROM triggers ORDER BY id").all();
+    const versions = verify.prepare("SELECT value FROM meta WHERE key LIKE '%_version' ORDER BY key").all();
+    // Older builds skip the row by its plugin ID and delete it only with its Wisp.
+    verify.exec("PRAGMA foreign_keys = ON; DELETE FROM wisps");
+    const secrets = verify.prepare("SELECT * FROM webhook_secrets").all();
+    verify.close();
+    expect(rows.map((row) => ({ ...row }))).toEqual([
+      { id: "hook-1", next_poll_at: null },
+      { id: "trig-1", next_poll_at: "2026-12-07T12:00:00.000Z" },
+    ]);
+    expect(versions.map(({ value }) => value)).toEqual(["12", "24"]);
+    expect(secrets).toEqual([]);
   });
 
   it("persists triggers, deduplicates events by dedupeKey, enforces pending caps, and cascades on delete", async () => {

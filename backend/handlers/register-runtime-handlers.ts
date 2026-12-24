@@ -79,7 +79,7 @@ export function registerRuntimeHandlers(
     registerScheduledMessageHandlers(router, runtime.scheduledMessages, authorizeSender),
     registerMessageQueueHandlers(router, runtime.messageQueue, authorizeSender),
     registerJobHandlers(router, runtime.jobs, authorizeSender),
-    registerTriggerHandlers(router, runtime.triggers, authorizeSender),
+    registerTriggerHandlers(router, runtime.triggers, runtime.webhooks, authorizeSender),
     registerAgentHandlers(
       router,
       runtime.registry,

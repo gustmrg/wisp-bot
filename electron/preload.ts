@@ -95,6 +95,8 @@ const WISP_IPC_CHANNELS = {
   checkTriggerNow: "wisp:triggers:check-now",
   deleteTrigger: "wisp:triggers:delete",
   setTriggerMemory: "wisp:triggers:set-memory",
+  rotateWebhookSecret: "wisp:triggers:rotate-webhook-secret",
+  setWebhookReceiver: "wisp:triggers:set-webhook-receiver",
   triggersChanged: "wisp:triggers:changed",
   getUsageReport: "wisp:usage:get",
   getRuntimeEvents: "wisp:runtime-events:get",
@@ -310,6 +312,8 @@ const wispApi: WispApi = {
   checkTriggerNow: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.checkTriggerNow, request),
   deleteTrigger: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.deleteTrigger, request),
   setTriggerMemory: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.setTriggerMemory, request),
+  rotateWebhookSecret: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.rotateWebhookSecret, request),
+  setWebhookReceiver: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.setWebhookReceiver, request),
   subscribeToTriggers: (listener) => {
     const handleView = (_event: Electron.IpcRendererEvent, view: Parameters<typeof listener>[0]): void =>
       listener(view);

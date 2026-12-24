@@ -15,7 +15,7 @@ export interface ToolMetadata {
   mcpServerId?: string;
   /** Manages the Wisp's jobs and background tasks; offered only where they can run. */
   jobs?: boolean;
-  /** Manages the Wisp's plugin polling triggers; offered only where triggers can run. */
+  /** Manages the Wisp's event triggers; offered only where triggers can run. */
   triggers?: boolean;
   /** Creates, changes or deletes Wisps; offered only where the backend can manage them. */
   wisps?: boolean;
@@ -117,7 +117,7 @@ export const TOOL_CATALOG: ReadonlyArray<ToolMetadata> = [
     category: "read",
     jobs: true,
   },
-  // Trigger tools are offered only to Wisps with at least one plugin that supports triggers.
+  // Trigger tools are offered in every Wisp's own conversation, never in circles.
   {
     name: "create_trigger",
     label: "Create trigger",

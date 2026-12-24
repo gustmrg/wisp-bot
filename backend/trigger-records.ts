@@ -1,9 +1,10 @@
 import type { SessionReportUsage } from "../shared/contracts.js";
-import { PLUGIN_IDS, type PluginId } from "../shared/plugins.js";
+import { PLUGIN_IDS } from "../shared/plugins.js";
 import { isoTime } from "../shared/schedule.js";
 import {
   MAX_TRIGGER_INTERVAL_MS,
   MIN_TRIGGER_INTERVAL_MS,
+  WEBHOOK_SOURCE_ID,
   type Trigger,
   type TriggerEventRecord,
   type TriggerEventStatus,
@@ -92,7 +93,7 @@ function usageOf(value: unknown): SessionReportUsage | undefined {
 export function normalizeTrigger(value: unknown): Trigger | undefined {
   const record = asFields(value);
   if (!record) return undefined;
-  const pluginId = oneOf(PLUGIN_IDS)(record.pluginId) as PluginId | undefined;
+  const pluginId = oneOf([...PLUGIN_IDS, WEBHOOK_SOURCE_ID])(record.pluginId);
   const config = asFields(record.config);
   const createdAt = isoTime(record.createdAt);
   const updatedAt = isoTime(record.updatedAt);
@@ -102,6 +103,7 @@ export function normalizeTrigger(value: unknown): Trigger | undefined {
   const cursor = optional(record.cursor, optionalString);
   const paused = optional(record.paused, pauseOf);
   const lastRun = optional(record.lastRun, lastRunOf);
+  const webhookSecretAt = optional(record.webhookSecretAt, isoTime);
   const pendingEventCount = optional(record.pendingEventCount, (v) => (isCount(v) ? v : undefined));
   if (
     !isId(record.id) ||
@@ -134,7 +136,8 @@ export function normalizeTrigger(value: unknown): Trigger | undefined {
     !cursor.ok ||
     !paused.ok ||
     !lastRun.ok ||
-    !pendingEventCount.ok
+    !pendingEventCount.ok ||
+    !webhookSecretAt.ok
   ) {
     return undefined;
   }
@@ -163,6 +166,7 @@ export function normalizeTrigger(value: unknown): Trigger | undefined {
     runCount: record.runCount,
     ...(lastRun.value ? { lastRun: lastRun.value } : {}),
     ...(pendingEventCount.value !== undefined ? { pendingEventCount: pendingEventCount.value } : {}),
+    ...(webhookSecretAt.value ? { webhookSecretAt: webhookSecretAt.value } : {}),
     createdAt,
     updatedAt,
   };

@@ -35,6 +35,8 @@ import {
   MAX_PENDING_TRIGGER_EVENTS,
   MAX_TRIGGER_EVENTS_KEPT,
   MAX_TRIGGER_RUNS_KEPT,
+  MAX_WEBHOOK_DELIVERIES_PER_MINUTE,
+  WEBHOOK_SOURCE_ID,
   type Trigger,
   type TriggerEventRecord,
   type TriggerEventStatus,
@@ -86,6 +88,7 @@ import {
   WISP_SESSIONS_DIRECTORY,
 } from "./storage-layout.js";
 import { ARCHIVE_MANIFEST_FILE, type ArchiveManifest } from "../shared/storage.js";
+import type { WebhookDeliveryOutcome } from "./webhook-receiver.js";
 import {
   applyWorkspaceAction,
   summaryWithLastActivity,
@@ -181,6 +184,8 @@ export interface ConversationRepositoryOptions {
   now?: () => Date;
   createId?: () => string;
 }
+
+const MINUTE_MS = 60_000;
 
 /**
  * Conversations and their transcripts. The in-memory state is the read model
@@ -1432,6 +1437,58 @@ export class ConversationRepository {
     await this.enqueue(async () => {
       const store = await this.openStore();
       store.transaction(() => store.resetRunningTriggerEvents());
+    });
+  }
+
+  /** Fails webhook runs a restart cut short, so their events never run again; returns them. */
+  async failInterruptedWebhookRuns(at: string): Promise<TriggerRun[]> {
+    return this.enqueue(async () => {
+      const store = await this.openStore();
+      let interrupted: unknown[] = [];
+      store.transaction(() => {
+        interrupted = store.failInterruptedWebhookRuns(at);
+      });
+      return interrupted.flatMap((value) => normalizeTriggerRun(value) ?? []);
+    });
+  }
+
+  /** Replaces a webhook's secret hash; false when no such webhook exists. */
+  async setWebhookSecret(triggerId: string, secretHash: string, at: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      if ((await this.readTrigger(triggerId))?.pluginId !== WEBHOOK_SOURCE_ID) return false;
+      const store = await this.openStore();
+      store.transaction(() => store.putWebhookSecret(triggerId, secretHash, at));
+      return true;
+    });
+  }
+
+  async getWebhookSecretHash(triggerId: string): Promise<string | undefined> {
+    return this.enqueue(async () => (await this.openStore()).readWebhookSecretHash(triggerId));
+  }
+
+  /**
+   * Queues one delivery, unless it repeats a stored one or a limit stops it.
+   * The secret is checked again because it may have been replaced, or the
+   * trigger deleted, while the body arrived.
+   */
+  async addWebhookEvent(event: TriggerEventRecord, secretHash: string): Promise<WebhookDeliveryOutcome> {
+    return this.enqueue(async () => {
+      const store = await this.openStore();
+      const { triggerId } = event;
+      const trigger = await this.readTrigger(triggerId);
+      if (!trigger || store.readWebhookSecretHash(triggerId) !== secretHash) return { status: "unauthorized" };
+      if (store.hasTriggerEvent(triggerId, event.dedupeKey)) return { status: "duplicate" };
+      if (trigger.paused) return { status: "paused" };
+      if (store.countPendingTriggerEvents(triggerId) >= MAX_PENDING_TRIGGER_EVENTS) {
+        return { status: "busy", retryAfterMs: MINUTE_MS };
+      }
+      const oldest = store.readTriggerEventTimes(triggerId, MAX_WEBHOOK_DELIVERIES_PER_MINUTE)[
+        MAX_WEBHOOK_DELIVERIES_PER_MINUTE - 1
+      ];
+      const waitMs = oldest ? Date.parse(oldest) + MINUTE_MS - Date.parse(event.createdAt) : 0;
+      if (waitMs > 0) return { status: "busy", retryAfterMs: Math.min(waitMs, MINUTE_MS) };
+      store.transaction(() => store.enqueueTriggerEvents([event], MAX_TRIGGER_EVENTS_KEPT));
+      return { status: "accepted" };
     });
   }
 

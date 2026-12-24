@@ -1,6 +1,8 @@
 import os from "node:os";
 import path from "node:path";
 
+import { DEFAULT_WEBHOOK_RECEIVER } from "../backend/webhook-receiver.js";
+
 export interface ServerConfig {
   dataDirectory: string;
   host: string;
@@ -13,6 +15,10 @@ export interface ServerConfig {
   webRoot?: string;
   keyFile?: string;
   agentMode: "pi" | "fake";
+  /** Take webhook deliveries on a port of their own; off by default. The desktop app's Settings decide for its server. */
+  webhooks: boolean;
+  webhookHost: string;
+  webhookPort: number;
   /**
    * Started by the desktop app: read the master key and a local pairing code
    * from the first stdin line, and stop when stdin closes.
@@ -28,6 +34,8 @@ const FLAGS: Record<string, keyof ServerConfig> = {
   "--web-root": "webRoot",
   "--key-file": "keyFile",
   "--agent-mode": "agentMode",
+  "--webhook-host": "webhookHost",
+  "--webhook-port": "webhookPort",
 };
 
 export function defaultDataDirectory(env: NodeJS.ProcessEnv = process.env): string {
@@ -39,6 +47,7 @@ export function parseServerConfig(args: readonly string[], env: NodeJS.ProcessEn
   const values = new Map<keyof ServerConfig, string>();
   let allowExternalBind = env.WISP_ALLOW_EXTERNAL_BIND === "1";
   let web = env.WISP_WEB === "1";
+  let webhooks = env.WISP_WEBHOOKS === "1";
   let bootstrapStdin = false;
   for (let index = 0; index < args.length; index++) {
     const flag = args[index]!;
@@ -48,6 +57,10 @@ export function parseServerConfig(args: readonly string[], env: NodeJS.ProcessEn
     }
     if (flag === "--web") {
       web = true;
+      continue;
+    }
+    if (flag === "--webhooks") {
+      webhooks = true;
       continue;
     }
     if (flag === "--bootstrap-stdin") {
@@ -62,8 +75,7 @@ export function parseServerConfig(args: readonly string[], env: NodeJS.ProcessEn
   }
   const pick = (key: keyof ServerConfig, variable: string): string | undefined =>
     values.get(key) ?? (env[variable]?.trim() || undefined);
-  const port = Number(pick("port", "WISP_PORT") ?? 8787);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("The port must be between 0 and 65535.");
+  const port = parsePort(pick("port", "WISP_PORT") ?? 8787);
   const agentMode = pick("agentMode", "WISP_AGENT_MODE") ?? "pi";
   if (agentMode !== "pi" && agentMode !== "fake") throw new Error("The agent mode must be pi or fake.");
   const keyFile = pick("keyFile", "WISP_MASTER_KEY_FILE");
@@ -79,6 +91,15 @@ export function parseServerConfig(args: readonly string[], env: NodeJS.ProcessEn
     ...(webRoot ? { webRoot: path.resolve(webRoot) } : {}),
     ...(keyFile ? { keyFile: path.resolve(keyFile) } : {}),
     agentMode,
+    webhooks,
+    webhookHost: pick("webhookHost", "WISP_WEBHOOK_HOST") ?? DEFAULT_WEBHOOK_RECEIVER.host,
+    webhookPort: parsePort(pick("webhookPort", "WISP_WEBHOOK_PORT") ?? DEFAULT_WEBHOOK_RECEIVER.port),
     bootstrapStdin,
   };
+}
+
+function parsePort(value: string | number): number {
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("The port must be between 0 and 65535.");
+  return port;
 }

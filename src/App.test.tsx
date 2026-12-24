@@ -252,6 +252,8 @@ function createApi(initialState: ConversationStateView): WispApi {
     checkTriggerNow: vi.fn(async () => ({ ok: true as const, value: { triggers: [] } })),
     deleteTrigger: vi.fn(async () => ({ ok: true as const, value: { triggers: [] } })),
     setTriggerMemory: vi.fn(async () => ({ ok: true as const, value: { triggers: [] } })),
+    rotateWebhookSecret: vi.fn(async () => ({ ok: true as const, value: { triggerId: "", secret: "" } })),
+    setWebhookReceiver: vi.fn(async () => ({ ok: true as const, value: { triggers: [] } })),
     subscribeToTriggers: vi.fn(() => () => undefined),
     getUsageReport: vi.fn(),
     getRuntimeEvents: vi.fn(),

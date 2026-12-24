@@ -24,12 +24,23 @@ export const MAX_TRIGGER_STATE_BYTES = 16 * 1024;
 export const MAX_TRIGGER_CURSOR_BYTES = 16 * 1024;
 /** Largest serialized event payload stored for a trigger run, in bytes of UTF-8. */
 export const MAX_TRIGGER_PAYLOAD_BYTES = 16 * 1024;
+/** Webhook deliveries accepted per minute for one trigger. */
+export const MAX_WEBHOOK_DELIVERIES_PER_MINUTE = 10;
+export const DEFAULT_WEBHOOK_PORT = 8788;
 export const MAX_TRIGGER_TITLE_LENGTH = 80;
 export const MAX_TRIGGER_INSTRUCTIONS_LENGTH = 16_000;
 export const MAX_TRIGGER_EVENT_TITLE_LENGTH = 200;
 export const MAX_TRIGGER_DEDUPE_KEY_LENGTH = 256;
 export const MAX_TRIGGER_SKILLS = 20;
 export const MAX_TRIGGER_TOOLS = 50;
+
+/**
+ * What a trigger started by HTTP deliveries stores as its plugin. It is not a
+ * plugin ID, so builds from before webhooks skip these triggers.
+ */
+export const WEBHOOK_SOURCE_ID = "webhook";
+export const WEBHOOK_TRIGGER_ID = "webhook_received";
+export type TriggerSourceId = PluginId | typeof WEBHOOK_SOURCE_ID;
 
 /**
  * - `delivered`: the run's final response was added to the conversation.
@@ -61,23 +72,23 @@ export interface TriggerLastRun {
 }
 
 /**
- * A deterministic polling trigger belonging to a Wisp's own conversation.
- * Polling runs in backend code without calling an LLM; only detected events
- * launch isolated unattended Wisp runs (one run per event).
+ * An event trigger belonging to a Wisp's own conversation. Events come from
+ * polling a plugin in backend code without calling an LLM, or from webhook
+ * deliveries; each launches an isolated unattended Wisp run.
  */
 export interface Trigger {
   id: string;
   /** The Wisp's own conversation, where results are delivered and from which the trigger is managed. */
   conversationId: ChatId;
   title: string;
-  pluginId: PluginId;
+  pluginId: TriggerSourceId;
   /** Canonical trigger identifier within the plugin catalog, e.g. `linear_issue_updated`. */
   triggerId: string;
   /** Validated plugin-specific trigger configuration. */
   config: Record<string, unknown>;
   /** Human-readable, secret-free summary of `config` for cards and settings lists. */
   configSummary: string;
-  /** Polling cadence in milliseconds. */
+  /** Polling cadence in milliseconds; a webhook keeps a valid value that nothing uses. */
   intervalMs: number;
   /** Self-contained instructions for each event run; runs do not see conversation history. */
   instructions: string;
@@ -105,6 +116,8 @@ export interface Trigger {
   lastRun?: TriggerLastRun;
   /** Number of pending events currently queued for this trigger (populated in views). */
   pendingEventCount?: number;
+  /** When a webhook's current secret was created, absent without one. The secret itself is never readable. */
+  webhookSecretAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -137,8 +150,32 @@ export interface TriggerRun {
   sessionFile?: string;
 }
 
+/** The listener that takes webhook deliveries, apart from the server's own API. */
+export interface WebhookReceiverView {
+  enabled: boolean;
+  /** Whether the server's configuration decides if it is on, instead of Settings. */
+  managed: boolean;
+  /** Where deliveries go, followed by the trigger's ID, e.g. `http://127.0.0.1:8788/hooks/`. */
+  baseUrl: string;
+  port: number;
+  /** Why it could not start while enabled. */
+  error?: string;
+}
+
 export interface TriggersView {
   triggers: ReadonlyArray<Trigger>;
+  /** Absent on servers from before webhooks. */
+  webhookReceiver?: WebhookReceiverView;
+}
+
+/** A webhook's new secret. Only the reply to the request that created it ever carries it. */
+export interface WebhookSecret {
+  triggerId: string;
+  secret: string;
+}
+
+export interface SetWebhookReceiverRequest {
+  enabled: boolean;
 }
 
 export interface TriggerRunsView {

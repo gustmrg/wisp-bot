@@ -1,8 +1,7 @@
 import path from "node:path";
 
 import type { ModelSelection } from "../shared/contracts.js";
-import { pluginCatalogEntry } from "../shared/plugins.js";
-import { getPluginTriggerMetadata } from "../shared/plugin-triggers/index.js";
+import { describeTriggerSource } from "../shared/plugin-triggers/index.js";
 import type { Trigger, TriggerEventRecord, TriggerRun } from "../shared/triggers.js";
 import { WispBackendError } from "./backend-error.js";
 import type { ConversationAgentContext } from "./conversation-agent.js";
@@ -108,14 +107,9 @@ export function triggerRunPrompt(
   _run: Pick<TriggerRun, "id">,
   now: Date,
 ): string {
-  const pluginName = pluginCatalogEntry(trigger.pluginId)?.name ?? trigger.pluginId;
-  const triggerLabel = getPluginTriggerMetadata(trigger.triggerId)?.label ?? trigger.triggerId;
-  const source = trigger.configSummary
-    ? `${pluginName} · ${triggerLabel} (${trigger.configSummary})`
-    : `${pluginName} · ${triggerLabel}`;
   return [
     `[Event trigger "${trigger.title}". No one is present.]`,
-    `Source: ${source}`,
+    `Source: ${describeTriggerSource(trigger)}`,
     `Triggered at: ${now.toISOString()}`,
     `Event: ${event.title}`,
     ...(event.occurredAt ? [`Occurred at: ${event.occurredAt}`] : []),

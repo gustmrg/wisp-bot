@@ -80,6 +80,8 @@ const REQUIRED_WISP_METHODS = [
   "checkTriggerNow",
   "deleteTrigger",
   "setTriggerMemory",
+  "rotateWebhookSecret",
+  "setWebhookReceiver",
   "subscribeToTriggers",
   "getMessageQueue",
   "queueMessage",

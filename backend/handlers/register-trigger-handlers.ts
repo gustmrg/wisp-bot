@@ -1,15 +1,18 @@
 import { WISP_IPC_CHANNELS } from "../../shared/contracts.js";
 import type { TriggerScheduler } from "../trigger-scheduler.js";
-import { parseSetTriggerMemoryRequest, parseTriggerRequest } from "../validators.js";
+import { parseSetTriggerMemoryRequest, parseSetWebhookReceiverRequest, parseTriggerRequest } from "../validators.js";
+import type { WebhookReceiver } from "../webhook-receiver.js";
 import { registerGuardedHandlers, type HandlerRouter, type SenderAuthorizer } from "./guarded-handlers.js";
 
 /**
  * The Automations triggers list: people see, pause, resume, check now, delete,
- * and toggle memory on triggers; only Wisps create or change what they watch.
+ * and toggle memory on triggers, create webhook secrets, and turn the webhook
+ * receiver on; only Wisps create triggers or change what they watch.
  */
 export function registerTriggerHandlers(
   router: HandlerRouter,
   triggers: TriggerScheduler,
+  webhooks: Pick<WebhookReceiver, "setEnabled">,
   authorizeSender: SenderAuthorizer,
 ): { dispose: () => void } {
   const triggerIdOf = (payload: unknown) => parseTriggerRequest(payload).triggerId;
@@ -42,6 +45,15 @@ export function registerTriggerHandlers(
       async (payload) => {
         const { triggerId, useMemory } = parseSetTriggerMemoryRequest(payload);
         await triggers.setMemory(triggerId, useMemory);
+        return triggers.getView();
+      },
+    ],
+    [WISP_IPC_CHANNELS.rotateWebhookSecret, (payload) => triggers.rotateWebhookSecret(triggerIdOf(payload))],
+    [
+      WISP_IPC_CHANNELS.setWebhookReceiver,
+      async (payload) => {
+        await webhooks.setEnabled(parseSetWebhookReceiverRequest(payload).enabled);
+        triggers.refresh();
         return triggers.getView();
       },
     ],

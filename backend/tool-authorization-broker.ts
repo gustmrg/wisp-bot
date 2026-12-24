@@ -745,7 +745,7 @@ function sanitizeTrigger(trigger: TriggerApprovalDetails): TriggerApprovalDetail
     pluginName: sanitizeSummary(trigger.pluginName),
     triggerLabel: sanitizeSummary(trigger.triggerLabel),
     configSummary: trigger.configSummary.trim() ? sanitizeSummary(trigger.configSummary) : "",
-    interval: sanitizeSummary(trigger.interval),
+    ...(trigger.interval ? { interval: sanitizeSummary(trigger.interval) } : {}),
     instructions: sanitizePreview(trigger.instructions),
     skills: trigger.skills.slice(0, 50).map(sanitizeSummary),
     tools: trigger.tools.slice(0, 100).map(sanitizeSummary),

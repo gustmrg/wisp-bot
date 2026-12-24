@@ -42,7 +42,14 @@ import type {
   WispsView,
 } from "./conversations.js";
 import type { JobRequest, JobRunsView, JobsView, SetJobMemoryRequest } from "./jobs.js";
-import type { SetTriggerMemoryRequest, TriggerRequest, TriggerRunsView, TriggersView } from "./triggers.js";
+import type {
+  SetTriggerMemoryRequest,
+  SetWebhookReceiverRequest,
+  TriggerRequest,
+  TriggerRunsView,
+  TriggersView,
+  WebhookSecret,
+} from "./triggers.js";
 import type {
   RemoteAccessPairing,
   RemoteAccessView,
@@ -211,6 +218,8 @@ export const WISP_IPC_CHANNELS = {
   checkTriggerNow: "wisp:triggers:check-now",
   deleteTrigger: "wisp:triggers:delete",
   setTriggerMemory: "wisp:triggers:set-memory",
+  rotateWebhookSecret: "wisp:triggers:rotate-webhook-secret",
+  setWebhookReceiver: "wisp:triggers:set-webhook-receiver",
   triggersChanged: "wisp:triggers:changed",
   getSessionReport: "wisp:conversations:get-session-report",
   getUsageReport: "wisp:usage:get",
@@ -1061,7 +1070,7 @@ export interface WispApi {
   setJobMemory(request: SetJobMemoryRequest): Promise<BackendResult<JobsView>>;
   /** Pushes every job after any change, including runs. */
   subscribeToJobs(listener: (view: JobsView) => void): () => void;
-  /** Every polling trigger of every Wisp, soonest next poll first. */
+  /** Every event trigger of every Wisp, soonest next poll first. */
   getTriggers(): Promise<BackendResult<TriggersView>>;
   /** A trigger's recent event runs, newest first. */
   getTriggerRuns(request: TriggerRequest): Promise<BackendResult<TriggerRunsView>>;
@@ -1074,6 +1083,10 @@ export interface WispApi {
   deleteTrigger(request: TriggerRequest): Promise<BackendResult<TriggersView>>;
   /** Whether the trigger's next runs read the Wisp's memory; they do not by default. */
   setTriggerMemory(request: SetTriggerMemoryRequest): Promise<BackendResult<TriggersView>>;
+  /** Gives a webhook a new secret, which stops the old one. Nothing else ever returns it. */
+  rotateWebhookSecret(request: TriggerRequest): Promise<BackendResult<WebhookSecret>>;
+  /** Turns the webhook receiver on or off, unless the server's configuration decides. */
+  setWebhookReceiver(request: SetWebhookReceiverRequest): Promise<BackendResult<TriggersView>>;
   /** Pushes every trigger after any change, including polls and runs. */
   subscribeToTriggers(listener: (view: TriggersView) => void): () => void;
   /** Every message waiting for its Wisp, oldest first. */

@@ -146,20 +146,26 @@ function JobDetails({ job }: { job: JobApprovalDetails }) {
   );
 }
 
-/** Everything a polling trigger watches and may use while no one is present. */
+/** Everything an event trigger watches and may use while no one is present. */
 function TriggerDetails({ trigger }: { trigger: TriggerApprovalDetails }) {
   const tools = trigger.tools.map(toolDisplayLabel);
-  const source = trigger.configSummary
-    ? `${trigger.pluginName} · ${trigger.triggerLabel} (${trigger.configSummary})`
-    : `${trigger.pluginName} · ${trigger.triggerLabel}`;
+  const source = !trigger.interval
+    ? trigger.pluginName
+    : trigger.configSummary
+      ? `${trigger.pluginName} · ${trigger.triggerLabel} (${trigger.configSummary})`
+      : `${trigger.pluginName} · ${trigger.triggerLabel}`;
   return (
     <dl className="my-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       <dt className="text-dim">Trigger</dt>
       <dd className="m-0 break-words font-medium">{trigger.title}</dd>
       <dt className="text-dim">Source</dt>
       <dd className="m-0 break-words">{source}</dd>
-      <dt className="text-dim">Checks</dt>
-      <dd className="m-0 break-words">{trigger.interval}</dd>
+      {trigger.interval ? (
+        <>
+          <dt className="text-dim">Checks</dt>
+          <dd className="m-0 break-words">{trigger.interval}</dd>
+        </>
+      ) : null}
       <dt className="text-dim">Tools</dt>
       <dd className="m-0 break-words">{tools.length ? tools.join(", ") : "None"}</dd>
       <dt className="text-dim">Skills</dt>
@@ -428,6 +434,11 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
               <>
                 {wispName} wants to send this request to {request.scope.display}, which runs with its own permissions
                 and workspace.
+              </>
+            ) : trigger && !trigger.interval ? (
+              <>
+                {wispName} will run in the background for each delivery the webhook receives, using only these tools.
+                Create its secret, pause it or delete it in Settings → Automations.
               </>
             ) : trigger ? (
               <>

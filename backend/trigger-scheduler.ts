@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 import type { SessionReportUsage } from "../shared/contracts.js";
 import type { PluginId } from "../shared/plugins.js";
@@ -7,13 +7,17 @@ import {
   MAX_TRIGGER_EVENTS_PER_POLL,
   MAX_TRIGGER_RUNS_KEPT,
   MAX_TRIGGERS_PER_WISP,
+  WEBHOOK_SOURCE_ID,
   type Trigger,
   type TriggerEventRecord,
   type TriggerPauseReason,
   type TriggerRun,
   type TriggerRunStatus,
   type TriggerRunsView,
+  type TriggerSourceId,
   type TriggersView,
+  type WebhookReceiverView,
+  type WebhookSecret,
 } from "../shared/triggers.js";
 import { sanitizeBackendError, WispBackendError } from "./backend-error.js";
 import { BackgroundRunPool, MAX_CONCURRENT_BACKGROUND_RUNS } from "./background-run-pool.js";
@@ -22,6 +26,7 @@ import type { JobRunOutcome } from "./job-scheduler.js";
 import { TriggerPollAccessError } from "./plugin-service.js";
 import type { PluginPollResult } from "./plugin-types.js";
 import type { StructuredLogger } from "./structured-logger.js";
+import type { WebhookDelivery, WebhookDeliveryOutcome } from "./webhook-receiver.js";
 
 /** Timers pause while a laptop sleeps, so the clock is rechecked regularly. */
 const MAX_TIMER_DELAY_MS = 60_000;
@@ -53,7 +58,7 @@ export interface TriggerRunContext {
 export interface NewTrigger {
   conversationId: string;
   title: string;
-  pluginId: PluginId;
+  pluginId: TriggerSourceId;
   triggerId: string;
   config: Record<string, unknown>;
   configSummary: string;
@@ -80,6 +85,10 @@ export interface TriggerSchedulerOptions {
     | "updateTriggerEventStatus"
     | "listTriggerRuns"
     | "putTriggerRun"
+    | "failInterruptedWebhookRuns"
+    | "setWebhookSecret"
+    | "getWebhookSecretHash"
+    | "addWebhookEvent"
   >;
   /** Executes one deterministic plugin poll inside the credential boundary. */
   poll: (request: {
@@ -99,6 +108,8 @@ export interface TriggerSchedulerOptions {
   notify: (trigger: Trigger, text: string) => Promise<void>;
   /** Publishes trigger list updates after state changes, polls, or runs. */
   onChanged: (view: TriggersView) => void;
+  /** The webhook receiver's state, sent to clients with the triggers. */
+  getWebhookReceiver?: () => WebhookReceiverView;
   /** Shared concurrency pool with `JobScheduler`; defaults to a private pool. */
   runPool?: BackgroundRunPool;
   logger?: Pick<StructuredLogger, "warn">;
@@ -115,6 +126,7 @@ export interface TriggerSchedulerOptions {
  * - First poll after creation is a silent bootstrap (`isBootstrap: true`) that
  *   populates `cursor` without firing existing history.
  * - Subsequent polls run without an LLM; only new events enqueue Wisp runs.
+ * - Webhook triggers are never polled: the receiver hands their deliveries over.
  * - Runs share `BackgroundRunPool` with scheduled jobs and serialize per trigger.
  */
 export class TriggerScheduler {
@@ -124,6 +136,7 @@ export class TriggerScheduler {
   private readonly deliver: TriggerSchedulerOptions["deliver"];
   private readonly notify: TriggerSchedulerOptions["notify"];
   private readonly onChanged: TriggerSchedulerOptions["onChanged"];
+  private readonly getWebhookReceiver: TriggerSchedulerOptions["getWebhookReceiver"];
   private readonly runPool: BackgroundRunPool;
   private readonly logger: TriggerSchedulerOptions["logger"];
   private readonly now: () => Date;
@@ -138,6 +151,10 @@ export class TriggerScheduler {
   private pendingChange: Promise<TriggersView> | undefined;
   private checking: Promise<void> = Promise.resolve();
   private readonly polling = new Map<string, AbortController>();
+  /** Triggers that got an event while one was running, which that run may have been too late to see. */
+  private readonly drainAgain = new Set<string>();
+  /** Compared against when no secret is stored, so an unknown webhook takes the same work as a wrong secret. */
+  private readonly unmatchedHash = randomBytes(32).toString("hex");
   private disposed = false;
 
   constructor(options: TriggerSchedulerOptions) {
@@ -147,6 +164,7 @@ export class TriggerScheduler {
     this.deliver = options.deliver;
     this.notify = options.notify;
     this.onChanged = options.onChanged;
+    this.getWebhookReceiver = options.getWebhookReceiver;
     this.runPool = options.runPool ?? new BackgroundRunPool(MAX_CONCURRENT_BACKGROUND_RUNS);
     this.logger = options.logger;
     this.now = options.now ?? (() => new Date());
@@ -158,7 +176,10 @@ export class TriggerScheduler {
   /** Recovers interrupted events and starts the polling loop. */
   async start(): Promise<void> {
     if (this.disposed) return;
+    // First, so the reset below returns only webhook events whose run never started.
+    const interrupted = await this.repository.failInterruptedWebhookRuns(this.now().toISOString());
     await this.repository.resetRunningTriggerEvents();
+    for (const run of interrupted) await this.recordInterruptedRun(run);
     const triggers = await this.repository.listTriggers();
     for (const trigger of triggers) {
       if (!trigger.paused && (trigger.pendingEventCount ?? 0) > 0) {
@@ -169,7 +190,8 @@ export class TriggerScheduler {
   }
 
   async getView(): Promise<TriggersView> {
-    return { triggers: await this.repository.listTriggers() };
+    const triggers = await this.repository.listTriggers();
+    return { triggers, ...(this.getWebhookReceiver ? { webhookReceiver: this.getWebhookReceiver() } : {}) };
   }
 
   async getTrigger(triggerId: string): Promise<Trigger> {
@@ -182,9 +204,13 @@ export class TriggerScheduler {
     return { triggerId, runs: await this.repository.listTriggerRuns(triggerId, MAX_TRIGGER_RUNS_KEPT) };
   }
 
-  /** Creates an approved trigger; its initial silent bootstrap poll runs right away. */
+  /**
+   * Creates an approved trigger; its initial silent bootstrap poll runs right
+   * away. A webhook accepts nothing until a person creates its secret.
+   */
   async create(request: NewTrigger): Promise<Trigger> {
     const now = this.now().toISOString();
+    const webhook = request.pluginId === WEBHOOK_SOURCE_ID;
     const trigger: Trigger = {
       id: this.createId(),
       conversationId: request.conversationId,
@@ -197,9 +223,9 @@ export class TriggerScheduler {
       instructions: request.instructions,
       skills: [...request.skills],
       tools: [...request.tools],
-      bootstrapped: false,
+      bootstrapped: webhook,
       state: "",
-      nextPollAt: now,
+      ...(webhook ? {} : { nextPollAt: now }),
       consecutivePollFailures: 0,
       consecutiveRunFailures: 0,
       runCount: 0,
@@ -277,7 +303,7 @@ export class TriggerScheduler {
         ...rest,
         consecutivePollFailures: 0,
         consecutiveRunFailures: 0,
-        nextPollAt: now,
+        ...(current.pluginId === WEBHOOK_SOURCE_ID ? {} : { nextPollAt: now }),
         updatedAt: now,
       };
     });
@@ -288,6 +314,9 @@ export class TriggerScheduler {
   /** Runs a deterministic poll immediately without waiting for `nextPollAt`. */
   async checkNow(triggerId: string): Promise<void> {
     const trigger = await this.getTrigger(triggerId);
+    if (trigger.pluginId === WEBHOOK_SOURCE_ID) {
+      throw new WispBackendError("invalid_request", "A webhook waits for deliveries, so it has nothing to check.");
+    }
     if (trigger.paused) {
       throw new WispBackendError("invalid_request", "Resume this trigger before checking now.");
     }
@@ -304,6 +333,54 @@ export class TriggerScheduler {
       const { useMemory: _useMemory, ...rest } = current;
       return { ...rest, ...(useMemory ? { useMemory: true } : {}), updatedAt: at };
     });
+  }
+
+  /**
+   * Gives a webhook a new secret, which replaces any it had at once. Only its
+   * hash is kept, so the secret exists nowhere but in this reply.
+   */
+  async rotateWebhookSecret(triggerId: string): Promise<WebhookSecret> {
+    const secret = randomBytes(32).toString("base64url");
+    if (!(await this.repository.setWebhookSecret(triggerId, sha256(secret), this.now().toISOString()))) {
+      throw notFound();
+    }
+    await this.changed();
+    return { triggerId, secret };
+  }
+
+  /** The stored hash when `secret` is the webhook's; otherwise undefined, also when no such webhook exists. */
+  async authorizeWebhook(triggerId: string, secret: string): Promise<string | undefined> {
+    const hash = sha256(secret);
+    const stored = await this.repository.getWebhookSecretHash(triggerId);
+    const matches = timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(stored ?? this.unmatchedHash, "hex"));
+    return stored !== undefined && matches ? hash : undefined;
+  }
+
+  /** Stores an authorized delivery as an event; its run happens in the background. */
+  async acceptWebhook(
+    triggerId: string,
+    secretHash: string,
+    delivery: WebhookDelivery,
+  ): Promise<WebhookDeliveryOutcome> {
+    const id = this.createId();
+    const outcome = await this.repository.addWebhookEvent(
+      {
+        id,
+        triggerId,
+        dedupeKey: delivery.idempotencyKey ? `key:${sha256(delivery.idempotencyKey)}` : `delivery:${id}`,
+        title: "Webhook delivery",
+        // Kept as text: deeply nested JSON would break the store's and the prompt's own encoding.
+        payload: { contentType: delivery.contentType, body: delivery.body },
+        status: "pending",
+        createdAt: this.now().toISOString(),
+      },
+      secretHash,
+    );
+    if (outcome.status === "accepted") {
+      this.scheduleEventDrain(triggerId);
+      this.refresh();
+    }
+    return outcome;
   }
 
   refresh(): void {
@@ -407,7 +484,7 @@ export class TriggerScheduler {
   }
 
   private async pollOne(trigger: Trigger): Promise<void> {
-    if (this.disposed || this.polling.has(trigger.id)) return;
+    if (trigger.pluginId === WEBHOOK_SOURCE_ID || this.disposed || this.polling.has(trigger.id)) return;
     const controller = new AbortController();
     this.polling.set(trigger.id, controller);
     const timedOut = new WispBackendError("aborted", "The trigger poll timed out.");
@@ -531,7 +608,10 @@ export class TriggerScheduler {
 
   private scheduleEventDrain(triggerId: string): void {
     if (this.disposed) return;
-    if (this.runPool.isActiveOrQueued(triggerOwnerKey(triggerId))) return;
+    if (this.runPool.isActiveOrQueued(triggerOwnerKey(triggerId))) {
+      if (this.runPool.isActive(triggerOwnerKey(triggerId))) this.drainAgain.add(triggerId);
+      return;
+    }
     let hasMore = false;
     this.runPool.enqueue({
       ownerKey: triggerOwnerKey(triggerId),
@@ -540,7 +620,8 @@ export class TriggerScheduler {
       },
       onError: (error) => this.warn("trigger_run_failed", error),
       onSettled: () => {
-        if (hasMore && !this.disposed) this.scheduleEventDrain(triggerId);
+        const again = this.drainAgain.delete(triggerId);
+        if ((hasMore || again) && !this.disposed) this.scheduleEventDrain(triggerId);
       },
     });
   }
@@ -585,6 +666,11 @@ export class TriggerScheduler {
       );
       ended = await this.finishRun(trigger, event, { ...run, ...session }, outcome);
     } catch (error) {
+      if (this.disposed && trigger.pluginId === WEBHOOK_SOURCE_ID) {
+        // Left without an end, as a crash would leave it: the next start records and reports it.
+        await this.repository.putTriggerRun({ ...run, ...session });
+        return false;
+      }
       ended = {
         ...run,
         ...session,
@@ -639,6 +725,31 @@ export class TriggerScheduler {
         deliveryErrorCode: sanitizeBackendError(error).code,
       };
     }
+  }
+
+  /**
+   * A webhook run cut short by a restart may already have acted outside Wisp,
+   * so it never runs again and the person is told. It does not count towards
+   * the automatic pause, since the trigger is not at fault.
+   */
+  private async recordInterruptedRun(run: TriggerRun): Promise<void> {
+    const endedAt = run.endedAt ?? this.now().toISOString();
+    const trigger = await this.change(run.triggerId, (current) => ({
+      ...current,
+      runCount: current.runCount + 1,
+      lastRun: {
+        runId: run.id,
+        eventTitle: run.eventTitle,
+        status: "failed",
+        endedAt,
+        ...(run.errorCode ? { errorCode: run.errorCode } : {}),
+      },
+      updatedAt: endedAt,
+    }));
+    await this.notify(
+      trigger,
+      `Wisp stopped while the trigger "${trigger.title}" was handling a webhook delivery. That run may have done part of its work, and it will not run again.`,
+    ).catch((error) => this.warn("trigger_notice_failed", error, trigger));
   }
 
   private async recordRunOutcome(trigger: Trigger, run: TriggerRun): Promise<void> {
@@ -720,6 +831,10 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
       },
     );
   });
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
 }
 
 function notFound(): WispBackendError {

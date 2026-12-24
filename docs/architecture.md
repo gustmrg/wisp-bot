@@ -57,6 +57,10 @@ URL.
   as a message in the Wisp's conversation, and streams the reply's text to
   ElevenLabs for speech. Each call has a WebSocket of its own
   (`server/call-socket.ts`), so the ElevenLabs key stays on the server.
+- Webhook deliveries arrive on a listener of their own
+  (`backend/webhook-receiver.ts`), never on the server's API, and become events
+  of the same queue plugin triggers use. It lives in the backend because its
+  setting and state are runtime operations; the server only passes its address.
 - The backend is the only writer of agent-driven conversation state (reply
   text, outgoing delivery status, context notices). After persisting a change it
   pushes what changed on `wisp:conversations:changed`: the conversation's

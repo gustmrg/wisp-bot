@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDownIcon, PauseIcon, PlayIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 
 import { Wisp } from "@/components/wisp";
@@ -13,15 +13,15 @@ import {
 import { SettingsPanelTitle } from "@/components/settings/settings-scope";
 import { Button } from "@/components/ui/button";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
+import { WebhookAccess, WebhookReceiverCard } from "@/components/webhook-settings";
 import { useTimeFormat, useTimeZone } from "@/hooks/use-time-zone";
 import { useTriggers, type TriggersController } from "@/hooks/use-triggers";
 import { clockTimeOptions } from "@/lib/clock-time";
 import type { WispOption } from "@/lib/plugin-access";
 import { cn } from "@/lib/utils";
-import { pluginCatalogEntry } from "../../shared/plugins";
-import { getPluginTriggerMetadata } from "../../shared/plugin-triggers/index";
+import { describeTriggerInterval, describeTriggerSource } from "../../shared/plugin-triggers/index";
 import {
-  formatTriggerInterval,
+  WEBHOOK_SOURCE_ID,
   type Trigger,
   type TriggerPauseReason,
   type TriggerRun,
@@ -50,24 +50,16 @@ const ERROR_LABELS: Record<string, string> = {
   not_found: "something it needs no longer exists",
   aborted: "stopped",
   disposed: "the app stopped",
+  interrupted: "Wisp stopped while it ran, and it will not run again",
 };
 
 function errorText(code: string | undefined): string | undefined {
   return code ? (ERROR_LABELS[code] ?? code.replaceAll("_", " ")) : undefined;
 }
 
-function sourceDescription(trigger: Trigger): string {
-  const pluginName = pluginCatalogEntry(trigger.pluginId)?.name ?? trigger.pluginId;
-  const triggerLabel = getPluginTriggerMetadata(trigger.triggerId)?.label ?? trigger.triggerId;
-  const details = trigger.configSummary
-    ? `${pluginName} · ${triggerLabel} (${trigger.configSummary})`
-    : `${pluginName} · ${triggerLabel}`;
-  return `${details} · ${formatTriggerInterval(trigger.intervalMs)}`;
-}
-
 /**
- * Every Wisp's plugin polling triggers: what each watches, when it checks next,
- * its last poll status, and its recent event runs.
+ * Every Wisp's event triggers: what each watches, when it checks next, its last
+ * poll status, a webhook's address and secret, and its recent event runs.
  */
 export function AutomationsSettingsSection({ wisps = [] }: { wisps?: ReadonlyArray<WispOption> }) {
   const controller = useTriggers();
@@ -86,14 +78,17 @@ export function AutomationsSettingsSection({ wisps = [] }: { wisps?: ReadonlyArr
         Automations
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        Event triggers that watch granted plugins without calling a model until something new arrives. To create or
-        change one, ask a Wisp.
+        Event triggers that watch granted plugins or wait for webhooks, without calling a model until something new
+        arrives. To create or change one, ask a Wisp.
       </p>
+      {controller.webhookReceiver ? (
+        <WebhookReceiverCard receiver={controller.webhookReceiver} controller={controller} />
+      ) : null}
       {controller.triggers.length === 0 ? (
-        <p role="status" className="mx-0.5 text-xs text-dim">
+        <p role="status" className="mx-0.5 mt-4 text-xs text-dim">
           {!controller.available
             ? "Loading automations…"
-            : "No triggers yet. Try asking a Wisp with Linear or Gmail access: “Watch Linear issues assigned to me every 5 minutes and summarize new ones.”"}
+            : "No triggers yet. Try asking a Wisp with Linear or Gmail access: “Watch Linear issues assigned to me every 5 minutes and summarize new ones.” Or any Wisp: “When my form sends a reply to a webhook, draft an answer.”"}
         </p>
       ) : (
         [...groups].map(([conversationId, triggers]) => {
@@ -150,37 +145,58 @@ function TriggerRow({ trigger, controller }: { trigger: Trigger; controller: Tri
     setBusy(true);
     setError(await action(trigger.id));
     setBusy(false);
-    if (expanded) setRuns(await controller.loadRuns(trigger.id));
   }
 
-  async function toggleRuns() {
-    const next = !expanded;
-    setExpanded(next);
-    if (next) setRuns(await controller.loadRuns(trigger.id));
-  }
+  const { loadRuns } = controller;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an event arriving or a run ending reloads an open list.
+  useEffect(() => {
+    if (!expanded) return;
+    let current = true;
+    void loadRuns(trigger.id).then((loaded) => {
+      if (current) setRuns(loaded);
+    });
+    return () => {
+      current = false;
+    };
+  }, [expanded, loadRuns, trigger.id, trigger.updatedAt, trigger.pendingEventCount]);
 
+  const isWebhook = trigger.pluginId === WEBHOOK_SOURCE_ID;
+  const receiver = controller.webhookReceiver;
+  const receiving = Boolean(receiver?.enabled && !receiver.error);
   const pausedError = Boolean(trigger.paused && trigger.paused.reason !== "person");
   const scheduleStatus = trigger.paused
     ? PAUSE_LABELS[trigger.paused.reason]
-    : !trigger.bootstrapped
-      ? "Waiting for initial baseline check"
-      : trigger.nextPollAt
-        ? `Next check ${format(trigger.nextPollAt)}`
-        : "Active";
+    : isWebhook
+      ? !receiving
+        ? "The webhook receiver is off, so nothing arrives."
+        : trigger.webhookSecretAt
+          ? "Waiting for deliveries"
+          : "Waiting for its secret"
+      : !trigger.bootstrapped
+        ? "Waiting for initial baseline check"
+        : trigger.nextPollAt
+          ? `Next check ${format(trigger.nextPollAt)}`
+          : "Active";
 
-  const pollDetails = trigger.lastPollError
-    ? `Last check failed: ${trigger.lastPollError}`
-    : trigger.lastPollAt
-      ? `Last checked ${format(trigger.lastPollAt)}${
-          trigger.pendingEventCount ? ` · ${trigger.pendingEventCount} pending` : ""
-        }`
-      : "Has not checked yet.";
+  const pollDetails = isWebhook
+    ? trigger.pendingEventCount
+      ? `${trigger.pendingEventCount} pending`
+      : undefined
+    : trigger.lastPollError
+      ? `Last check failed: ${trigger.lastPollError}`
+      : trigger.lastPollAt
+        ? `Last checked ${format(trigger.lastPollAt)}${
+            trigger.pendingEventCount ? ` · ${trigger.pendingEventCount} pending` : ""
+          }`
+        : "Has not checked yet.";
 
   const lastRunText = trigger.lastRun
     ? `Last run ${format(trigger.lastRun.endedAt)} (${trigger.lastRun.eventTitle}): ${STATUS_LABELS[trigger.lastRun.status]}${
         trigger.lastRun.errorCode ? `, ${errorText(trigger.lastRun.errorCode)}` : ""
       }${trigger.lastRun.deliveryErrorCode ? `, the message could not be added (${errorText(trigger.lastRun.deliveryErrorCode)})` : ""}`
-    : "No event runs yet.";
+    : isWebhook
+      ? "No deliveries yet."
+      : "No event runs yet.";
 
   const runsId = `trigger-runs-${trigger.id}`;
 
@@ -189,13 +205,17 @@ function TriggerRow({ trigger, controller }: { trigger: Trigger; controller: Tri
       <SettingsRow className="flex-wrap items-start">
         <SettingsRowCopy className="min-w-[200px]">
           <SettingsRowTitle>{trigger.title}</SettingsRowTitle>
-          <SettingsRowDescription>{sourceDescription(trigger)}</SettingsRowDescription>
+          <SettingsRowDescription>
+            {[describeTriggerSource(trigger), describeTriggerInterval(trigger)].filter(Boolean).join(" · ")}
+          </SettingsRowDescription>
           <SettingsRowDescription className={cn(pausedError && "text-destructive")}>
             {scheduleStatus}
           </SettingsRowDescription>
-          <SettingsRowDescription className={cn(trigger.lastPollError && "text-destructive")}>
-            {pollDetails}
-          </SettingsRowDescription>
+          {pollDetails ? (
+            <SettingsRowDescription className={cn(trigger.lastPollError && "text-destructive")}>
+              {pollDetails}
+            </SettingsRowDescription>
+          ) : null}
           <SettingsRowDescription className={cn(trigger.lastRun?.status === "failed" && "text-destructive")}>
             {lastRunText}
           </SettingsRowDescription>
@@ -215,7 +235,7 @@ function TriggerRow({ trigger, controller }: { trigger: Trigger; controller: Tri
           ) : null}
         </SettingsRowCopy>
         <div className="flex flex-wrap items-center justify-end gap-1">
-          {!trigger.paused ? (
+          {!trigger.paused && !isWebhook ? (
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(controller.checkNow)}>
               <RefreshCwIcon aria-hidden="true" />
               Check now
@@ -257,13 +277,16 @@ function TriggerRow({ trigger, controller }: { trigger: Trigger; controller: Tri
             variant="ghost"
             aria-expanded={expanded}
             aria-controls={runsId}
-            onClick={() => void toggleRuns()}
+            onClick={() => setExpanded(!expanded)}
           >
-            Runs
+            {isWebhook ? "Deliveries" : "Runs"}
             <ChevronDownIcon aria-hidden="true" className={cn("transition-transform", expanded && "rotate-180")} />
           </Button>
         </div>
       </SettingsRow>
+      {isWebhook && receiver ? (
+        <WebhookAccess trigger={trigger} receiver={receiver} controller={controller} format={format} />
+      ) : null}
       {expanded ? (
         <div id={runsId} className="px-3.5 pb-3">
           {runs === null ? (
@@ -275,7 +298,7 @@ function TriggerRow({ trigger, controller }: { trigger: Trigger; controller: Tri
               {runs}
             </p>
           ) : runs.length === 0 ? (
-            <p className="m-0 text-xs text-dim">No runs yet.</p>
+            <p className="m-0 text-xs text-dim">{isWebhook ? "No deliveries yet." : "No runs yet."}</p>
           ) : (
             <ul
               className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs"

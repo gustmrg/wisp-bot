@@ -10,6 +10,7 @@ import { parseConversationRequest } from "../backend/validators.js";
 import { disposeWithin } from "../backend/dispose-within.js";
 import { createBackendRuntime, type BackendRuntime } from "../backend/runtime.js";
 import type { StructuredLogger } from "../backend/structured-logger.js";
+import type { WebhookReceiverConfig } from "../backend/webhook-receiver.js";
 import type { ServerSummary } from "../shared/remote-protocol.js";
 import { startAdminSocket, type AdminCommand, type AdminHandler } from "./admin.js";
 import { createBackup } from "./backup.js";
@@ -41,6 +42,8 @@ export interface WispServerOptions {
   publicOrigin?: string;
   /** The browser app's built files; without them the server answers only the API. */
   webRoot?: string;
+  /** The webhook receiver's address, and whether it is on; without `enabled`, Settings decides. */
+  webhooks?: WebhookReceiverConfig;
   encryption: EncryptionService;
   logger: StructuredLogger;
   agentMode: "pi" | "fake";
@@ -82,6 +85,9 @@ export interface WispServer {
 export async function createWispServer(options: WispServerOptions): Promise<WispServer> {
   if (!LOOPBACK_HOSTS.has(options.host) && !options.allowExternalBind) {
     throw new Error("The server listens on loopback only. Expose it through SSH or a private proxy.");
+  }
+  if (options.webhooks && !LOOPBACK_HOSTS.has(options.webhooks.host) && !options.allowExternalBind) {
+    throw new Error("The webhook receiver listens on loopback only. Put an HTTPS proxy in front of it.");
   }
   const publicOrigin = options.publicOrigin ? parsePublicOrigin(options.publicOrigin) : undefined;
   const requirePrivate = options.requirePrivateDirectory ?? true;
@@ -128,6 +134,7 @@ export async function createWispServer(options: WispServerOptions): Promise<Wisp
       logger: options.logger,
       agentMode: options.agentMode,
       appVersion: options.appVersion,
+      ...(options.webhooks ? { webhooks: options.webhooks } : {}),
       ...(options.allowModelNetwork === undefined ? {} : { allowModelNetwork: options.allowModelNetwork }),
       // Pending approvals wait for any paired device, even when none is connected yet.
       selectApprovalWindowId: () => OWNER_PRINCIPAL_ID,

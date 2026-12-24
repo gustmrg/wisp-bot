@@ -4,7 +4,7 @@ import {
   type StartWispWhatsAppPairingRequest,
 } from "../shared/whatsapp.js";
 import type { JobRequest, SetJobMemoryRequest } from "../shared/jobs.js";
-import type { SetTriggerMemoryRequest, TriggerRequest } from "../shared/triggers.js";
+import type { SetTriggerMemoryRequest, SetWebhookReceiverRequest, TriggerRequest } from "../shared/triggers.js";
 import type { RuntimeEventLogRequest, RuntimeEventRecordingRequest } from "../shared/runtime-events.js";
 import { isContextPolicy, type ContextRequest } from "../shared/context-policy.js";
 import {
@@ -800,6 +800,12 @@ export function parseSetJobMemoryRequest(value: unknown): SetJobMemoryRequest {
 
 export function parseTriggerRequest(value: unknown): TriggerRequest {
   return { triggerId: parseId(asRecord(value).triggerId) };
+}
+
+export function parseSetWebhookReceiverRequest(value: unknown): SetWebhookReceiverRequest {
+  const { enabled } = asRecord(value);
+  if (typeof enabled !== "boolean") throw invalidRequest();
+  return { enabled };
 }
 
 export function parseSetTriggerMemoryRequest(value: unknown): SetTriggerMemoryRequest {
