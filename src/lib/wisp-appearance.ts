@@ -57,7 +57,7 @@ export function randomAppearance(random: () => number = Math.random): { appearan
 
 // ---------- color ----------
 
-function channels(hex: string): [number, number, number] {
+export function channels(hex: string): [number, number, number] {
   return [
     Number.parseInt(hex.slice(1, 3), 16),
     Number.parseInt(hex.slice(3, 5), 16),
@@ -72,6 +72,13 @@ function toHex(values: ReadonlyArray<number>): string {
 export function mixColors(from: string, to: string, amount: number): string {
   const target = channels(to);
   return toHex(channels(from).map((value, index) => value + ((target[index] ?? value) - value) * amount));
+}
+
+/** The same hue at full brightness. */
+export function brighten(hex: string): string {
+  const values = channels(hex);
+  const peak = Math.max(...values, 1);
+  return toHex(values.map((value) => (value * 255) / peak));
 }
 
 /** Relative luminance (WCAG), from 0 (black) to 1 (white). */
@@ -354,3 +361,30 @@ export const TRAIL_GEOMETRY: Readonly<Record<WispTrail, TrailGeometry>> = {
 
 /** Without a trail the body sits lower in the box; it moves up to stay centered. */
 export const NO_TRAIL_OFFSET = "translate(2 -12)";
+
+/**
+ * Short strands scattered over the whole view box, as one path. They fan out from the middle of the body and swirl
+ * a little, like the nap of a plush toy, and always fall in the same place.
+ */
+function strandField(spacing: number, length: number, seed: number): string {
+  let state = seed;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  let path = "";
+  for (let top = 0; top < 100; top += spacing) {
+    for (let left = 6; left < 96; left += spacing) {
+      const x = left + random() * spacing;
+      const y = top + random() * spacing;
+      const swirl = Math.sin(x / 9 + y / 14) * 0.9 + Math.sin(y / 7 - x / 15) * 0.5 + random() * 0.6;
+      const angle = Math.atan2(y - 62, x - 48) + swirl;
+      const reach = length * (0.6 + random() * 0.8);
+      path += `M${x.toFixed(1)} ${y.toFixed(1)}l${(Math.cos(angle) * reach).toFixed(1)} ${(Math.sin(angle) * reach).toFixed(1)}`;
+    }
+  }
+  return path;
+}
+
+/** The light and dark strands of the Plush finish; fine ones would blur into speckles at small sizes. */
+export const PLUSH_STRANDS = {
+  fine: { width: 0.5, light: strandField(1.8, 2, 5), dark: strandField(1.8, 2, 99) },
+  coarse: { width: 1.3, light: strandField(4.5, 5, 5), dark: strandField(4.5, 5, 99) },
+};

@@ -102,7 +102,7 @@ backups, and the browser app.
   with **Chief**, a Wisp that helps you design and manage your team (with
   approval for every change). For a rounded, softly lit look, choose
   **Appearance → More options → Finish → Soft 3D** in the Wisp editor, or
-  **Plush** for the same look in soft, fuzzy fabric.
+  **Plush** for a matte, short-haired plush toy.
   Try **Cloud** with **Trail → None** and **Eyes → Oval**.
 - **Templates** — create a Wisp ready for a job in one click from a built-in or
   saved template (soul, skills, model, and workspace), save any Wisp as a
