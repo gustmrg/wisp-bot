@@ -135,7 +135,7 @@ export interface WispSessionBuilderOptions {
   toolSource?: IntegrationToolSource;
   /** Where the Wisp's jobs live; without it, Wisps have no job tools. */
   jobs?: JobToolHost;
-  /** Where the Wisp's plugin polling triggers live; without it, Wisps have no trigger tools. */
+  /** Where the Wisp's event triggers live; without it, Wisps have no trigger tools. */
   triggers?: TriggerToolHost;
   /** Where the person's Wisps live; without it, Wisps have no Wisp tools. */
   wisps?: WispToolHost;
@@ -196,11 +196,11 @@ export class WispSessionBuilder {
       this.jobs && !job && !consultation && !context.circle
         ? [...JOB_TOOL_NAMES, ...(this.jobs.tasks ? TASK_TOOL_NAMES : [])]
         : [];
-    const availableTriggers =
-      this.triggers && !job && !consultation && !context.circle
-        ? await this.triggers.listAvailable(context.wispId)
-        : [];
-    const triggerTools = availableTriggers.length > 0 ? [...TRIGGER_TOOL_NAMES] : [];
+    const managesTriggers = this.triggers && !job && !consultation && !context.circle;
+    const triggerInstructions = managesTriggers
+      ? buildTriggerInstructions(await this.triggers.listAvailable(context.wispId))
+      : undefined;
+    const triggerTools = managesTriggers ? [...TRIGGER_TOOL_NAMES] : [];
     // Nor do job runs or consultations manage Wisps or call ask_wisp (prevents recursion).
     const wispTools = this.wisps && !job && !consultation ? [...WISP_TOOL_NAMES] : [];
     const deferred =
@@ -229,7 +229,7 @@ export class WispSessionBuilder {
           ...(consultation ? { consultation } : {}),
           memory: readsMemory(),
           jobs: jobTools.length > 0,
-          triggers: availableTriggers.length > 0 ? buildTriggerInstructions(availableTriggers) : undefined,
+          triggers: triggerInstructions,
           wisps: wispTools.length > 0,
           deferred,
         }),

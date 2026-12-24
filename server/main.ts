@@ -132,6 +132,11 @@ async function main(): Promise<void> {
     allowExternalBind: config.allowExternalBind,
     ...(config.publicOrigin ? { publicOrigin: config.publicOrigin } : {}),
     ...web,
+    webhooks: {
+      host: config.webhookHost,
+      port: config.webhookPort,
+      ...(bootstrap ? {} : { enabled: config.webhooks }),
+    },
     encryption,
     logger,
     agentMode: config.agentMode,

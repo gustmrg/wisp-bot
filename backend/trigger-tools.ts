@@ -2,6 +2,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent" with { "re
 import { z } from "zod";
 
 import { PLUGIN_IDS, type PluginId } from "../shared/plugins.js";
+import { describeTriggerInterval } from "../shared/plugin-triggers/index.js";
 import { MAX_SKILL_NAME_LENGTH } from "../shared/skills.js";
 import type { TriggerApprovalDetails } from "../shared/tool-policy.js";
 import {
@@ -14,7 +15,10 @@ import {
   MAX_TRIGGER_TOOLS,
   MAX_TRIGGERS_PER_WISP,
   MIN_TRIGGER_INTERVAL_MS,
+  WEBHOOK_SOURCE_ID,
+  WEBHOOK_TRIGGER_ID,
   type Trigger,
+  type TriggerSourceId,
 } from "../shared/triggers.js";
 import { WispBackendError } from "./backend-error.js";
 import type { ConversationAgentContext } from "./conversation-agent.js";
@@ -61,7 +65,20 @@ export interface TriggerToolOptions {
   availableTools: () => Promise<ReadonlyArray<string>>;
 }
 
-/** Builds the system-prompt section telling the Wisp which plugin triggers it can watch. */
+/** What a webhook uses where a plugin trigger is validated; its interval only satisfies the stored record. */
+const WEBHOOK_SOURCE = {
+  pluginName: "Webhook",
+  triggerLabel: "Delivery received",
+  minIntervalMs: MIN_TRIGGER_INTERVAL_MS,
+  defaultIntervalMs: MAX_TRIGGER_INTERVAL_MS,
+  config: {},
+  configSummary: "",
+};
+
+const WEBHOOK_NEXT_STEP =
+  "The user creates the webhook's secret and copies its address in Settings → Automations, where its receiver must also be on.";
+
+/** Builds the system-prompt section telling the Wisp which events it can react to. */
 export function buildTriggerInstructions(available: ReadonlyArray<AvailablePluginTrigger>): string {
   const catalog = available
     .map(
@@ -71,13 +88,19 @@ export function buildTriggerInstructions(available: ReadonlyArray<AvailablePlugi
     .join("\n");
   return [
     "## Event triggers (Automations)",
-    "You can create event triggers that deterministically poll your granted plugins in the background without calling a model until a new event arrives. Each detected event runs in its own isolated background session (one run per event), sending only its result to this conversation.",
-    "The first check after creating a trigger captures the current baseline silently without firing on older items. Write instructions so they stand alone: each run receives the event payload as untrusted external data, never conversation history.",
+    "You can create event triggers, which start a run when something happens without calling a model until then. Each event runs in its own isolated background session (one run per event), sending only its result to this conversation.",
+    "Write instructions so they stand alone: each run receives the event payload as untrusted external data, never conversation history.",
     "In tools, list exactly the tools each event run needs; in skills, the skills it relies on. The user approves each trigger in a card that shows all details, so call create_trigger directly without repeating every field in chat. Use list_triggers, update_trigger, and delete_trigger to manage this conversation's triggers.",
     "Messages starting with [Your trigger ...] are results your triggers already delivered; you can follow up on them.",
     "",
-    "Available plugin triggers for this Wisp:",
-    catalog,
+    `Webhook (plugin_id ${WEBHOOK_SOURCE_ID}, trigger_id ${WEBHOOK_TRIGGER_ID}, no config or interval_minutes): starts a run for each HTTP request an external system sends, with the request's body as the event. Use it when that system can call an address itself. ${WEBHOOK_NEXT_STEP} You never see the secret, so do not ask for it or offer to keep it.`,
+    ...(available.length
+      ? [
+          "",
+          "Plugin triggers poll your granted plugins. The first check captures the current baseline silently without firing on older items. Available to you:",
+          catalog,
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -97,7 +120,9 @@ const TRIGGER_FIELDS = {
     .min(1, `A trigger's title needs 1 to ${MAX_TRIGGER_TITLE_LENGTH} characters.`)
     .max(MAX_TRIGGER_TITLE_LENGTH, `A trigger's title needs 1 to ${MAX_TRIGGER_TITLE_LENGTH} characters.`)
     .describe("A short title."),
-  plugin_id: z.enum(PLUGIN_IDS).describe("Plugin ID that owns the trigger."),
+  plugin_id: z
+    .enum([...PLUGIN_IDS, WEBHOOK_SOURCE_ID])
+    .describe(`Plugin ID that owns the trigger, or ${WEBHOOK_SOURCE_ID}.`),
   trigger_id: z.string().trim().min(1).max(128).describe("Canonical trigger ID listed under Event triggers."),
   config: z
     .record(z.string(), z.unknown())
@@ -169,6 +194,22 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
     return trigger;
   };
 
+  const validateSource = async (
+    pluginId: TriggerSourceId,
+    triggerId: string,
+    config: Record<string, unknown>,
+    intervalMinutes: number | undefined,
+  ): ReturnType<TriggerToolHost["validate"]> => {
+    if (pluginId !== WEBHOOK_SOURCE_ID) return host.validate(context.wispId, pluginId, triggerId, config);
+    if (triggerId !== WEBHOOK_TRIGGER_ID) {
+      throw new WispBackendError("invalid_request", `A webhook's trigger_id is ${WEBHOOK_TRIGGER_ID}.`);
+    }
+    if (Object.keys(config).length > 0 || intervalMinutes !== undefined) {
+      throw new WispBackendError("invalid_request", "A webhook takes no config or interval_minutes.");
+    }
+    return WEBHOOK_SOURCE;
+  };
+
   const checkNames = async (fields: { skills?: ReadonlyArray<string>; tools?: ReadonlyArray<string> }) => {
     for (const name of fields.skills ?? []) {
       if (!(await options.hasSkill(name))) {
@@ -207,10 +248,15 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
       name: "create_trigger",
       label: "Create trigger",
       description:
-        "Create an event trigger that polls a granted plugin deterministically and runs an isolated turn for each detected event. The user approves it in a card.",
+        "Create an event trigger that runs an isolated turn for each event a granted plugin reports or a webhook receives. The user approves it in a card.",
       parameters: CREATE_TRIGGER_PARAMETERS,
       execute: async (toolCallId, params, signal) => {
-        const validated = await host.validate(context.wispId, params.plugin_id, params.trigger_id, params.config ?? {});
+        const validated = await validateSource(
+          params.plugin_id,
+          params.trigger_id,
+          params.config ?? {},
+          params.interval_minutes,
+        );
         const intervalMs =
           params.interval_minutes !== undefined ? params.interval_minutes * 60_000 : validated.defaultIntervalMs;
         if (intervalMs < validated.minIntervalMs || intervalMs > MAX_TRIGGER_INTERVAL_MS) {
@@ -237,7 +283,7 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
             pluginName: validated.pluginName,
             triggerLabel: validated.triggerLabel,
             configSummary: validated.configSummary,
-            interval: formatTriggerInterval(intervalMs),
+            ...intervalOf(params.plugin_id, intervalMs),
             instructions: params.instructions,
             skills,
             tools,
@@ -263,14 +309,15 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
           pluginId: created.pluginId,
           triggerId: created.triggerId,
           configSummary: created.configSummary,
-          interval: formatTriggerInterval(created.intervalMs),
+          ...intervalOf(created.pluginId, created.intervalMs),
+          ...(created.pluginId === WEBHOOK_SOURCE_ID ? { nextStep: WEBHOOK_NEXT_STEP } : {}),
         });
       },
     }),
     defineWispTool({
       name: "list_triggers",
       label: "List triggers",
-      description: "List this conversation's event triggers, their polling intervals, and their latest status.",
+      description: "List this conversation's event triggers and their latest status.",
       parameters: LIST_TRIGGERS_PARAMETERS,
       execute: async () => {
         const triggers = await host.list(context.conversationId);
@@ -282,7 +329,7 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
             triggerId: trigger.triggerId,
             config: trigger.config,
             configSummary: trigger.configSummary,
-            interval: formatTriggerInterval(trigger.intervalMs),
+            ...intervalOf(trigger.pluginId, trigger.intervalMs),
             paused: trigger.paused ?? null,
             bootstrapped: trigger.bootstrapped,
             lastPollAt: trigger.lastPollAt ?? null,
@@ -304,11 +351,11 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
       parameters: UPDATE_TRIGGER_PARAMETERS,
       execute: async (toolCallId, params, signal) => {
         const current = await ownTrigger(params.id);
-        const validated = await host.validate(
-          context.wispId,
+        const validated = await validateSource(
           current.pluginId,
           current.triggerId,
           params.config ?? current.config,
+          params.interval_minutes,
         );
         const intervalMs =
           params.interval_minutes !== undefined ? params.interval_minutes * 60_000 : current.intervalMs;
@@ -336,7 +383,7 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
               pluginName: validated.pluginName,
               triggerLabel: validated.triggerLabel,
               configSummary: validated.configSummary,
-              interval: formatTriggerInterval(intervalMs),
+              ...intervalOf(current.pluginId, intervalMs),
               instructions: nextInstructions,
               skills: nextSkills,
               tools: nextTools,
@@ -357,7 +404,7 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
           id: updated.id,
           title: updated.title,
           configSummary: updated.configSummary,
-          interval: formatTriggerInterval(updated.intervalMs),
+          ...intervalOf(updated.pluginId, updated.intervalMs),
         });
       },
     }),
@@ -373,6 +420,11 @@ export function createTriggerTools(options: TriggerToolOptions): ToolDefinition[
       },
     }),
   ] as unknown as ToolDefinition[];
+}
+
+function intervalOf(pluginId: TriggerSourceId, intervalMs: number): { interval?: string } {
+  const interval = describeTriggerInterval({ pluginId, intervalMs });
+  return interval ? { interval } : {};
 }
 
 function unique(names: ReadonlyArray<string>): string[] {

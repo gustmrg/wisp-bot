@@ -1,6 +1,5 @@
-import { pluginCatalogEntry } from "../shared/plugins.js";
-import { getPluginTriggerMetadata } from "../shared/plugin-triggers/index.js";
-import { formatTriggerInterval, type Trigger, type TriggerEventRecord } from "../shared/triggers.js";
+import { describeTriggerInterval, describeTriggerSource } from "../shared/plugin-triggers/index.js";
+import type { Trigger, TriggerEventRecord } from "../shared/triggers.js";
 import { formatTime } from "./job-host.js";
 
 /** The card a created or changed trigger leaves in its conversation. */
@@ -8,17 +7,14 @@ export function triggerCardItems(
   trigger: Trigger,
   change: "created" | "updated",
 ): Array<{ label: string; text: string }> {
-  const pluginName = pluginCatalogEntry(trigger.pluginId)?.name ?? trigger.pluginId;
-  const triggerLabel = getPluginTriggerMetadata(trigger.triggerId)?.label ?? trigger.triggerId;
+  const interval = describeTriggerInterval(trigger);
   return [
     { label: change === "created" ? "New trigger" : "Trigger changed", text: trigger.title },
-    {
-      label: "Source",
-      text: trigger.configSummary
-        ? `${pluginName} · ${triggerLabel} (${trigger.configSummary})`
-        : `${pluginName} · ${triggerLabel}`,
-    },
-    { label: "Check interval", text: formatTriggerInterval(trigger.intervalMs) },
+    { label: "Source", text: describeTriggerSource(trigger) },
+    ...(interval ? [{ label: "Check interval", text: interval }] : []),
+    ...(!interval && change === "created"
+      ? [{ label: "Next step", text: "Create its secret in Settings → Automations." }]
+      : []),
   ];
 }
 

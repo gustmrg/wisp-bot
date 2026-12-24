@@ -49,6 +49,7 @@ import { triggerCardItems, triggerResultContext } from "./trigger-host.js";
 import { TriggerRunner } from "./trigger-runner.js";
 import { TriggerScheduler } from "./trigger-scheduler.js";
 import type { TriggerToolHost } from "./trigger-tools.js";
+import { DEFAULT_WEBHOOK_RECEIVER, WebhookReceiver, type WebhookReceiverConfig } from "./webhook-receiver.js";
 import { McpService } from "./mcp-service.js";
 import type { McpSignInBrowser } from "./mcp-oauth.js";
 import { MessageQueue } from "./message-queue.js";
@@ -136,6 +137,8 @@ export interface BackendRuntimeOptions {
   onJobsChanged: (view: JobsView) => void;
   /** Receives every trigger after any change, including polls and runs. */
   onTriggersChanged?: (view: TriggersView) => void;
+  /** Where webhook deliveries are received, and whether Settings can turn it on; off and on loopback by default. */
+  webhooks?: WebhookReceiverConfig;
   /** Receives per-Wisp WhatsApp pairing and connection updates. */
   onWhatsAppChannelChanged?: (view: WhatsAppChannelView) => void;
   /** Override host Playwright/Chromium detection (used in tests and fake mode). */
@@ -157,6 +160,7 @@ export interface BackendRuntime {
   tasks: BackgroundTasks;
   jobs: JobScheduler;
   triggers: TriggerScheduler;
+  webhooks: WebhookReceiver;
   sessionReports: SessionReportService;
   /** Raw runtime events of the conversations someone is debugging, kept in the data directory. */
   runtimeEvents: RuntimeEventLog;
@@ -1006,9 +1010,17 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       ),
     notify: (trigger, text) => service.addJobNotice(trigger.conversationId, text, `trigger-notice-${randomUUID()}`),
     onChanged: (view) => options.onTriggersChanged?.(view),
+    getWebhookReceiver: () => webhooks.view(),
     logger,
   });
   triggerScheduler = triggers;
+  const webhooks = new WebhookReceiver({
+    dataDirectory,
+    config: options.webhooks ?? DEFAULT_WEBHOOK_RECEIVER,
+    authorize: (triggerId, secret) => triggers.authorizeWebhook(triggerId, secret),
+    accept: (triggerId, secretHash, delivery) => triggers.acceptWebhook(triggerId, secretHash, delivery),
+    logger,
+  });
 
   const dreamer = new Dreamer({
     getSelection: () => modelService.getAuxiliaryModel("dreaming"),
@@ -1098,6 +1110,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     scheduler.start();
     jobs.start();
     await triggers.start();
+    await webhooks.start();
     dreams.start();
     // Startup used the cached catalog; network updates land after the host is ready, and keep
     // landing while it runs, so a server that is never restarted still sees new models.
@@ -1126,6 +1139,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     messageQueue: queue,
     jobs,
     triggers,
+    webhooks,
     sessionReports: sessionReportService,
     runtimeEvents,
     workspace: workspaceService,
@@ -1170,6 +1184,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       // Stop new work and integrations first, then the agents, which may still be settling their last turn.
       stopFollowingClaudeCode();
       stopCatalogRefresh();
+      await webhooks.dispose();
       await tasks.dispose();
       await jobs.dispose();
       await triggers.dispose();

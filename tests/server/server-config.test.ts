@@ -37,6 +37,18 @@ describe("parseServerConfig", () => {
     });
   });
 
+  it("keeps the webhook receiver off and on loopback unless configured", () => {
+    expect(parseServerConfig([], {})).toMatchObject({
+      webhooks: false,
+      webhookHost: "127.0.0.1",
+      webhookPort: 8788,
+    });
+    const env = { WISP_WEBHOOKS: "1", WISP_WEBHOOK_HOST: "::1", WISP_WEBHOOK_PORT: "9100" };
+    expect(parseServerConfig([], env)).toMatchObject({ webhooks: true, webhookHost: "::1", webhookPort: 9100 });
+    expect(parseServerConfig(["--webhooks", "--webhook-port", "9200"], env).webhookPort).toBe(9200);
+    expect(() => parseServerConfig(["--webhook-port", "70000"], {})).toThrow(/port/);
+  });
+
   it("rejects unknown options and invalid values", () => {
     expect(() => parseServerConfig(["--verbose"], {})).toThrow(/Unknown/);
     expect(() => parseServerConfig(["--port"], {})).toThrow(/incomplete/);

@@ -5,7 +5,13 @@ import type { Message } from "../shared/conversations.js";
 import type { Job, JobRun } from "../shared/jobs.js";
 import type { QueuedMessage } from "../shared/message-queue.js";
 import type { ScheduledMessage } from "../shared/scheduled-messages.js";
-import type { Trigger, TriggerEventRecord, TriggerEventStatus, TriggerRun } from "../shared/triggers.js";
+import {
+  WEBHOOK_SOURCE_ID,
+  type Trigger,
+  type TriggerEventRecord,
+  type TriggerEventStatus,
+  type TriggerRun,
+} from "../shared/triggers.js";
 import { backUpBeforeUpgrade, IntactDatabaseError } from "./sqlite-backup.js";
 import { renamedSessionFile } from "./storage-layout.js";
 import type { ConversationRecord, ParticipantSession, WispRecord, WorkspaceRecords } from "./workspace-actions.js";
@@ -52,7 +58,10 @@ import type { ConversationRecord, ParticipantSession, WispRecord, WorkspaceRecor
 // messages, jobs and triggers, and a trigger's events in order. Older writers
 // keep indexes up to date without knowing them.
 /** Version 23 adds attended tasks without changing older readers' records. */
-const STORE_VERSION = 23;
+// Version 24 adds webhook triggers: rows in `triggers` whose plugin ID older
+// builds do not know, so they skip them, and a table of secret hashes. The rows
+// have no `next_poll_at`, so no build polls them.
+const STORE_VERSION = 24;
 const MIN_READER_VERSION = 12;
 /** The first layout whose job runs name their session files under the runtime-neutral folders. */
 const WISP_FOLDERS_VERSION = 12;
@@ -60,6 +69,9 @@ const WISP_FOLDERS_VERSION = 12;
 const AUTHOR_NAMES_VERSION = 13;
 /** The first layout that stores records as columns rather than JSON. */
 const COLUMN_RECORDS_VERSION = 5;
+
+/** Error code of a webhook run that a restart or shutdown cut short. */
+const WEBHOOK_INTERRUPTED = "interrupted";
 
 export const MESSAGE_PAGE_SIZE = 50;
 /** Messages on each side of the target in an "around" page. */
@@ -144,7 +156,8 @@ const SCHEDULER_INDEXES = `
 
 /** A trigger with the number of events it has waiting, as `triggerOf` reads it. */
 const TRIGGER_SELECT = `SELECT t.*,
-    (SELECT COUNT(*) FROM trigger_events e WHERE e.trigger_id = t.id AND e.status = 'pending') AS pending_event_count
+    (SELECT COUNT(*) FROM trigger_events e WHERE e.trigger_id = t.id AND e.status = 'pending') AS pending_event_count,
+    (SELECT s.created_at FROM webhook_secrets s WHERE s.trigger_id = t.id) AS webhook_secret_at
   FROM triggers t`;
 
 const MESSAGES_SCHEMA = `
@@ -393,6 +406,11 @@ const TRIGGERS_SCHEMA = `
     session_file TEXT
   ) STRICT;
   CREATE INDEX IF NOT EXISTS trigger_runs_by_trigger ON trigger_runs (trigger_id, seq);
+  CREATE TABLE IF NOT EXISTS webhook_secrets (
+    trigger_id TEXT PRIMARY KEY REFERENCES triggers (id) ON DELETE CASCADE,
+    secret_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
 `;
 
 // Where each Wisp's last dream stopped reading its own conversation: the
@@ -680,6 +698,7 @@ function triggerOf(row: Row): unknown {
     runCount: Number(row.run_count),
     lastRun: json(row.last_run),
     ...(row.pending_event_count !== undefined ? { pendingEventCount: Number(row.pending_event_count) } : {}),
+    webhookSecretAt: optional(row.webhook_secret_at),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1576,6 +1595,63 @@ export class ConversationStore {
   /** Resets any events left in `running` state after an unclean stop back to `pending`. */
   resetRunningTriggerEvents(): void {
     this.statement("UPDATE trigger_events SET status = 'pending' WHERE status = 'running'").run();
+  }
+
+  /**
+   * Fails webhook events whose run started and never ended, and returns those
+   * runs. A run on record is what tells them apart, not the event's status: an
+   * older build may have moved the event back to `pending` in between.
+   */
+  failInterruptedWebhookRuns(at: string): unknown[] {
+    const started = this.statement(
+      `SELECT r.* FROM trigger_runs r
+        JOIN trigger_events e ON e.id = r.event_id
+        JOIN triggers t ON t.id = e.trigger_id
+      WHERE t.plugin_id = ? AND e.status IN ('running', 'pending')`,
+    ).all(WEBHOOK_SOURCE_ID);
+    const interrupted: unknown[] = [];
+    for (const run of started) {
+      const ended = run.status !== null;
+      this.updateTriggerEventStatus(String(run.event_id), ended && run.status !== "failed" ? "done" : "failed");
+      if (ended) continue;
+      const failure = { ended_at: at, status: "failed", error_code: WEBHOOK_INTERRUPTED };
+      this.statement("UPDATE trigger_runs SET ended_at = ?, status = ?, error_code = ? WHERE id = ?").run(
+        failure.ended_at,
+        failure.status,
+        failure.error_code,
+        String(run.id),
+      );
+      interrupted.push(triggerRunOf({ ...run, ...failure }));
+    }
+    return interrupted;
+  }
+
+  putWebhookSecret(triggerId: string, secretHash: string, at: string): void {
+    this.statement(
+      `INSERT INTO webhook_secrets (trigger_id, secret_hash, created_at) VALUES (?, ?, ?)
+      ON CONFLICT (trigger_id) DO UPDATE SET secret_hash = excluded.secret_hash, created_at = excluded.created_at`,
+    ).run(triggerId, secretHash, at);
+  }
+
+  readWebhookSecretHash(triggerId: string): string | undefined {
+    const row = this.statement("SELECT secret_hash FROM webhook_secrets WHERE trigger_id = ?").get(triggerId);
+    return row === undefined ? undefined : String(row.secret_hash);
+  }
+
+  hasTriggerEvent(triggerId: string, dedupeKey: string): boolean {
+    return (
+      this.statement("SELECT 1 FROM trigger_events WHERE trigger_id = ? AND dedupe_key = ?").get(
+        triggerId,
+        dedupeKey,
+      ) !== undefined
+    );
+  }
+
+  /** When the trigger's newest events were stored, newest first. */
+  readTriggerEventTimes(triggerId: string, limit: number): string[] {
+    return this.statement("SELECT created_at FROM trigger_events WHERE trigger_id = ? ORDER BY seq DESC LIMIT ?")
+      .all(triggerId, limit)
+      .map((row) => String(row.created_at));
   }
 
   /** Claims the oldest pending event for a trigger by marking it `running`. */

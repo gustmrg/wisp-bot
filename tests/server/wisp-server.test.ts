@@ -12,9 +12,10 @@ import { StructuredLogger } from "../../backend/structured-logger.js";
 import { adminRequest } from "../../server/admin.js";
 import { runCli } from "../../server/cli.js";
 import { MasterKeyEncryption } from "../../server/master-key.js";
-import { createWispServer, type WispServer } from "../../server/wisp-server.js";
+import { createWispServer, type WispServer, type WispServerOptions } from "../../server/wisp-server.js";
 import type { BackendResult } from "../../shared/contracts.js";
 import type { Chat, TextMessage, Wisp } from "../../shared/conversations.js";
+import { MAX_TRIGGER_INTERVAL_MS, type TriggersView, type WebhookSecret } from "../../shared/triggers.js";
 import { decodeRemoteJson, encodeRemoteJson } from "../../shared/remote-codec.js";
 import type { DeviceCredentials, ServerDescriptor, ServerSummary } from "../../shared/remote-protocol.js";
 import type { CallServerEvent } from "../../shared/voice-call.js";
@@ -42,7 +43,7 @@ interface Harness {
 
 async function start(
   existing?: Pick<Harness, "directory" | "key">,
-  options: { publicOrigin?: string; webRoot?: string } = {},
+  options: Partial<Pick<WispServerOptions, "publicOrigin" | "webRoot" | "webhooks">> = {},
 ): Promise<Harness> {
   const directory = existing?.directory ?? (await mkdtemp(path.join(os.tmpdir(), "wisp-server-")));
   if (!existing) directories.push(directory);
@@ -291,6 +292,57 @@ describe("Wisp server", () => {
       ok: false,
       error: { code: "invalid_request", message: expect.stringMatching(/already been accepted/) },
     });
+  });
+
+  it("receives webhooks on a port of their own, and hands a secret only to who created it", async () => {
+    const harness = await start(undefined, { webhooks: { host: "127.0.0.1", port: 0 } });
+    const { server } = harness;
+    const laptop = await pair(harness, "Laptop");
+    await setUpWisp(server, laptop);
+    const phoneEvents = await openEvents(server, await pair(harness, "Phone"));
+    const { id: triggerId } = await server.runtime.triggers.create({
+      conversationId: "atlas",
+      title: "Form replies",
+      pluginId: "webhook",
+      triggerId: "webhook_received",
+      config: {},
+      configSummary: "",
+      intervalMs: MAX_TRIGGER_INTERVAL_MS,
+      instructions: "Draft an answer.",
+      skills: [],
+      tools: [],
+    });
+
+    const off = await rpc<TriggersView>(server, laptop, "getTriggers");
+    expect(off).toMatchObject({ ok: true, value: { webhookReceiver: { enabled: false, managed: false } } });
+    const on = await rpc<TriggersView>(server, laptop, "setWebhookReceiver", { enabled: true });
+    const baseUrl = on.ok ? on.value.webhookReceiver!.baseUrl : "";
+    const created = await rpc<WebhookSecret>(server, laptop, "rotateWebhookSecret", { triggerId });
+    const secret = created.ok ? created.value.secret : "";
+    expect(secret).toHaveLength(43);
+
+    const deliver = (origin: string) =>
+      fetch(`${origin}${triggerId}`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: "Hi" });
+    expect((await deliver(`${server.url}/hooks/`)).status).toBe(404);
+    expect((await deliver(baseUrl)).status).toBe(202);
+    await phoneEvents.waitFor(
+      (event) => event.type === "agentEvent" && (event.data as { type: string }).type === "trigger_message_delivered",
+    );
+    await phoneEvents.waitFor(
+      (event) =>
+        event.type === "triggersChanged" && (event.data as TriggersView).triggers[0]?.lastRun?.status === "delivered",
+    );
+    const read = [
+      phoneEvents.events,
+      await rpc(server, laptop, "getTriggers"),
+      await rpc(server, laptop, "getTriggerRuns", { triggerId }),
+      await rpc(server, laptop, "getConversationMessages", { conversationId: "atlas", page: "latest" }),
+    ];
+    expect(JSON.stringify(read)).not.toContain(secret);
+
+    await expect(start(undefined, { webhooks: { host: "0.0.0.0", port: 0, enabled: true } })).rejects.toThrow(
+      "listens on loopback only",
+    );
   });
 
   it("calls a Wisp over a WebSocket and keeps what was said in its conversation", async () => {

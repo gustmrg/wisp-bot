@@ -262,7 +262,7 @@ export interface JobApprovalDetails {
   tools: ReadonlyArray<string>;
 }
 
-/** A polling trigger as its approval card shows it: what it watches and what runs may use. */
+/** An event trigger as its approval card shows it: what it watches and what runs may use. */
 export interface TriggerApprovalDetails {
   title: string;
   /** Human-readable plugin name, e.g. "Linear". */
@@ -271,8 +271,8 @@ export interface TriggerApprovalDetails {
   triggerLabel: string;
   /** Human-readable, secret-free summary of the trigger filter/configuration. */
   configSummary: string;
-  /** Polling interval in words, e.g. "Every 5 minutes". */
-  interval: string;
+  /** Polling interval in words, e.g. "Every 5 minutes"; absent for a webhook, which never checks. */
+  interval?: string;
   instructions: string;
   skills: ReadonlyArray<string>;
   /** Tool names; the card shows their labels. */

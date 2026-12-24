@@ -2,40 +2,45 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useWispApi } from "@/lib/environment-api";
 import type { BackendResult } from "../../shared/contracts";
-import type { Trigger, TriggerRun, TriggersView } from "../../shared/triggers";
+import type { Trigger, TriggerRun, TriggersView, WebhookReceiverView } from "../../shared/triggers";
 
 export interface TriggersController {
   /** False until the backend answers, and when it could not. */
   available: boolean;
   /** Every trigger of every Wisp, soonest next poll first. */
   triggers: ReadonlyArray<Trigger>;
+  /** Absent on servers from before webhooks. */
+  webhookReceiver?: WebhookReceiverView;
   /** Each resolves with an error message, or null when it worked. */
   pause: (triggerId: string) => Promise<string | null>;
   resume: (triggerId: string) => Promise<string | null>;
   checkNow: (triggerId: string) => Promise<string | null>;
   remove: (triggerId: string) => Promise<string | null>;
   setMemory: (triggerId: string, useMemory: boolean) => Promise<string | null>;
+  setWebhookReceiver: (enabled: boolean) => Promise<string | null>;
+  /** Resolves with the webhook's new secret, which is never available again, or an error message. */
+  rotateWebhookSecret: (triggerId: string) => Promise<{ secret?: string; error?: string }>;
   /** A trigger's recent event runs, newest first, or an error message. */
   loadRuns: (triggerId: string) => Promise<ReadonlyArray<TriggerRun> | string>;
 }
 
-/** The backend's plugin polling triggers, kept current by its change events. */
+/** The backend's event triggers, kept current by its change events. */
 export function useTriggers(): TriggersController {
   const api = useWispApi();
   const [available, setAvailable] = useState(false);
-  const [triggers, setTriggers] = useState<ReadonlyArray<Trigger>>([]);
+  const [{ triggers, webhookReceiver }, setView] = useState<TriggersView>({ triggers: [] });
 
   useEffect(() => {
     let cancelled = false;
     const unsubscribe = api.subscribeToTriggers((view) => {
       setAvailable(true);
-      setTriggers(view.triggers);
+      setView(view);
     });
     void api.getTriggers().then(
       (result) => {
         if (cancelled) return;
         setAvailable(result.ok);
-        if (result.ok) setTriggers(result.value.triggers);
+        if (result.ok) setView(result.value);
       },
       () => {
         if (!cancelled) setAvailable(false);
@@ -51,7 +56,7 @@ export function useTriggers(): TriggersController {
     try {
       const result = await call();
       if (!result.ok) return result.error.message;
-      setTriggers(result.value.triggers);
+      setView(result.value);
       return null;
     } catch {
       return "The trigger could not be changed.";
@@ -66,6 +71,21 @@ export function useTriggers(): TriggersController {
     (triggerId: string, useMemory: boolean) => run(() => api.setTriggerMemory({ triggerId, useMemory })),
     [api, run],
   );
+  const setWebhookReceiver = useCallback(
+    (enabled: boolean) => run(() => api.setWebhookReceiver({ enabled })),
+    [api, run],
+  );
+  const rotateWebhookSecret = useCallback(
+    async (triggerId: string) => {
+      try {
+        const result = await api.rotateWebhookSecret({ triggerId });
+        return result.ok ? { secret: result.value.secret } : { error: result.error.message };
+      } catch {
+        return { error: "The secret could not be created." };
+      }
+    },
+    [api],
+  );
   const loadRuns = useCallback(
     async (triggerId: string) => {
       try {
@@ -78,5 +98,17 @@ export function useTriggers(): TriggersController {
     [api],
   );
 
-  return { available, triggers, pause, resume, checkNow, remove, setMemory, loadRuns };
+  return {
+    available,
+    triggers,
+    ...(webhookReceiver ? { webhookReceiver } : {}),
+    pause,
+    resume,
+    checkNow,
+    remove,
+    setMemory,
+    setWebhookReceiver,
+    rotateWebhookSecret,
+    loadRuns,
+  };
 }

@@ -185,6 +185,8 @@ function completeBridge(): WispApi {
     checkTriggerNow: async () => ({ ok: true, value: { triggers: [] } }),
     deleteTrigger: async () => ({ ok: true, value: { triggers: [] } }),
     setTriggerMemory: async () => ({ ok: true, value: { triggers: [] } }),
+    rotateWebhookSecret: async () => ({ ok: true, value: { triggerId: "", secret: "" } }),
+    setWebhookReceiver: async () => ({ ok: true, value: { triggers: [] } }),
     subscribeToTriggers: () => () => undefined,
     getUsageReport: async () => {
       throw new Error("Not implemented in test");

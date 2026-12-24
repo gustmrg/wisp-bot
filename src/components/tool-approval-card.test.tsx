@@ -308,6 +308,37 @@ describe("ToolApprovalCard", () => {
     expect(onResolve).toHaveBeenCalledWith("allow_once");
   });
 
+  it("shows a webhook trigger without a check interval, and where its secret is created", () => {
+    render(
+      <ToolApprovalCard
+        request={{
+          approvalId: "approval-hook-1",
+          conversationId: "scout",
+          toolCallId: "tool-hook-1",
+          toolName: "create_trigger",
+          category: "manage_trigger",
+          scope: { kind: "trigger", display: "Form replies" },
+          summary: "Create trigger: Form replies",
+          trigger: {
+            title: "Form replies",
+            pluginName: "Webhook",
+            triggerLabel: "Delivery received",
+            configSummary: "",
+            instructions: "Draft an answer.",
+            skills: [],
+            tools: [],
+          },
+          expiresAt: "2026-12-07T12:30:00.000Z",
+        }}
+        wispName="Scout"
+        onResolve={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Webhook")).toBeVisible();
+    expect(screen.queryByText("Checks")).not.toBeInTheDocument();
+    expect(screen.getByText(/Create its secret, pause it or delete it in Settings → Automations/)).toBeVisible();
+  });
+
   it("names the tool in words, never by its identifier", () => {
     const request = {
       approvalId: "approval-5",

@@ -7,9 +7,10 @@ import { z } from "zod";
 import { PluginService, TriggerPollAccessError } from "../backend/plugin-service.js";
 import { pluginTrigger } from "../backend/plugins/shared.js";
 import type { PluginAdapter } from "../backend/plugin-types.js";
-import { ToolAuthorizationBroker } from "../backend/tool-authorization-broker.js";
+import { ToolAuthorizationBroker, type ToolAuthorizationRequest } from "../backend/tool-authorization-broker.js";
 import { triggerRunPrompt } from "../backend/trigger-runner.js";
-import { createTriggerTools, type TriggerToolHost } from "../backend/trigger-tools.js";
+import type { NewTrigger } from "../backend/trigger-scheduler.js";
+import { buildTriggerInstructions, createTriggerTools, type TriggerToolHost } from "../backend/trigger-tools.js";
 import type { ConversationAgentContext } from "../backend/conversation-agent.js";
 import type { ToolApprovalRequest } from "../shared/tool-policy.js";
 import { DEFAULT_TRIGGER_INTERVAL_MS, type Trigger } from "../shared/triggers.js";
@@ -124,6 +125,81 @@ describe("PluginService trigger polling", () => {
     ).rejects.toMatchObject({ pauseReason: "access_revoked" } satisfies Partial<TriggerPollAccessError>);
 
     service.dispose();
+  });
+});
+
+describe("Webhook trigger tools", () => {
+  it("creates a webhook after approval and never gives the Wisp a secret", async () => {
+    const approvals: ToolAuthorizationRequest[] = [];
+    const created: NewTrigger[] = [];
+    const asTrigger = (request: NewTrigger): Trigger => ({
+      id: "hook-1",
+      ...request,
+      bootstrapped: true,
+      state: "",
+      consecutivePollFailures: 0,
+      consecutiveRunFailures: 0,
+      runCount: 0,
+      createdAt: "2026-12-07T12:00:00.000Z",
+      updatedAt: "2026-12-07T12:00:00.000Z",
+    });
+    const unused = async (): Promise<never> => {
+      throw new Error("A webhook has no plugin to validate.");
+    };
+    const tools = createTriggerTools({
+      host: {
+        list: async () => created.map(asTrigger),
+        create: async (request) => {
+          created.push(request);
+          return asTrigger(request);
+        },
+        update: unused,
+        delete: async () => undefined,
+        listAvailable: async () => [],
+        validate: unused,
+        recordChange: async () => undefined,
+      },
+      context: { conversationId: "wisp-1", wispId: "wisp-1" } as ConversationAgentContext,
+      authorizationBroker: { authorize: async (action) => void approvals.push(action) },
+      hasSkill: async () => false,
+      availableTools: async () => [],
+    });
+    const call = async (name: string, params: Record<string, unknown>) => {
+      const tool = tools.find((candidate) => candidate.name === name)!;
+      const result = await tool.execute("call", params, undefined, undefined, undefined as never);
+      return JSON.parse((result.content[0] as { text: string }).text) as unknown;
+    };
+    const request = {
+      title: "Form replies",
+      plugin_id: "webhook",
+      trigger_id: "webhook_received",
+      instructions: "Draft an answer.",
+    };
+
+    await expect(call("create_trigger", { ...request, interval_minutes: 5 })).rejects.toThrow("takes no config");
+    await expect(call("create_trigger", { ...request, trigger_id: "other" })).rejects.toThrow("webhook_received");
+    expect(approvals).toEqual([]);
+
+    expect(await call("create_trigger", request)).toEqual({
+      id: "hook-1",
+      title: "Form replies",
+      pluginId: "webhook",
+      triggerId: "webhook_received",
+      configSummary: "",
+      nextStep: expect.stringContaining("Settings → Automations"),
+    });
+    expect(approvals[0]?.trigger).toEqual({
+      title: "Form replies",
+      pluginName: "Webhook",
+      triggerLabel: "Delivery received",
+      configSummary: "",
+      instructions: "Draft an answer.",
+      skills: [],
+      tools: [],
+    });
+    expect(JSON.stringify(await call("list_triggers", {}))).not.toMatch(/interval|secret/i);
+    // A Wisp without a trigger plugin still learns about webhooks.
+    expect(buildTriggerInstructions([])).toContain("trigger_id webhook_received");
   });
 });
 

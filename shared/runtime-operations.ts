@@ -77,6 +77,8 @@ export const RUNTIME_OPERATIONS = [
   "checkTriggerNow",
   "deleteTrigger",
   "setTriggerMemory",
+  "rotateWebhookSecret",
+  "setWebhookReceiver",
   "getMessageQueue",
   "queueMessage",
   "updateQueuedMessage",
