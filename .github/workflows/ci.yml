@@ -73,8 +73,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
-
+      # The verify job typechecks; types do not depend on the operating system.
       - name: Build desktop
         run: npm run build:desktop
