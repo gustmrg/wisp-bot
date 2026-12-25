@@ -114,6 +114,7 @@ not the production transport.
 
 ```text
 wisp-bot/
+├── .github/actions/setup/         # Node.js and cached dependencies for CI
 ├── .github/workflows/
 │   ├── ci.yml                     # Repository quality gates
 │   ├── release.yml                # Version bump, packaging, GitHub release
