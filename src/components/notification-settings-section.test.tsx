@@ -39,8 +39,8 @@ it("updates volume, previews each sound, and preserves event choices when muted"
     expect(screen.getByRole("combobox", { name: `Sound: ${label}` })).toHaveTextContent("None");
     expect(screen.getByRole("button", { name: `Test sound: ${label}` })).toBeDisabled();
   }
-  await user.click(screen.getByRole("switch", { name: "Mute the open conversation" }));
-  expect(screen.getByRole("switch", { name: "Mute the open conversation" })).toBeChecked();
+  await user.click(screen.getByRole("switch", { name: "Mute while app is focused" }));
+  expect(screen.getByRole("switch", { name: "Mute while app is focused" })).toBeChecked();
   await user.click(screen.getByRole("switch", { name: "Notification sounds" }));
   expect(screen.getByRole("slider")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Test sound: Response completed" })).toBeDisabled();

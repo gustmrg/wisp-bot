@@ -87,7 +87,7 @@ describe("JobsSettingsSection", () => {
     stub([JOB]);
     render(<JobsSettingsSection wisps={[{ id: "atlas", name: "Atlas" }]} />);
     expect(await screen.findByText("Job openings")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Atlas" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Scheduled jobs" })).toBeVisible();
     expect(screen.getByText("Every day at 10:00 (America/Sao_Paulo)")).toBeVisible();
     expect(screen.getByText(/^Next run /)).toBeVisible();
     expect(screen.getByText(/^Last run .*: Delivered$/)).toBeVisible();

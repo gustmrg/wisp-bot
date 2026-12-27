@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDownIcon, PauseIcon, PlayIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 
-import { Wisp } from "@/components/wisp";
 import {
   SettingsCard,
   SettingsGroup,
@@ -58,16 +57,11 @@ function errorText(code: string | undefined): string | undefined {
 }
 
 /**
- * Every Wisp's event triggers: what each watches, when it checks next, its last
+ * Event triggers for your Wisp: what each watches, when it checks next, its last
  * poll status, a webhook's address and secret, and its recent event runs.
  */
-export function AutomationsSettingsSection({ wisps = [] }: { wisps?: ReadonlyArray<WispOption> }) {
+export function AutomationsSettingsSection({ wisps: _wisps = [] }: { wisps?: ReadonlyArray<WispOption> }) {
   const controller = useTriggers();
-  const wispsById = new Map(wisps.map((wisp) => [wisp.id, wisp]));
-  const groups = new Map<string, Trigger[]>();
-  for (const trigger of controller.triggers) {
-    groups.set(trigger.conversationId, [...(groups.get(trigger.conversationId) ?? []), trigger]);
-  }
   return (
     <section
       id="automations-settings-panel"
@@ -79,7 +73,7 @@ export function AutomationsSettingsSection({ wisps = [] }: { wisps?: ReadonlyArr
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim">
         Event triggers that watch granted plugins or wait for webhooks, without calling a model until something new
-        arrives. To create or change one, ask a Wisp.
+        arrives. To create or change one, ask your Wisp.
       </p>
       {controller.webhookReceiver ? (
         <WebhookReceiverCard receiver={controller.webhookReceiver} controller={controller} />
@@ -88,36 +82,16 @@ export function AutomationsSettingsSection({ wisps = [] }: { wisps?: ReadonlyArr
         <p role="status" className="mx-0.5 mt-4 text-xs text-dim">
           {!controller.available
             ? "Loading automations…"
-            : "No triggers yet. Try asking a Wisp with Linear or Gmail access: “Watch Linear issues assigned to me every 5 minutes and summarize new ones.” Or any Wisp: “When my form sends a reply to a webhook, draft an answer.”"}
+            : "No triggers yet. Try asking your Wisp: “Watch Linear issues assigned to me every 5 minutes and summarize new ones.” Or: “When my form sends a reply to a webhook, draft an answer.”"}
         </p>
       ) : (
-        [...groups].map(([conversationId, triggers]) => {
-          const wisp = wispsById.get(conversationId);
-          return (
-            <SettingsGroup
-              key={conversationId}
-              label={
-                <span className="flex items-center gap-1.5">
-                  <Wisp
-                    aria-hidden="true"
-                    className="flex-none"
-                    appearance={wisp?.appearance}
-                    color={wisp?.color}
-                    name={wisp?.name ?? "Wisp"}
-                    size="sm"
-                  />
-                  {wisp?.name ?? "Wisp"}
-                </span>
-              }
-            >
-              <SettingsCard variant="stacked">
-                {triggers.map((trigger) => (
-                  <TriggerRow key={trigger.id} trigger={trigger} controller={controller} />
-                ))}
-              </SettingsCard>
-            </SettingsGroup>
-          );
-        })
+        <SettingsGroup label="Triggers">
+          <SettingsCard variant="stacked">
+            {controller.triggers.map((trigger) => (
+              <TriggerRow key={trigger.id} trigger={trigger} controller={controller} />
+            ))}
+          </SettingsCard>
+        </SettingsGroup>
       )}
     </section>
   );

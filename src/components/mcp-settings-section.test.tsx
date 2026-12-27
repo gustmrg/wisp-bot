@@ -494,7 +494,7 @@ describe("McpSettingsSection Wisp access", () => {
     render(<McpSettingsSection wisps={WISPS} />);
 
     await user.click(await screen.findByRole("button", { name: "Manage BitFinance" }));
-    expect(await screen.findByText(/Enable this connection before giving Wisps access/)).toBeVisible();
+    expect(await screen.findByText(/Enable this connection before giving your Wisp access/)).toBeVisible();
     await openSelect(user, screen.getByRole("combobox", { name: "Writer access" }));
     expect(screen.getByRole("option", { name: "Use with approval" })).toHaveAttribute("aria-disabled", "true");
   });

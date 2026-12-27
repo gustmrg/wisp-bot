@@ -113,7 +113,7 @@ export function PluginWispAccessPanel({
   return (
     <SettingsGroup label="Wisp access">
       {wisps.length === 0 ? (
-        <p className="text-dim">Create a Wisp to give it access to {plugin.name}.</p>
+        <p className="text-dim">Your Wisp is not ready yet.</p>
       ) : (
         <div className="flex flex-col gap-3">
           <div className="divide-y divide-border rounded-[10px] bg-popover px-3">

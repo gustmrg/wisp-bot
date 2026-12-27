@@ -1,27 +1,9 @@
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  MessageCircleIcon,
-  PencilIcon,
-  Share2Icon,
-  Trash2Icon,
-} from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, MessageCircleIcon, PencilIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { WispChatView } from "@/chat-data";
 import { WispAvatar } from "@/components/chat-avatar";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import type { WispState } from "@/components/wisp";
 import {
@@ -30,18 +12,14 @@ import {
   type WispSettingsSection,
   type WispSettingsSectionInfo,
 } from "@/components/wisp-settings";
-import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { useJobs } from "@/hooks/use-jobs";
 import { wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
-import { SaveAsTemplateButton } from "@/components/save-as-template-button";
-import { serializeWispTemplate, wispTemplateFrom } from "../../shared/wisp-template";
 
 interface WispProfileProps {
   chat: WispChatView;
   state: WispState;
   onOpenSection: (section: WispSettingsSection) => void;
   onChangeNotifications: (notifyOnUpdatesEnabled: boolean) => void;
-  onDelete: () => void;
 }
 
 /** The soul as plain text: its paragraphs without headings or Markdown marks. */
@@ -59,7 +37,6 @@ export function soulText(soul: string): string {
     .join("\n\n");
 }
 
-/** The model the Wisp runs on, once it is known. */
 function useModelName(conversationId: string): string | null {
   const [model, setModel] = useState<string | null>(null);
   useEffect(() => {
@@ -77,7 +54,6 @@ function useModelName(conversationId: string): string | null {
   return model;
 }
 
-/** What a profile row says is set, where it is cheap to know. */
 function useSectionValues(chat: WispChatView): Partial<Record<WispSettingsSection, string>> {
   const model = useModelName(chat.id);
   const jobs = useJobs().jobs.filter((job) => job.conversationId === chat.id);
@@ -87,82 +63,13 @@ function useSectionValues(chat: WispChatView): Partial<Record<WispSettingsSectio
   };
 }
 
-function ShareTemplateButton({ chat, className }: { chat: WispChatView; className?: string }) {
-  const copyFeedback = useCopyFeedback(chat.id);
-  async function share(): Promise<void> {
-    const model = await window.wisp.getConversationModel({ conversationId: chat.id }).catch(() => null);
-    await copyFeedback.copy(
-      serializeWispTemplate(wispTemplateFrom(chat.wisp, model?.ok ? model.value.effective : null)),
-    );
-  }
-  return (
-    <>
-      <span
-        className="sr-only"
-        role={copyFeedback.status === "error" ? "alert" : "status"}
-        aria-live={copyFeedback.status === "error" ? "assertive" : "polite"}
-      >
-        {copyFeedback.message}
-      </span>
-      <button type="button" className={className} onClick={() => void share()}>
-        {copyFeedback.status === "success" ? <CheckIcon aria-hidden="true" /> : <Share2Icon aria-hidden="true" />}
-        <span className="flex-1">
-          {copyFeedback.status === "copying"
-            ? "Copying template…"
-            : copyFeedback.status === "success"
-              ? "Template copied"
-              : copyFeedback.status === "error"
-                ? "Could not copy template"
-                : "Share as template"}
-        </span>
-      </button>
-    </>
-  );
-}
-
-function DeleteWispButton({
-  chat,
-  className,
-  onDelete,
-}: {
-  chat: WispChatView;
-  className?: string;
-  onDelete: () => void;
-}) {
-  const name = chat.wisp.name;
-  return (
-    <Dialog>
-      <DialogTrigger render={<button type="button" className={className} />}>
-        <Trash2Icon aria-hidden="true" />
-        <span className="flex-1">Delete {name}…</span>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Delete {name}?</DialogTitle>
-          <DialogDescription>
-            This permanently deletes this Wisp, including its conversation history and settings. This action cannot be
-            undone.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
-          <DialogClose render={<Button variant="destructive" type="button" onClick={onDelete} />}>
-            Confirm deletion
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Who a Wisp is, on a phone: its picture, soul, and the pages of its settings. */
+/** Who the Wisp is, on narrow/phone layouts: its picture, soul, and settings sections. */
 export function WispProfile({
   chat,
   state,
   onBack,
   onOpenSection,
   onChangeNotifications,
-  onDelete,
 }: WispProfileProps & { onBack: () => void }) {
   const { wisp } = chat;
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -245,12 +152,6 @@ export function WispProfile({
           <h2 id="wisp-profile-more">What {wisp.name} knows and does</h2>
           <ul className="wisp-profile-list">{WISP_SETTINGS_MORE.map(sectionRow)}</ul>
         </section>
-
-        <div className="wisp-profile-end">
-          <ShareTemplateButton chat={chat} className="wisp-profile-end-button" />
-          <SaveAsTemplateButton conversationId={chat.id} wisp={chat.wisp} className="wisp-profile-end-button" />
-          <DeleteWispButton chat={chat} className="wisp-profile-end-button" onDelete={onDelete} />
-        </div>
       </div>
     </section>
   );

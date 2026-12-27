@@ -30,12 +30,6 @@ const PERIOD_OPTIONS: ReadonlyArray<{ value: UsagePeriod; label: string }> = [
 ];
 
 type Totals = WispUsageRow["totals"];
-type Breakdown = "wisp" | "model";
-
-const BREAKDOWN_OPTIONS: ReadonlyArray<{ value: Breakdown; label: string }> = [
-  { value: "wisp", label: "By Wisp" },
-  { value: "model", label: "By model" },
-];
 const ALL_MODELS = "all";
 
 export function UsageSettingsSection({ wisps = [] }: { wisps?: ReadonlyArray<WispOption> }) {
@@ -49,7 +43,7 @@ export function UsageSettingsSection({ wisps = [] }: { wisps?: ReadonlyArray<Wis
         Token usage
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        Tokens and estimated cost per Wisp and per model, from saved session history.
+        Tokens and estimated cost by model, from saved session history.
       </p>
       <UsageReportPanel wisps={wisps} />
     </section>
@@ -75,7 +69,6 @@ export function UsageReportPanel({ wisps = [], conversationId, active = true }: 
   // The previous report stays visible (dimmed) while the next one loads, so
   // switching periods or refreshing does not collapse the page.
   const [state, setState] = useState<{ report?: UsageReport; error?: string; loading: boolean }>({ loading: true });
-  const [breakdown, setBreakdown] = useState<Breakdown>("wisp");
   const [modelKey, setModelKey] = useState(ALL_MODELS);
   useEffect(() => {
     if (!active) return;
@@ -106,7 +99,6 @@ export function UsageReportPanel({ wisps = [], conversationId, active = true }: 
   const model = models?.find((row) => row.key === modelKey);
   const report = fullReport && model ? forModel(fullReport, model) : fullReport;
   const wispsById = new Map(wisps.map((wisp) => [wisp.id, wisp]));
-  const circle = conversationId !== undefined;
   return (
     <div className="@container min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -140,10 +132,7 @@ export function UsageReportPanel({ wisps = [], conversationId, active = true }: 
           className={cn("animate-panel-in transition-opacity duration-200", state.loading && "opacity-60")}
         >
           {report.wisps.length === 0 ? (
-            <EmptyUsage
-              title={circle ? "No Wisps in this circle" : "No Wisps yet"}
-              description="Usage will appear after you send messages."
-            />
+            <EmptyUsage title="No usage yet" description="Usage will appear after you send messages." />
           ) : report.totals.totalTokens === 0 && !report.incomplete ? (
             <EmptyUsage
               title={
@@ -153,8 +142,8 @@ export function UsageReportPanel({ wisps = [], conversationId, active = true }: 
               }
               description={
                 report.period === "all"
-                  ? `Usage will appear after ${circle ? "this circle's" : "your"} Wisps reply to a message.`
-                  : `Usage will appear after ${circle ? "this circle's" : "your"} Wisps reply to a message. Older sessions may show under All history.`
+                  ? "Usage will appear after your Wisp replies to a message."
+                  : "Usage will appear after your Wisp replies to a message. Older sessions may show under All history."
               }
               action={
                 report.period === "all" ? null : (
@@ -175,32 +164,16 @@ export function UsageReportPanel({ wisps = [], conversationId, active = true }: 
                   <TriangleAlertIcon aria-hidden="true" className="mt-px size-4 flex-none" />
                   <p className="m-0">
                     Some session history could not be read. Token totals are partial, and cost is unknown for the
-                    affected Wisps.
+                    affected sessions.
                   </p>
                 </div>
               ) : null}
               {models ? (
-                <>
-                  <div className="mx-0.5 mb-[7px] mt-[18px]">
-                    <SegmentedControl<Breakdown>
-                      label="Show usage"
-                      value={breakdown}
-                      options={BREAKDOWN_OPTIONS}
-                      onChange={setBreakdown}
-                    />
-                  </div>
-                  {breakdown === "model" ? (
-                    <ModelTable
-                      models={model ? [model] : models}
-                      totals={report.totals}
-                      wisps={fullReport?.wisps ?? []}
-                    />
-                  ) : (
-                    <UsageTable report={report} wispsById={wispsById} model={model} />
-                  )}
-                </>
+                <SettingsGroup label="By model">
+                  <ModelTable models={model ? [model] : models} totals={report.totals} />
+                </SettingsGroup>
               ) : (
-                <SettingsGroup label="By Wisp">
+                <SettingsGroup label="Usage">
                   <UsageTable report={report} wispsById={wispsById} />
                 </SettingsGroup>
               )}
@@ -223,11 +196,7 @@ export function UsageReportPanel({ wisps = [], conversationId, active = true }: 
                 Uncached input includes tokens written to the cache, which few providers report. Cache savings compare
                 cached input with its full input price, less any extra charge for writing the cache.
               </p>
-              <p className="m-0">
-                {circle
-                  ? "History includes the saved sessions of the circle's current members in this circle, across app restarts. Their usage elsewhere is not included."
-                  : "History includes saved sessions for existing Wisps, across app restarts."}
-              </p>
+              <p className="m-0">History includes saved sessions across app restarts.</p>
             </div>
           </details>
           <p className="mx-0.5 mb-0 mt-2 text-xs text-dim">
@@ -248,7 +217,6 @@ function UsageSummary({ report, model }: { report: UsageReport; model?: ModelUsa
   const pricedCost = report.wisps.reduce((sum, wisp) => sum + (wisp.totals.costUsd ?? 0), 0);
   const pricedSavings = report.wisps.reduce((sum, wisp) => sum + (wisp.totals.cacheSavingsUsd ?? 0), 0);
   const sessions = report.wisps.reduce((sum, wisp) => sum + wisp.sessions, 0);
-  const active = countWisps(report.wisps.filter((wisp) => wisp.totals.totalTokens > 0));
   return (
     <SettingsGroup label="Summary">
       <SettingsCard className="space-y-4 p-4">
@@ -262,9 +230,7 @@ function UsageSummary({ report, model }: { report: UsageReport; model?: ModelUsa
                   ? `${formatUsd(pricedCost)}+`
                   : "Unknown"}
             </p>
-            <p className="m-0 text-xs text-dim">
-              {plural(active, "Wisp")} with usage · {model ? modelActivity(model) : plural(sessions, "session")}
-            </p>
+            <p className="m-0 text-xs text-dim">{model ? modelActivity(model) : plural(sessions, "session")}</p>
           </div>
           <dl className="m-0 @max-[28rem]:w-full @[28rem]:text-right">
             <dt className="text-xs text-dim">Processed tokens</dt>
@@ -483,15 +449,7 @@ function ModelFilter({
   );
 }
 
-function ModelTable({
-  models,
-  totals,
-  wisps,
-}: {
-  models: ReadonlyArray<ModelUsageRow>;
-  totals: Totals;
-  wisps: ReadonlyArray<WispUsageRow>;
-}) {
+function ModelTable({ models, totals }: { models: ReadonlyArray<ModelUsageRow>; totals: Totals }) {
   const rows = [...models].sort(
     (a, b) => (b.totals.costUsd ?? -1) - (a.totals.costUsd ?? -1) || b.totals.totalTokens - a.totals.totalTokens,
   );
@@ -514,26 +472,20 @@ function ModelTable({
           </tr>
         </thead>
         <tbody className="[&>tr:not(:last-child)>*]:border-b [&>tr>*]:border-border">
-          {rows.map((model) => {
-            const users = countWisps(wisps.filter((wisp) => wispModel(wisp, model)));
-            return (
-              <tr key={model.key}>
-                <th scope="row" className="max-w-52 px-3 py-2.5 text-left text-sm font-medium">
-                  <span
-                    className="block min-w-0 break-words"
-                    title={model.kind === "model" ? `${model.providerId} · ${model.modelId}` : undefined}
-                  >
-                    {modelLabel(model)}
-                    <span className="block text-xs font-normal text-dim">
-                      {modelActivity(model)}
-                      {users > 0 ? ` · ${plural(users, "Wisp")}` : ""}
-                    </span>
-                  </span>
-                </th>
-                <UsageCells totals={model.totals} topCost={topCost} />
-              </tr>
-            );
-          })}
+          {rows.map((model) => (
+            <tr key={model.key}>
+              <th scope="row" className="max-w-52 px-3 py-2.5 text-left text-sm font-medium">
+                <span
+                  className="block min-w-0 break-words"
+                  title={model.kind === "model" ? `${model.providerId} · ${model.modelId}` : undefined}
+                >
+                  {modelLabel(model)}
+                  <span className="block text-xs font-normal text-dim">{modelActivity(model)}</span>
+                </span>
+              </th>
+              <UsageCells totals={model.totals} topCost={topCost} />
+            </tr>
+          ))}
         </tbody>
         {rows.length > 1 ? (
           <tfoot className="font-semibold">

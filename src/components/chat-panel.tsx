@@ -1,6 +1,6 @@
 import {
-  Fragment,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -8,24 +8,30 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { ArrowDownIcon, ChevronLeftIcon, PhoneIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  MessageSquarePlusIcon,
+  PhoneIcon,
+  SearchIcon,
+  SettingsIcon,
+  SlidersHorizontalIcon,
+  XIcon,
+} from "lucide-react";
 
-import type { ChatView, Message, Wisp, WispCollection } from "@/chat-data";
-import type { ManagedConversationStatus } from "../../shared/conversations";
+import type { Message, WispChatView } from "@/chat-data";
+import type { ManagedConversationStatus, SingleWispMigrationNotice } from "../../shared/conversations";
 import type { QueuedMessage } from "../../shared/message-queue";
 import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../shared/tool-policy";
 import type { ToolCallVisibility } from "@/lib/app-preferences";
-import { approvalWispName, chatName } from "@/lib/chat-schema";
 import { isContextMarker, restorableTopic } from "@/lib/context-markers";
-import { circleStarters, conversationStarters } from "@/lib/conversation-starters";
+import { conversationStarters } from "@/lib/conversation-starters";
 import { withDateDividers } from "@/lib/date-dividers";
-import { CircleChangeGroup, circleChangeRuns } from "@/components/circle-change-notice";
 import { isAttached, type MessageWindow } from "@/lib/message-windows";
 import { mainPanel } from "@/lib/ui-classes";
-import { crownedLeadId, LeadCrown, LeadMark } from "@/components/lead-crown";
 import { cn } from "@/lib/utils";
-import { DEFAULT_WISP_APPEARANCE } from "../../shared/wisp-appearance";
 import { isNeutralColor, wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
+import { ActiveConnectionContext } from "@/features/connections/active-connection";
+import { EnvironmentSelect } from "@/components/settings/settings-environment-selector";
 import { ChatAvatar, WispAvatar } from "@/components/chat-avatar";
 import { CallPill } from "@/components/call-pill";
 import { ChatComposer, type VoiceInputSettings } from "@/components/chat-composer";
@@ -43,33 +49,6 @@ import { ApprovalSummaries } from "@/components/approval-summary";
 import { AllowAllApprovals, ToolApprovalCard, type ApprovalAnswer } from "@/components/tool-approval-card";
 
 const NO_MESSAGES: ReadonlyArray<Message> = [];
-const NO_MEMBERS: ReadonlyArray<Wisp> = [];
-const NO_WISPS: WispCollection = {};
-/** How a deleted Wisp is drawn: gray, in the default shape. */
-const DELETED_WISP_COLOR = "#8e8e8e";
-
-/** A reply's author whose Wisp no longer exists, under the name the reply was written with. */
-function deletedAuthor(id: string, name: string | undefined): Wisp {
-  return {
-    id,
-    name: name ?? "Deleted Wisp",
-    role: "",
-    soul: "",
-    appearance: DEFAULT_WISP_APPEARANCE,
-    color: DELETED_WISP_COLOR,
-  };
-}
-/** The same object for the same deleted author, as `MessageView` needs of its props. */
-function deletedAuthorOf(known: Map<string, Wisp>, id: string, name: string | undefined): Wisp {
-  const key = `${id}
-${name ?? ""}`;
-  let author = known.get(key);
-  if (!author) {
-    author = deletedAuthor(id, name);
-    known.set(key, author);
-  }
-  return author;
-}
 
 function sameProcessStates(left: ProcessStates, right: ProcessStates): boolean {
   if (left.size !== right.size) return false;
@@ -113,9 +92,8 @@ function atBottom(element: HTMLElement): boolean {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_DISTANCE;
 }
 
-/** The color a conversation takes on: its Wisp's. A circle has none. */
-function chatAccentStyle(chat: ChatView): CSSProperties | undefined {
-  if (chat.kind !== "wisp") return undefined;
+/** The color a conversation takes on: its Wisp's. */
+function chatAccentStyle(chat: WispChatView): CSSProperties {
   const color = wispColor(chat.wisp.name, chat.wisp.color);
   return wispAccentStyle(color);
 }
@@ -144,22 +122,7 @@ function ChatStarters({
   );
 }
 
-const NO_WORKERS: ReadonlyArray<string> = [];
-
-/**
- * The member whose reply is the last message on screen, if any. A reply that
- * has only started has nothing to show yet, so it does not count.
- */
-function lastShownAuthor(messages: ReadonlyArray<Message>): string | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]!;
-    if (message.type === "incoming" && !message.text.trim() && !message.steps?.length) continue;
-    return message.type === "incoming" ? message.authorId : undefined;
-  }
-  return undefined;
-}
-
-/** Three dots in a reply bubble while a Wisp works; a circle's member tints it with its color. */
+/** Three dots in a reply bubble while the Wisp works. */
 function ActivityBubble() {
   return (
     <span
@@ -177,21 +140,73 @@ function ActivityBubble() {
   );
 }
 
+function MigrationNoticeBanner({
+  notice,
+  onOpenDetails,
+  onDismiss,
+}: {
+  notice: SingleWispMigrationNotice;
+  onOpenDetails: () => void;
+  onDismiss: () => void;
+}) {
+  const details: string[] = [];
+  if (notice.previousWispCount > 0) {
+    const count = notice.previousWispCount;
+    details.push(`${count} previous ${count === 1 ? "Wisp" : "Wisps"} exported to ${notice.exportDirectory}/`);
+  }
+  if (notice.migratedSkillCount > 0) {
+    details.push(`${notice.migratedSkillCount} ${notice.migratedSkillCount === 1 ? "skill" : "skills"} kept`);
+  }
+  if (notice.pausedJobCount > 0 || notice.pausedTriggerCount > 0) {
+    const parts: string[] = [];
+    if (notice.pausedJobCount > 0) {
+      parts.push(`${notice.pausedJobCount} ${notice.pausedJobCount === 1 ? "job" : "jobs"}`);
+    }
+    if (notice.pausedTriggerCount > 0) {
+      parts.push(`${notice.pausedTriggerCount} ${notice.pausedTriggerCount === 1 ? "trigger" : "triggers"}`);
+    }
+    details.push(`${parts.join(" and ")} paused for review`);
+  }
+  if (notice.importedProjectCount > 0) {
+    details.push(
+      `${notice.importedProjectCount} project ${notice.importedProjectCount === 1 ? "folder" : "folders"} imported`,
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      className="flex flex-none items-start justify-between gap-3 border-b border-border bg-muted/60 px-4 py-2.5 text-xs text-foreground"
+    >
+      <div className="min-w-0 space-y-0.5">
+        <p className="m-0 font-medium">Wisp now uses one unified conversation.</p>
+        {details.length > 0 ? <p className="m-0 text-dim">{details.join(" · ")}.</p> : null}
+      </div>
+      <div className="flex flex-none items-center gap-1.5">
+        <Button type="button" variant="outline" size="xs" onClick={onOpenDetails}>
+          Review settings
+        </Button>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label="Dismiss migration notice" onClick={onDismiss}>
+          <XIcon aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 interface ChatPanelProps {
   hidden?: boolean;
-  onBack?: () => void;
-  chat: ChatView;
-  /** Every Wisp, so a circle's replies from Wisps no longer in it keep their names. */
-  wisps?: WispCollection;
+  mobile?: boolean;
+  chat: WispChatView;
   /** The loaded part of the transcript; undefined until its first page arrives. */
   transcript: MessageWindow | undefined;
   status: ManagedConversationStatus;
   activity?: string;
-  /** In a circle, the members whose turns are running, each shown working under its name. */
-  workingMembers?: ReadonlyArray<string>;
   error?: string;
   acknowledging: boolean;
   approvals: ReadonlyArray<ToolApprovalRequest>;
+  migrationNotice?: SingleWispMigrationNotice | null;
+  onDismissMigrationNotice?: () => void;
   onAnswerPrompt: (messageId: string | undefined, answer: string) => void;
   /** Stops the response; may resolve with follow-ups it never read, which go back to the composer. */
   onAbort: () => Promise<ReadonlyArray<QueuedMessage> | null> | void;
@@ -199,8 +214,8 @@ interface ChatPanelProps {
   onLoadNewer: () => void;
   onShowLatest: () => void;
   onOpenDetails: () => void;
-  /** Opens a Wisp's own conversation with its settings, from a mention of it in a circle. */
-  onOpenWisp?: (wispId: string) => void;
+  onOpenAppSettings?: () => void;
+  onOpenSearch?: () => void;
   onConfigure?: () => void;
   onOpenProviders?: () => void;
   voice?: VoiceInputSettings;
@@ -208,39 +223,38 @@ interface ChatPanelProps {
   onRetry: (messageId: string | undefined) => void;
   onResolveApproval: (request: ToolApprovalRequest, answer: ToolApprovalAnswer) => ApprovalAnswer;
   onSend: (text: string) => void;
-  /** Scheduled messages for every Wisp; absent when the backend cannot schedule them. */
+  /** Scheduled messages; absent when the backend cannot schedule them. */
   scheduledMessages?: ScheduledMessagesController;
-  /** Messages waiting for every Wisp; absent when the backend has no queue. */
+  /** Queued messages; absent when the backend has no queue. */
   messageQueue?: MessageQueueController;
-  /** Starts a new topic in a Wisp or a circle; resolves with an error message, or null. */
+  /** Starts a new topic; resolves with an error message, or null. */
   onNewTopic?: (conversationId: string) => Promise<string | null>;
-  /** Undoes a Wisp's new topic started at `at`; resolves with an error message, or null. */
+  /** Undoes a new topic started at `at`; resolves with an error message, or null. */
   onRestoreContext?: (conversationId: string, at: string) => Promise<string | null>;
-  /** The person has no other Wisp, so an empty conversation suggests building the team first. */
-  soleWisp?: boolean;
   /** When tool steps show on this device; hidden steps stay in the transcript. */
   toolCalls?: ToolCallVisibility;
 }
 
 function ChatPanel({
   hidden = false,
-  onBack,
+  mobile = false,
   chat,
-  wisps = NO_WISPS,
   transcript,
   status,
   activity,
-  workingMembers = NO_WORKERS,
   error,
   acknowledging,
   approvals,
+  migrationNotice,
+  onDismissMigrationNotice,
   onAnswerPrompt,
   onAbort,
   onLoadOlder,
   onLoadNewer,
   onShowLatest,
   onOpenDetails,
-  onOpenWisp,
+  onOpenAppSettings,
+  onOpenSearch,
   onConfigure,
   onOpenProviders,
   voice,
@@ -252,7 +266,6 @@ function ChatPanel({
   messageQueue,
   onNewTopic,
   onRestoreContext,
-  soleWisp = false,
   toolCalls = "always",
 }: ChatPanelProps) {
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -268,91 +281,44 @@ function ChatPanel({
   const [unseen, setUnseen] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const shown = useRef<TranscriptView | null>(null);
+  const connectionsView = useContext(ActiveConnectionContext);
   const callsAvailable = useCallsAvailable();
   const voiceCall = useVoiceCall({ deviceId: voice?.deviceId ?? "default", language: voice?.language ?? "auto" });
   const onCall = voiceCall.call?.conversationId === chat.id ? voiceCall.call : null;
   const { end: endCall } = voiceCall;
-  // A call belongs to the conversation on screen: opening another one hangs up.
+  // A call belongs to the conversation on screen: switching conversations hangs up.
   // biome-ignore lint/correctness/useExhaustiveDependencies: ends the call when the conversation changes.
   useEffect(() => endCall, [chat.id, endCall]);
-  const mobile = Boolean(onBack);
-  const focusChatId = mobile && !hidden ? chat.id : null;
   const messages = transcript?.messages ?? NO_MESSAGES;
-  const members = chat.kind === "circle" ? chat.members : NO_MEMBERS;
-  const leadId = chat.kind === "circle" ? crownedLeadId(chat.memberIds) : undefined;
-  // Wisps that replied here but have since left the circle, as a key that changes only when they do.
-  // A Wisp's own conversation records its replies' author too, but has no circle to leave.
-  const formerMemberIds = useMemo(
-    () =>
-      chat.kind !== "circle"
-        ? ""
-        : [
-            ...new Set(
-              messages.flatMap((message) =>
-                message.type === "incoming" && message.authorId && !members.some(({ id }) => id === message.authorId)
-                  ? [message.authorId]
-                  : [],
-              ),
-            ),
-          ].join(" "),
-    [chat.kind, members, messages],
-  );
-  // Everyone who took part: replies keep their author, and mentions of a former member stay set apart.
-  const participants = useMemo(() => {
-    const former = formerMemberIds ? formerMemberIds.split(" ").flatMap((id) => (wisps[id] ? [wisps[id]] : [])) : [];
-    return former.length ? [...members, ...former] : members;
-  }, [members, formerMemberIds, wisps]);
-  // The latest handler, so the mentions, and the Markdown rendered with them, change only with the participants.
-  const openWisp = useRef(onOpenWisp);
-  openWisp.current = onOpenWisp;
-  const canOpenWisp = Boolean(onOpenWisp);
-  const mentions = useMemo(
-    () =>
-      participants.length
-        ? {
-            members: participants,
-            onOpenWisp: canOpenWisp ? (wispId: string) => openWisp.current?.(wispId) : undefined,
-          }
-        : undefined,
-    [participants, canOpenWisp],
-  );
-  const name = chatName(chat);
+  const name = chat.wisp.name;
   const timeZone = useTimeZone();
   const clockNow = useClock(60_000);
   const todayDay = useMemo(() => zonedDayNumber(clockNow, timeZone), [clockNow, timeZone]);
-  // A group of steps streams until the reply writes on after it or the turn ends. A Wisp's own
-  // conversation does not show where its context changed; a circle's lines say where every member's starts.
-  const hideMarkers = chat.kind === "wisp";
   const visibleMessages = useMemo(
     () =>
-      toolCalls === "always" && !hideMarkers
-        ? messages
-        : messages.filter(
-            (message) =>
-              !(hideMarkers && isContextMarker(message)) &&
-              !(
-                toolCalls !== "always" &&
-                message.type === "incoming" &&
-                message.steps?.length &&
-                !message.text &&
-                (toolCalls === "never" || message.status !== "streaming")
-              ),
+      messages.filter(
+        (message) =>
+          !isContextMarker(message) &&
+          !(
+            toolCalls !== "always" &&
+            message.type === "incoming" &&
+            message.steps?.length &&
+            !message.text &&
+            (toolCalls === "never" || message.status !== "streaming")
           ),
-    [messages, toolCalls, hideMarkers],
+      ),
+    [messages, toolCalls],
   );
   const transcriptMessages = useMemo(
     () => withDateDividers(visibleMessages, todayDay, timeZone),
     [visibleMessages, todayDay, timeZone],
   );
-  const changeRuns = useMemo(() => circleChangeRuns(transcriptMessages), [transcriptMessages]);
   const scheduleMessage = scheduledMessages?.available ? scheduledMessages.schedule : undefined;
   const handleSchedule = useMemo(
     () => (scheduleMessage ? (text: string, at: Date) => scheduleMessage(chat.id, text, at) : undefined),
     [scheduleMessage, chat.id],
   );
   const handleNewTopic = useMemo(() => (onNewTopic ? () => onNewTopic(chat.id) : undefined), [onNewTopic, chat.id]);
-  // What a message is rendered with stays the same object until it changes, so a reply
-  // streaming in renders only itself (see `MessageView`).
   const latestProcessStates = useMemo(() => processStatesOf(messages), [messages]);
   const shownProcessStates = useRef(latestProcessStates);
   if (!sameProcessStates(shownProcessStates.current, latestProcessStates)) {
@@ -367,7 +333,6 @@ function ChatPanel({
   );
   const retry = useCallback((messageId: string | undefined) => handlers.current.onRetry(messageId), []);
   const restoreContext = useCallback(() => void handlers.current.restore(), []);
-  const deletedAuthors = useRef(new Map<string, Wisp>());
   const working = status === "working";
   const attached = !transcript || isAttached(transcript);
   const targetMessageId = transcript?.targetMessageId;
@@ -380,23 +345,16 @@ function ChatPanel({
       ? { tone: "working", text: activity ?? "Working…" }
       : failed
         ? { tone: "error", text: "Couldn't reply" }
-        : {
-            tone: undefined,
-            text: chat.kind === "wisp" ? chat.wisp.role : members.map((member) => member.name).join(", "),
-          };
+        : { tone: undefined, text: chat.wisp.role };
   const avatarState = approvals.length ? "approval" : working ? "working" : failed ? "error" : "idle";
-  // A conversation with nothing said yet introduces its Wisp or circle and offers first messages to send.
-  // Circles created by earlier versions hold a line that marks their beginning, which the introduction replaces.
   const introducing =
     Boolean(transcript) &&
     !transcript?.loading &&
     !transcript?.olderCursor &&
     !transcript?.newerCursor &&
-    messages.every((message) => message.type === "time" || message.type === "circle_change") &&
+    messages.every((message) => message.type === "time") &&
     !working;
   const startersReady = status === "idle" && !acknowledging;
-  // A complete reply part followed by more work is text the Wisp wrote before
-  // using a tool, so the activity indicator stays visible below it.
   const writing = messages.filter(
     (message) =>
       message.type === "incoming" &&
@@ -404,47 +362,49 @@ function ChatPanel({
       (message.status === "streaming" || (message === lastMessage && message.status !== "complete")),
   );
   const responding = writing.length > 0;
-  // In a circle each working member types under its name and in its color, as its reply will appear, until
-  // its reply shows; members work side by side. Until a member's turn starts, the bubble belongs to no one.
-  const workers =
-    chat.kind === "circle"
-      ? workingMembers.flatMap((wispId) => participants.find((member) => member.id === wispId) ?? [])
-      : [];
-  const typing = workers.filter(
-    (worker) => !writing.some((message) => message.type === "incoming" && message.authorId === worker.id),
-  );
-  const reportActivity = attached && working && (workers.length ? typing.length > 0 : !responding);
-  // While an approval waits, the Wisp is doing nothing until the person answers.
+  const reportActivity = attached && working && !responding;
   const showActivity = reportActivity && !approvals.length;
-  const lastAuthorId = lastShownAuthor(visibleMessages);
   const openKey = transcript && !hidden ? `${chat.id}:${transcript.epoch}` : null;
-  // Steps arrive in a message of their own, so a new one moves the end as text does, unless it is hidden.
   const endMessage = visibleMessages.at(-1);
   const lastSteps = endMessage?.type === "incoming" ? (endMessage.steps?.length ?? 0) : 0;
   const endKey = `${endMessage?.id}:${endMessage && "text" in endMessage ? endMessage.text.length : 0}:${lastSteps}:${working}`;
   const canLoadOlder = Boolean(transcript?.olderCursor) && !transcript?.loading;
   const canLoadNewer = Boolean(transcript?.newerCursor) && !transcript?.loading;
-  // Only the newest messages can tell which new topic is the latest.
   const restorable = useMemo(
-    () => (chat.kind === "wisp" && onRestoreContext && attached ? restorableTopic(messages) : null),
-    [chat.kind, onRestoreContext, attached, messages],
+    () => (onRestoreContext && attached ? restorableTopic(messages) : null),
+    [onRestoreContext, attached, messages],
   );
   const [restoring, setRestoring] = useState(false);
-  const [restoreFailure, setRestoreFailure] = useState<{ chatId: string; message: string } | null>(null);
+  const [startingTopic, setStartingTopic] = useState(false);
+  const [actionFailure, setActionFailure] = useState<{ chatId: string; message: string } | null>(null);
   const canRestore = Boolean(restorable) && status === "idle" && !acknowledging && !restoring;
+  const showEnvironmentPicker = Boolean(
+    connectionsView && connectionsView.canManage !== false && connectionsView.profiles.length > 1,
+  );
 
   async function restore(): Promise<void> {
     if (!onRestoreContext || !restorable || !canRestore) return;
     const chatId = chat.id;
     setRestoring(true);
-    setRestoreFailure(null);
+    setActionFailure(null);
     const failure = await onRestoreContext(chatId, restorable.at);
     setRestoring(false);
-    if (failure) setRestoreFailure({ chatId, message: failure });
+    if (failure) setActionFailure({ chatId, message: failure });
   }
+
+  async function startTopicFromHeader(): Promise<void> {
+    if (!handleNewTopic || startingTopic || working || acknowledging) return;
+    const chatId = chat.id;
+    setStartingTopic(true);
+    setActionFailure(null);
+    const failure = await handleNewTopic();
+    setStartingTopic(false);
+    if (failure) setActionFailure({ chatId, message: failure });
+  }
+
   const send = useCallback(
     (text: string) => {
-      setRestoreFailure(null);
+      setActionFailure(null);
       onSend(text);
     },
     [onSend],
@@ -481,13 +441,11 @@ function ChatPanel({
     const byPerson = intent.holding || now - intent.at <= SCROLL_INTENT_MS;
     const bottom = atBottom(element);
     if (byPerson) {
-      // A scroll that keeps going, like a fling or a held key, stays theirs.
       intent.at = now;
       follow(bottom);
     } else if (bottom) {
       follow(true);
     } else if (following.current && shown.current?.attached) {
-      // The view moved without the person: put the newest messages back in view.
       element.scrollTop = element.scrollHeight;
     }
     loadPageAtEdge();
@@ -529,7 +487,6 @@ function ChatPanel({
     const windowChanged = previous?.openKey !== openKey;
     const firstMessageChanged = !windowChanged && previous.firstMessageId !== firstMessageId;
     if (windowChanged) {
-      // A window opened, or shown again: go to the message it was opened on, else to the newest.
       const target = messageElement(element, targetMessageId);
       element.scrollTop = target
         ? target.offsetTop - (element.clientHeight - target.offsetHeight) / 2
@@ -537,21 +494,15 @@ function ChatPanel({
       follow(atBottom(element));
       setUnseen(false);
     } else {
-      // An older page arrived above: keep the message that was first where it is.
       const anchor = firstMessageChanged ? messageElement(element, previous.firstMessageId) : null;
       if (anchor) element.scrollTop += anchor.offsetTop - previous.firstMessageTop;
-      // Only a change at the end of an attached window is a new message; a newer page is not.
       if (attached && previous.attached && previous.endKey !== endKey) {
-        // The person's own message always shows, and the view follows the reply from there;
-        // anything else only while they follow along.
         const sent = lastMessage?.id !== previous.lastMessageId && lastMessage?.type === "outgoing";
         if (sent) follow(true);
         if (following.current) element.scrollTop = element.scrollHeight;
         else setUnseen(true);
       }
     }
-    // Only measure the top anchor when the window or first message changed, avoiding
-    // a querySelectorAll + forced synchronous reflow on every streamed text delta.
     const firstMessageTop =
       windowChanged || firstMessageChanged
         ? (messageElement(element, firstMessageId)?.offsetTop ?? 0)
@@ -567,9 +518,6 @@ function ChatPanel({
     loadPageAtEdge();
   }, [openKey, endKey, attached, firstMessageId]);
 
-  // Content can grow without a new message (approvals, activity, images), and the
-  // view can shrink (the composer, the pending bar, a mobile keyboard): either way,
-  // a view that was at the newest messages stays there.
   useEffect(() => {
     const element = transcriptRef.current;
     const content = messagesRef.current;
@@ -582,71 +530,86 @@ function ChatPanel({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (focusChatId) titleRef.current?.focus();
-  }, [focusChatId]);
+  const headerButton =
+    "size-9 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] dark:hover:bg-foreground/[0.1]";
 
   return (
     <main
       hidden={hidden}
       className={cn(mainPanel, "chat-panel relative", hidden && "hidden")}
       style={chatAccentStyle(chat)}
-      data-accent={chat.kind === "wisp" || undefined}
-      data-neutral-accent={
-        (chat.kind === "wisp" && isNeutralColor(wispColor(chat.wisp.name, chat.wisp.color))) || undefined
-      }
+      data-accent=""
+      data-neutral-accent={isNeutralColor(wispColor(chat.wisp.name, chat.wisp.color)) || undefined}
     >
       <div className="chat-ambient" data-tone={subline.tone} aria-hidden="true" />
-      <header className="chat-header relative flex h-[52px] flex-none items-center justify-between border-b border-black/[0.035] px-3.5 dark:border-white/[0.035]">
-        {onBack ? (
-          <Button
-            className="chat-back"
-            variant="ghost"
-            size="icon"
-            type="button"
-            aria-label="Back to conversations"
-            onClick={onBack}
-          >
-            <ChevronLeftIcon aria-hidden="true" />
-          </Button>
-        ) : null}
-        <div className="chat-heading inline-flex min-w-0 items-center gap-2 rounded-lg p-1">
-          <span
-            className="wisp-halo"
-            data-state={avatarState}
-            data-shape={chat.kind === "circle" ? "square" : undefined}
-          >
-            <ChatAvatar chat={chat} state={avatarState === "working" ? "idle" : avatarState} />
-          </span>
-          <div className="min-w-0">
-            <h1 ref={titleRef} tabIndex={-1} className="block truncate font-semibold leading-tight outline-none">
-              {name}
-            </h1>
-            {subline.text ? (
-              // The text truncates on its own, so the line does not clip the pulse around its dot.
-              <p className="chat-subline flex min-w-0 items-center gap-1.5 text-xs" data-tone={subline.tone}>
-                {subline.tone === "working" ? <span className="chat-subline-pulse" aria-hidden="true" /> : null}
-                <span className="truncate">
-                  {leadId && !subline.tone
-                    ? members.map((member, index) => (
-                        <Fragment key={member.id}>
-                          {index ? ", " : null}
-                          {member.name}
-                          {member.id === leadId ? (
-                            <LeadMark className="ml-0.5 inline-block size-2.5 align-[-1px]" />
-                          ) : null}
-                        </Fragment>
-                      ))
-                    : subline.text}
-                </span>
-              </p>
-            ) : null}
+      <header className="chat-header relative flex h-[52px] flex-none items-center justify-between gap-2 border-b border-black/[0.035] px-3.5 dark:border-white/[0.035]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="chat-heading inline-flex min-w-0 items-center gap-2 rounded-lg p-1">
+            <span className="wisp-halo" data-state={avatarState}>
+              <ChatAvatar chat={chat} state={avatarState === "working" ? "idle" : avatarState} />
+            </span>
+            <div className="min-w-0">
+              <h1 ref={titleRef} tabIndex={-1} className="block truncate font-semibold leading-tight outline-none">
+                {name}
+              </h1>
+              {subline.text ? (
+                <p className="chat-subline flex min-w-0 items-center gap-1.5 text-xs" data-tone={subline.tone}>
+                  {subline.tone === "working" ? <span className="chat-subline-pulse" aria-hidden="true" /> : null}
+                  <span className="truncate">{subline.text}</span>
+                </p>
+              ) : null}
+            </div>
           </div>
+          {showEnvironmentPicker && connectionsView ? (
+            <EnvironmentSelect
+              view={connectionsView}
+              value={connectionsView.activeId}
+              onChange={(environmentId) => void window.wisp.activateConnection({ id: environmentId })}
+              className="max-w-[180px]"
+            />
+          ) : null}
         </div>
-        <div className="flex flex-none items-center gap-2">
-          {chat.kind === "wisp" && callsAvailable && !onCall ? (
+        <div className="flex flex-none items-center gap-1.5">
+          {chat.wisp.memoryOff ? (
+            <button
+              type="button"
+              className="rounded-full bg-foreground/[0.06] px-2.5 py-1 text-xs text-muted-foreground hover:bg-foreground/[0.1]"
+              title="This Wisp doesn't read or save memory. Turn it on in its Memory settings."
+              onClick={onOpenDetails}
+            >
+              Memory off
+            </button>
+          ) : null}
+          {onOpenSearch ? (
             <Button
-              className="size-9 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] dark:hover:bg-foreground/[0.1]"
+              className={headerButton}
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              aria-label="Search messages"
+              title="Search messages"
+              onClick={onOpenSearch}
+            >
+              <SearchIcon aria-hidden="true" />
+            </Button>
+          ) : null}
+          {handleNewTopic ? (
+            <Button
+              className={headerButton}
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              disabled={working || acknowledging || startingTopic}
+              aria-label="New topic"
+              title="New topic"
+              onClick={() => void startTopicFromHeader()}
+            >
+              <MessageSquarePlusIcon aria-hidden="true" />
+            </Button>
+          ) : null}
+          {callsAvailable && !onCall ? (
+            <Button
+              className={headerButton}
               variant="ghost"
               size="icon-sm"
               type="button"
@@ -657,33 +620,42 @@ function ChatPanel({
               <PhoneIcon aria-hidden="true" />
             </Button>
           ) : null}
-          {chat.kind === "wisp" && chat.wisp.memoryOff ? (
-            // Says why the Wisp remembers nothing, so it does not look like it forgot.
-            <button
-              type="button"
-              className="rounded-full bg-foreground/[0.06] px-2.5 py-1 text-xs text-muted-foreground hover:bg-foreground/[0.1]"
-              title="This Wisp doesn't read or save memory. Turn it on in its Memory settings."
-              onClick={onOpenDetails}
-            >
-              Memory off
-            </button>
-          ) : null}
           <Button
-            className="size-9 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] dark:hover:bg-foreground/[0.1]"
+            className={headerButton}
             variant="ghost"
             size="icon-sm"
             type="button"
-            aria-label={chat.kind === "circle" ? "Open circle settings" : "Open Wisp settings"}
-            title={chat.kind === "circle" ? "Circle settings" : "Wisp settings"}
+            aria-label="Open Wisp settings"
+            title="Wisp settings"
             onClick={onOpenDetails}
           >
-            <SettingsIcon aria-hidden="true" />
+            <SlidersHorizontalIcon aria-hidden="true" />
           </Button>
+          {onOpenAppSettings ? (
+            <Button
+              className={headerButton}
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              aria-label="Open app settings"
+              title="App settings"
+              onClick={onOpenAppSettings}
+            >
+              <SettingsIcon aria-hidden="true" />
+            </Button>
+          ) : null}
         </div>
       </header>
 
+      {migrationNotice && onDismissMigrationNotice ? (
+        <MigrationNoticeBanner
+          notice={migrationNotice}
+          onOpenDetails={onOpenDetails}
+          onDismiss={onDismissMigrationNotice}
+        />
+      ) : null}
+
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* Scroll anchoring is done here, so the browser's own must not also move the view. */}
         <div
           className="chat-transcript relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none [overflow-anchor:none]"
           ref={transcriptRef}
@@ -705,7 +677,6 @@ function ChatPanel({
             noteScrollIntent();
           }}
           onPointerDown={(event) => {
-            // Only the scrollbar is the transcript itself; a press on a message is not a scroll.
             if (event.target === event.currentTarget && event.pointerType === "mouse") holdScroll();
           }}
         >
@@ -716,86 +687,29 @@ function ChatPanel({
             aria-live="polite"
             aria-busy={transcript?.loading ?? true}
           >
-            {introducing && chat.kind === "wisp" ? (
+            {introducing ? (
               <section className="chat-intro" aria-label={`About ${name}`}>
                 <span className="chat-intro-wisp">
                   <WispAvatar wisp={chat.wisp} size="xl" />
                 </span>
                 <h2>{`Hi, I'm ${name}`}</h2>
                 {chat.wisp.role ? <p className="chat-intro-role">{chat.wisp.role}</p> : null}
-                <ChatStarters starters={conversationStarters({ soleWisp })} disabled={!startersReady} onSend={onSend} />
-              </section>
-            ) : null}
-            {introducing && chat.kind === "circle" ? (
-              <section className="chat-intro chat-intro-circle" aria-label={`About ${name}`}>
-                {members.length ? (
-                  <ul className="chat-intro-members" aria-label="Members">
-                    {members.map((member) => (
-                      <li key={member.id} title={member.name}>
-                        <LeadCrown lead={member.id === leadId}>
-                          <WispAvatar wisp={member} size="lg" />
-                        </LeadCrown>
-                        <span className="sr-only">{member.name}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                <h2>{name}</h2>
-                {chat.description.trim() ? (
-                  <p className="chat-intro-description line-clamp-4">{chat.description.trim()}</p>
-                ) : null}
-                <ChatStarters
-                  starters={circleStarters({
-                    memberNames: members.map((member) => member.name),
-                    hasDescription: Boolean(chat.description.trim()),
-                  })}
-                  disabled={!startersReady}
-                  onSend={onSend}
-                />
+                <ChatStarters starters={conversationStarters()} disabled={!startersReady} onSend={onSend} />
               </section>
             ) : null}
             {(introducing ? [] : transcriptMessages).map((message, index) => {
-              if (changeRuns.skipped.has(index)) return null;
-              const changeRun = changeRuns.runs.get(index);
-              if (changeRun && changeRun.length > 1) {
-                return (
-                  <div
-                    key={message.id ?? `${chat.id}-${message.type}-${index}`}
-                    className={messageRow}
-                    data-message-id={message.id}
-                  >
-                    <CircleChangeGroup messages={changeRun} />
-                  </div>
-                );
-              }
               const previous = transcriptMessages[index - 1];
-              // In a circle each reply carries its Wisp's name and color; consecutive ones share the name.
-              const reply = message.type === "incoming" && message.authorId ? message : undefined;
-              const participant = reply && participants.find((member) => member.id === reply.authorId);
-              // A reply whose Wisp is gone keeps the name it was written with.
-              const authorDeleted = chat.kind === "circle" && Boolean(reply) && !participant;
-              const author =
-                authorDeleted && reply?.authorId
-                  ? deletedAuthorOf(deletedAuthors.current, reply.authorId, reply.authorName)
-                  : participant;
-              const previousAuthor = previous?.type === "incoming" ? previous.authorId : undefined;
-              const authorColor = author ? wispColor(author.name, author.color) : undefined;
               return (
                 <div
                   key={message.id ?? `${chat.id}-${message.type}-${index}`}
                   className={messageRow}
-                  style={authorColor ? wispAccentStyle(authorColor) : undefined}
                   data-message-id={message.id}
                   data-highlighted={(message.id !== undefined && message.id === targetMessageId) || undefined}
                 >
                   <MessageView
                     message={message}
                     dense={message.type === "outgoing" && previous?.type === "outgoing"}
-                    author={author}
-                    authorDeleted={authorDeleted}
-                    showAuthor={Boolean(author) && previousAuthor !== author?.id}
-                    mentions={mentions}
-                    fileMentions={chat.kind === "wisp"}
+                    fileMentions
                     onAnswer={answerPrompt}
                     onRetry={retry}
                     onRestoreContext={
@@ -809,43 +723,26 @@ function ChatPanel({
                 </div>
               );
             })}
-            {/* These belong to the newest messages, so a window opened elsewhere in the transcript omits them. */}
             {!attached ? null : mobile ? (
-              <ApprovalSummaries requests={approvals} chatOf={() => chat} wisps={wisps} onResolve={onResolveApproval} />
+              <ApprovalSummaries
+                requests={approvals}
+                chatOf={() => chat}
+                wisps={{ [chat.wisp.id]: chat.wisp }}
+                onResolve={onResolveApproval}
+              />
             ) : (
               approvals.map((request) => (
                 <ToolApprovalCard
                   key={request.approvalId}
                   request={request}
-                  wispName={approvalWispName(chat, request, wisps)}
+                  wispName={name}
                   onResolve={(answer) => onResolveApproval(request, answer)}
                 />
               ))
             )}
             {showActivity ? (
               <div role="status" className="chat-activity mt-3 flex flex-col items-start gap-3 text-dim text-sm">
-                {typing.length ? (
-                  typing.map((worker) => (
-                    <div
-                      key={worker.id}
-                      className="chat-activity-entry flex flex-col items-start"
-                      style={wispAccentStyle(wispColor(worker.name, worker.color))}
-                      data-authored
-                    >
-                      {/* Named like its replies: not again right below its own message. */}
-                      {lastAuthorId === worker.id ? null : (
-                        <span className="message-author" aria-hidden="true">
-                          <WispAvatar wisp={worker} size="sm" />
-                          {worker.name}
-                        </span>
-                      )}
-                      <ActivityBubble />
-                    </div>
-                  ))
-                ) : (
-                  <ActivityBubble />
-                )}
-                {/* The header and the running step say it on screen. */}
+                <ActivityBubble />
                 <span className="sr-only">{activity ?? `${name} is working…`}</span>
               </div>
             ) : reportActivity ? (
@@ -871,7 +768,6 @@ function ChatPanel({
         )}
       </div>
 
-      {/* Outside the transcript, which rests on its end, so a long stack of approvals cannot hide this. */}
       {attached ? (
         <div className="chat-pending flex-none px-3">
           <AllowAllApprovals requests={approvals} onAllow={(request) => onResolveApproval(request, "allow_once")} />
@@ -922,7 +818,7 @@ function ChatPanel({
           key={chat.id}
           chat={chat}
           status={status}
-          error={(restoreFailure?.chatId === chat.id ? restoreFailure.message : undefined) ?? error}
+          error={(actionFailure?.chatId === chat.id ? actionFailure.message : undefined) ?? error}
           acknowledging={acknowledging}
           onConfigure={onConfigure}
           onOpenProviders={onOpenProviders}
@@ -934,8 +830,8 @@ function ChatPanel({
           onSchedule={handleSchedule}
           onNewTopic={handleNewTopic}
           onUndoNewTopic={canRestore && !restorable?.messageId ? restoreContext : undefined}
-          autoFocus={!onBack && !hidden}
-          enterToSend={!onBack}
+          autoFocus={!mobile && !hidden}
+          enterToSend={!mobile}
           mobile={mobile}
         />
       )}

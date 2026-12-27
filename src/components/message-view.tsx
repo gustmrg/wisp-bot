@@ -21,10 +21,8 @@ import { copyText } from "@/lib/clipboard";
 import { isContextMarker } from "@/lib/context-markers";
 import { cn } from "@/lib/utils";
 import { AttachmentChips } from "@/components/attachment-chips";
-import { CircleChangeGroup } from "@/components/circle-change-notice";
 import { MarkdownView } from "@/components/markdown-view";
 import { FileMentionedText } from "@/components/file-mention";
-import { MentionedText, type WispMentions } from "@/components/wisp-mention";
 import { MessageSteps, type ProcessStates } from "@/components/message-steps";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -36,9 +34,7 @@ interface MessageViewProps {
   /** The author's Wisp was deleted, so `author` is drawn from what the reply kept of it. */
   authorDeleted?: boolean;
   showAuthor?: boolean;
-  /** In a circle, its members, whose `@` mentions are set apart and open their conversation. */
-  mentions?: WispMentions;
-  /** In a direct conversation, the user's `@` mentions of workspace files are set apart. */
+  /** The user's `@` mentions of workspace files and folders are set apart. */
   fileMentions?: boolean;
   /** Called with the message's ID, so one handler serves every message and none renders again for it. */
   onAnswer?: (messageId: string | undefined, answer: string) => void;
@@ -131,7 +127,6 @@ const MessageView = memo(function MessageView({
   author,
   authorDeleted = false,
   showAuthor = false,
-  mentions,
   fileMentions,
   onAnswer,
   onRetry,
@@ -185,7 +180,13 @@ const MessageView = memo(function MessageView({
       </div>
     );
   }
-  if (message.type === "circle_change") return <CircleChangeGroup messages={[message]} />;
+  if (message.type === "circle_change") {
+    return (
+      <div className="mt-[13px] mb-[5px] flex items-center justify-center text-faint text-2xs">
+        <span>{message.text}</span>
+      </div>
+    );
+  }
 
   if (message.type === "card") {
     return (
@@ -300,9 +301,9 @@ const MessageView = memo(function MessageView({
           )}
         >
           {outgoing ? (
-            <OutgoingText text={message.text} mentions={mentions} fileMentions={fileMentions} />
+            <OutgoingText text={message.text} fileMentions={fileMentions} />
           ) : (
-            <IncomingText reveal={reveal} mentions={mentions} />
+            <IncomingText reveal={reveal} />
           )}
         </div>
         <MessageTools
@@ -402,33 +403,19 @@ function FailedNotice({ reason, onRetry }: { reason?: string; onRetry?: () => vo
 }
 
 /** A Wisp's reply, appearing at the person's chosen pace while it arrives; a click shows the rest at once. */
-function IncomingText({ reveal, mentions }: { reveal: ReturnType<typeof useRevealedText>; mentions?: WispMentions }) {
-  if (!reveal.revealing) return <MarkdownView text={reveal.text} mentions={mentions} />;
+function IncomingText({ reveal }: { reveal: ReturnType<typeof useRevealedText> }) {
+  if (!reveal.revealing) return <MarkdownView text={reveal.text} />;
   return (
     <div data-revealing="" onClick={reveal.finish}>
-      <MarkdownView text={reveal.text} mentions={mentions} />
+      <MarkdownView text={reveal.text} />
     </div>
   );
 }
 
 /** What the user typed, with the files attached to it shown as files rather than as the list the Wisp reads. */
-function OutgoingText({
-  text,
-  mentions,
-  fileMentions,
-}: {
-  text: string;
-  mentions?: WispMentions;
-  fileMentions?: boolean;
-}) {
+function OutgoingText({ text, fileMentions }: { text: string; fileMentions?: boolean }) {
   const { text: typed, attachments } = splitMessageAttachments(text);
-  const written = mentions ? (
-    <MentionedText text={typed} mentions={mentions} />
-  ) : fileMentions ? (
-    <FileMentionedText text={typed} />
-  ) : (
-    typed
-  );
+  const written = fileMentions ? <FileMentionedText text={typed} /> : typed;
   if (!attachments.length) return written;
   // Above the text, where the composer shows them, so sending does not move them.
   return (

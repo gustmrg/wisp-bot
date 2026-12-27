@@ -400,7 +400,6 @@ describe("AppSettingsDialog navigation", () => {
       "MCP servers",
       "Jobs",
       "Automations",
-      "Templates",
       "Token usage",
       "Storage",
     ]);
@@ -669,7 +668,6 @@ describe("AppSettingsDialog on mobile", () => {
       "MCP servers",
       "Jobs",
       "Automations",
-      "Templates",
       "Token usage",
       "Storage",
     ]);
@@ -705,16 +703,12 @@ describe("AppSettingsDialog on mobile", () => {
     };
     const { rerender } = render(<AppSettingsDialog {...props} preferences={DEFAULT_PREFERENCES} />);
     await user.click(screen.getByRole("button", { name: "General" }));
-    const order = screen.getByRole("radiogroup", { name: "Conversation order" });
-    const description = screen.getByText(/Pinned conversations always come first/);
-    const text = description.textContent;
+    const pace = screen.getByRole("radiogroup", { name: "Reply speed" });
 
-    await user.click(within(order).getByRole("radio", { name: "Creation" }));
-    expect(onPreferencesChange).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, chatListOrder: "created" });
+    await user.click(within(pace).getByRole("radio", { name: "Natural" }));
+    expect(onPreferencesChange).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, replyPace: "natural" });
 
-    rerender(<AppSettingsDialog {...props} preferences={{ ...DEFAULT_PREFERENCES, chatListOrder: "created" }} />);
-    expect(within(order).getByRole("radio", { name: "Creation" })).toBeChecked();
-    expect(description).toBeInTheDocument();
-    expect(description.textContent).toBe(text);
+    rerender(<AppSettingsDialog {...props} preferences={{ ...DEFAULT_PREFERENCES, replyPace: "natural" }} />);
+    expect(within(pace).getByRole("radio", { name: "Natural" })).toBeChecked();
   });
 });

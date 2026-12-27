@@ -7,7 +7,7 @@ import type { WispApi } from "../../shared/contracts";
 import { rankFilePaths } from "../../shared/file-mentions";
 import { messageWithAttachments, type AttachWorkspaceFilesOptions } from "../../shared/workspace";
 import type { ChatView } from "@/chat-data";
-import { circleChatView, wispChatView } from "@/test/chat-fixtures";
+import { wispChatView } from "@/test/chat-fixtures";
 import { ChatComposer } from "@/components/chat-composer";
 import { ActiveConnectionContext } from "@/features/connections/active-connection";
 import { notifyProviderCredentialsChanged } from "@/lib/voice-credentials";
@@ -53,30 +53,6 @@ describe("ChatComposer", () => {
     expect(await screen.findByRole("button", { name: "New topic" })).toBeDisabled();
     rerender(<ChatComposer {...defaultProps} chat={wisp("one", "One")} />);
     expect(screen.queryByRole("button", { name: "New topic" })).toBeNull();
-  });
-
-  it("offers only a new topic in a circle, once it has members and they are idle", async () => {
-    const user = userEvent.setup();
-    const onNewTopic = vi.fn(async () => null);
-    const atlas = wispChatView("atlas", { wisp: { name: "Atlas" } }).wisp;
-    const { rerender } = render(
-      <ChatComposer {...defaultProps} chat={circleChatView("crew", [], { name: "Crew" })} onNewTopic={onNewTopic} />,
-    );
-    await user.click(screen.getByRole("button", { name: "Start a new topic" }));
-    expect(await screen.findByRole("button", { name: "New topic" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Attach files" })).toBeNull();
-
-    rerender(
-      <ChatComposer
-        {...defaultProps}
-        chat={circleChatView("crew", [atlas], { name: "Crew" })}
-        onNewTopic={onNewTopic}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "New topic" }));
-    expect(screen.getByText(/Every Wisp here answers your next message/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Start new topic" }));
-    expect(onNewTopic).toHaveBeenCalledOnce();
   });
 
   it("keeps the unsent draft when it remounts, as after a reconnect", async () => {
@@ -375,14 +351,14 @@ describe("ChatComposer", () => {
     expect(input).toHaveValue("Look at this");
   });
 
-  it("tries the same dropped files again, and takes none in a circle", async () => {
+  it("tries the same dropped files again after a failure", async () => {
     const user = userEvent.setup();
     const attachWorkspaceFiles = vi.fn(async () => ({
       ok: false as const,
       error: { code: "invalid_request" as const, message: "This Wisp's workspace is full.", retryable: false },
     }));
     Object.defineProperty(window, "wisp", { configurable: true, value: { attachWorkspaceFiles } });
-    const { rerender } = render(<ChatComposer {...defaultProps} chat={wisp("one", "One")} />);
+    render(<ChatComposer {...defaultProps} chat={wisp("one", "One")} />);
     const drop = { dataTransfer: { types: ["Files"], files: [new File(["a"], "a.JPG"), new File(["b"], "b.webp")] } };
 
     fireEvent.drop(screen.getByRole("combobox"), drop);
@@ -396,12 +372,6 @@ describe("ChatComposer", () => {
       },
       expect.anything(),
     );
-
-    rerender(<ChatComposer {...defaultProps} chat={circleChatView("team", [wispChatView("atlas").wisp])} />);
-    fireEvent.dragEnter(screen.getByRole("combobox"), drop);
-    fireEvent.drop(screen.getByRole("combobox"), drop);
-    expect(screen.queryByText("Drop files to attach")).not.toBeInTheDocument();
-    expect(attachWorkspaceFiles).toHaveBeenCalledTimes(2);
   });
 
   it("shows a message being queued on the send button, not in a line above the composer", async () => {
@@ -539,51 +509,12 @@ describe("ChatComposer", () => {
     expect(next).toHaveFocus();
   });
 
-  it("disables a circle with no members and exposes the active stop control", () => {
+  it("exposes the active stop control while working", () => {
     const onAbort = vi.fn();
-    const circle = circleChatView("crew", [], { name: "Crew" });
-    const { rerender } = render(<ChatComposer {...defaultProps} chat={circle} />);
-    expect(screen.getByRole("combobox", { name: "Message Crew" })).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent("Add Wisps to this circle");
-
-    rerender(<ChatComposer {...defaultProps} chat={wisp("one", "One")} status="working" onAbort={onAbort} />);
+    render(<ChatComposer {...defaultProps} chat={wisp("one", "One")} status="working" onAbort={onAbort} />);
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     screen.getByRole("button", { name: "Stop response" }).click();
     expect(onAbort).toHaveBeenCalledOnce();
-  });
-
-  it("sends to a circle and completes mentions of its members", async () => {
-    const user = userEvent.setup();
-    const onSend = vi.fn();
-    const atlas = wispChatView("atlas", { wisp: { name: "Atlas", role: "Research" } }).wisp;
-    const nova = wispChatView("nova", { wisp: { name: "Nova Lee", role: "Writing" } }).wisp;
-    render(
-      <ChatComposer {...defaultProps} onSend={onSend} chat={circleChatView("crew", [atlas, nova], { name: "Crew" })} />,
-    );
-    const input = screen.getByRole("combobox", { name: "Message Crew" });
-
-    await user.type(input, "Ask @");
-    const list = screen.getByRole("listbox", { name: "Mention a Wisp" });
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "AtlasResearch",
-      "Nova LeeWriting",
-    ]);
-    expect(input).toHaveAttribute("aria-expanded", "true");
-    await user.type(input, "n");
-    expect(screen.getAllByRole("option")).toHaveLength(1);
-    await user.keyboard("{Enter}");
-    expect(input).toHaveValue("Ask @Nova Lee ");
-    expect(list).not.toBeInTheDocument();
-
-    await user.type(input, "and @at{Tab}to check{Enter}");
-    expect(onSend).toHaveBeenCalledWith("Ask @Nova Lee and @Atlas to check");
-
-    // Escape leaves what was typed; an @ inside a word is no mention.
-    await user.type(input, "@x{Escape}");
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    await user.clear(input);
-    await user.type(input, "ada@");
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
   it("completes mentions of the files the Wisp's workspace finds for what follows the @", async () => {
@@ -599,7 +530,7 @@ describe("ChatComposer", () => {
     const input = screen.getByRole("combobox", { name: "Message Atlas" });
 
     await user.type(input, "Compare @");
-    const list = await screen.findByRole("listbox", { name: "Mention a workspace file" });
+    const list = await screen.findByRole("listbox", { name: "Mention a workspace file or project folder" });
     expect(searchWorkspaceFiles).toHaveBeenLastCalledWith({ conversationId: "atlas", query: "" });
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
       "notes.md",

@@ -17,7 +17,7 @@ it("shows disk space and opens the workspace folder", async () => {
       maxQuotaBytes: 10 * GIB,
       unlimited: true,
       freeDiskBytes: 20 * GIB,
-      projectDirectory: null,
+      projects: [],
     },
   }));
   const openWorkspaceFolder = vi.fn(async () => ({
@@ -37,9 +37,10 @@ it("shows disk space and opens the workspace folder", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("The folder could not be opened.");
 });
 
-it("binds, picks, and clears a project folder", async () => {
+it("adds, picks, opens, and removes authorized project folders", async () => {
   const user = userEvent.setup();
-  const setWorkspaceProjectDirectory = vi.fn(async ({ projectDirectory }: { projectDirectory: string | null }) => ({
+  const projects = [{ id: "p1", name: "my-app", directory: "/srv/my-app", addedAt: "2026-12-01T00:00:00.000Z" }];
+  const addWorkspaceProject = vi.fn(async () => ({
     ok: true as const,
     value: {
       usedBytes: 0,
@@ -47,10 +48,10 @@ it("binds, picks, and clears a project folder", async () => {
       maxQuotaBytes: 10 * GIB,
       unlimited: true,
       freeDiskBytes: 20 * GIB,
-      projectDirectory,
+      projects,
     },
   }));
-  const pickWorkspaceProjectDirectory = vi.fn(async () => ({
+  const pickWorkspaceProject = vi.fn(async () => ({
     ok: true as const,
     value: {
       usedBytes: 0,
@@ -58,9 +59,24 @@ it("binds, picks, and clears a project folder", async () => {
       maxQuotaBytes: 10 * GIB,
       unlimited: true,
       freeDiskBytes: 20 * GIB,
-      projectDirectory: "/srv/picked",
+      projects: [
+        ...projects,
+        { id: "p2", name: "picked", directory: "/srv/picked", addedAt: "2026-12-01T00:00:01.000Z" },
+      ],
     },
   }));
+  const removeWorkspaceProject = vi.fn(async () => ({
+    ok: true as const,
+    value: {
+      usedBytes: 0,
+      quotaBytes: 19 * GIB,
+      maxQuotaBytes: 10 * GIB,
+      unlimited: true,
+      freeDiskBytes: 20 * GIB,
+      projects: [projects[0]!],
+    },
+  }));
+  const openWorkspaceProjectFolder = vi.fn(async () => ({ ok: true as const, value: {} }));
   Object.defineProperty(window, "wisp", {
     configurable: true,
     value: {
@@ -72,38 +88,39 @@ it("binds, picks, and clears a project folder", async () => {
           maxQuotaBytes: 10 * GIB,
           unlimited: true,
           freeDiskBytes: 20 * GIB,
-          projectDirectory: null,
+          projects: [],
         },
       })),
-      setWorkspaceProjectDirectory,
-      pickWorkspaceProjectDirectory,
+      addWorkspaceProject,
+      pickWorkspaceProject,
+      removeWorkspaceProject,
+      openWorkspaceProjectFolder,
       openWorkspaceFolder: vi.fn(),
     },
   });
   render(<WispWorkspaceSettings conversationId="one" onOpenSettings={vi.fn()} />);
 
-  const input = await screen.findByLabelText("Project folder");
+  const input = await screen.findByLabelText("Authorized project folders");
   expect(screen.getByRole("button", { name: "Inspect and clean up" })).toBeInTheDocument();
 
   await user.type(input, "/srv/my-app");
-  await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(setWorkspaceProjectDirectory).toHaveBeenCalledWith({
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  expect(addWorkspaceProject).toHaveBeenCalledWith({
     conversationId: "one",
-    projectDirectory: "/srv/my-app",
+    directory: "/srv/my-app",
   });
-  expect(await screen.findByRole("button", { name: "Open project folder" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Inspect and clean up" })).not.toBeInTheDocument();
+  expect(await screen.findByText("my-app")).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Choose…" }));
-  expect(pickWorkspaceProjectDirectory).toHaveBeenCalledWith({ conversationId: "one" });
-  expect(input).toHaveValue("/srv/picked");
+  expect(pickWorkspaceProject).toHaveBeenCalledWith({ conversationId: "one" });
+  expect(await screen.findByText("picked")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "Use managed" }));
-  expect(setWorkspaceProjectDirectory).toHaveBeenLastCalledWith({
-    conversationId: "one",
-    projectDirectory: null,
-  });
-  expect(await screen.findByRole("button", { name: "Inspect and clean up" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Open my-app" }));
+  expect(openWorkspaceProjectFolder).toHaveBeenCalledWith({ conversationId: "one", projectId: "p1" });
+
+  await user.click(screen.getByRole("button", { name: "Remove access to picked" }));
+  expect(removeWorkspaceProject).toHaveBeenCalledWith({ conversationId: "one", projectId: "p2" });
+  expect(screen.queryByText("picked")).not.toBeInTheDocument();
 });
 
 it("asks to free space on the disk once free space drops to the reserve", async () => {
@@ -120,7 +137,7 @@ it("asks to free space on the disk once free space drops to the reserve", async 
           maxQuotaBytes: 50 * GIB,
           unlimited: true,
           freeDiskBytes: 512 * MIB,
-          projectDirectory: null,
+          projects: [],
         },
       })),
       openWorkspaceFolder: vi.fn(),

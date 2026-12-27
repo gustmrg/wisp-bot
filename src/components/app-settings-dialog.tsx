@@ -20,7 +20,6 @@ import {
   InfoIcon,
   KeyboardIcon,
   KeyRoundIcon,
-  LayoutTemplateIcon,
   LoaderCircleIcon,
   MicIcon,
   PlugIcon,
@@ -36,7 +35,6 @@ import {
 import { GeneralSettingsSections, PreferenceSwitch } from "@/components/general-settings-sections";
 import { NotificationSettingsSection } from "@/components/notification-settings-section";
 import { StorageSettingsSection } from "@/components/storage-settings-section";
-import { TemplateSettingsSection } from "@/components/template-settings-section";
 import { UsageSettingsSection } from "@/components/usage-settings-section";
 import { JobsSettingsSection } from "@/components/jobs-settings-section";
 import { AutomationsSettingsSection } from "@/components/automations-settings-section";
@@ -50,9 +48,6 @@ import { ConnectionSettingsSection } from "@/components/connection-settings-sect
 import { RemoteAccessSettingsSection } from "@/components/remote-access-settings-section";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { MobileSettingsProfile } from "@/components/mobile-settings-profile";
-import { WispAvatar } from "@/components/chat-avatar";
-import { wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
-import { DEFAULT_WISP_APPEARANCE } from "../../shared/wisp-appearance";
 import {
   OfflineEnvironmentPanel,
   SettingsEnvironmentContext,
@@ -72,12 +67,11 @@ import { useSettingsEnvironmentData } from "@/components/settings/use-settings-e
 import { Button } from "@/components/ui/button";
 import type { AppMetadata, CurrentUser } from "@/config/app-metadata";
 import { ActiveConnectionContext } from "@/features/connections/active-connection";
-import type { AppPreferences, ChatListOrder, ReplyPace, ToolCallVisibility } from "@/lib/app-preferences";
+import type { AppPreferences, ReplyPace, ToolCallVisibility } from "@/lib/app-preferences";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { PersistenceStatus } from "@/features/persistence/storage-policy";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { createWispFromTemplate, type TemplateUseResult } from "@/lib/create-wisp-from-template";
 import { createEnvironmentApi, WispApiProvider } from "@/lib/environment-api";
 import { normalizeTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -85,7 +79,6 @@ import { WISP_RELEASES_URL, WISP_REPOSITORY_URL, type UpdateState } from "../../
 import type { SettingsPluginId } from "@/lib/plugin-access";
 import type { WispOption } from "@/lib/plugin-access";
 import type { ChatView } from "@/chat-data";
-import type { WispTemplateEntry } from "../../shared/wisp-template";
 
 type SettingsSection =
   | "general"
@@ -100,7 +93,6 @@ type SettingsSection =
   | "voice"
   | "plugins"
   | "mcp"
-  | "templates"
   | "jobs"
   | "automations"
   | "storage"
@@ -119,8 +111,7 @@ export type SettingsEntrySection =
   | "storage"
   | "jobs"
   | "automations"
-  | "usage"
-  | "templates";
+  | "usage";
 
 /** Navigation order; entries without a section are announced but not available yet. */
 const NAV_ITEMS: ReadonlyArray<
@@ -133,7 +124,7 @@ const NAV_ITEMS: ReadonlyArray<
     section: "general",
     panelId: "general-settings-panel",
     label: "General",
-    description: "Appearance, conversation list, and date and time",
+    description: "Appearance, replies, and date and time",
     icon: SettingsIcon,
   },
   {
@@ -154,21 +145,21 @@ const NAV_ITEMS: ReadonlyArray<
     section: "connections",
     panelId: "connection-settings-panel",
     label: "Connections",
-    description: "Where your Wisps run",
+    description: "Where your Wisp runs",
     icon: CableIcon,
   },
   {
     section: "remote-access",
     panelId: "remote-access-settings-panel",
     label: "Remote access",
-    description: "Use this computer's Wisps from your phone",
+    description: "Use this computer's Wisp from your phone",
     icon: SmartphoneIcon,
   },
   {
     section: "model",
     panelId: "model-settings-panel",
     label: "AI Model",
-    description: "Which model your Wisps use",
+    description: "Which model your Wisp uses",
     icon: BotIcon,
   },
   {
@@ -189,14 +180,14 @@ const NAV_ITEMS: ReadonlyArray<
     section: "profile",
     panelId: "profile-settings-panel",
     label: "Profile & memory",
-    description: "Your name and what every Wisp knows about you",
+    description: "Your name and what your Wisp knows about you",
     icon: UserIcon,
   },
   {
     section: "plugins",
     panelId: "plugin-settings-panel",
     label: "Plugins",
-    description: "Extra tools and which Wisps can use them",
+    description: "Extra tools and access for your Wisp",
     icon: PlugIcon,
   },
   {
@@ -210,7 +201,7 @@ const NAV_ITEMS: ReadonlyArray<
     section: "jobs",
     panelId: "jobs-settings-panel",
     label: "Jobs",
-    description: "Tasks your Wisps run on a schedule",
+    description: "Tasks your Wisp runs on a schedule",
     icon: CalendarClockIcon,
   },
   {
@@ -221,17 +212,10 @@ const NAV_ITEMS: ReadonlyArray<
     icon: ZapIcon,
   },
   {
-    section: "templates",
-    panelId: "template-settings-panel",
-    label: "Templates",
-    description: "Ready-made Wisps to start from",
-    icon: LayoutTemplateIcon,
-  },
-  {
     section: "usage",
     panelId: "usage-settings-panel",
     label: "Token usage",
-    description: "How many tokens each Wisp used",
+    description: "How many tokens your Wisp used",
     icon: BarChart3Icon,
   },
   {
@@ -258,19 +242,7 @@ const NAV_GROUPS: ReadonlyArray<{ label?: string; sections: ReadonlyArray<Settin
   { label: "App", sections: ["general", "notifications", "shortcuts", "connections", "remote-access"] },
   {
     label: "Environment",
-    sections: [
-      "model",
-      "providers",
-      "voice",
-      "profile",
-      "plugins",
-      "mcp",
-      "jobs",
-      "automations",
-      "templates",
-      "usage",
-      "storage",
-    ],
+    sections: ["model", "providers", "voice", "profile", "plugins", "mcp", "jobs", "automations", "usage", "storage"],
   },
   { sections: ["about"] },
 ];
@@ -295,14 +267,9 @@ const TOOL_CALL_OPTIONS: ReadonlyArray<{ value: ToolCallVisibility; label: strin
 
 const TOOL_CALL_DESCRIPTIONS: Record<ToolCallVisibility, string> = {
   never: "Tool steps stay hidden. Approval requests and reply errors stay visible.",
-  running: "Tool steps show while a Wisp works and hide once it writes on or finishes.",
-  always: "Tool steps stay in the conversation after a Wisp finishes.",
+  running: "Tool steps show while your Wisp works and hide once it writes on or finishes.",
+  always: "Tool steps stay in the conversation after your Wisp finishes.",
 };
-
-const CHAT_LIST_ORDER_OPTIONS: ReadonlyArray<{ value: ChatListOrder; label: string }> = [
-  { value: "recent", label: "Latest activity" },
-  { value: "created", label: "Creation" },
-];
 
 const THEME_OPTIONS = [
   { value: "system", label: "System" },
@@ -313,12 +280,6 @@ const THEME_OPTIONS = [
 interface AppSettingsDialogProps {
   mobile?: boolean;
   onOpenConversations?: () => void;
-  /** Opens the mobile Approvals tab; without it the bar leaves the tab out. */
-  onOpenApprovals?: () => void;
-  /** Creates a Wisp from a template; without it Templates offers no Use button. */
-  onUseTemplate?: (entry: WispTemplateEntry) => Promise<TemplateUseResult>;
-  /** Opens the creation dialog filled in from a template. */
-  onCustomizeTemplate?: (entry: WispTemplateEntry) => void;
   /** Counts for the mobile bar's badges. */
   navigationCounts?: { unread: number; approvals: number };
   appMetadata: AppMetadata;
@@ -356,9 +317,6 @@ function AppSettingsDialog({
   conversations,
   mobile = false,
   onOpenConversations,
-  onOpenApprovals,
-  onUseTemplate,
-  onCustomizeTemplate,
   navigationCounts,
   currentUser,
   userProfile,
@@ -441,28 +399,6 @@ function AppSettingsDialog({
     activeUserProfile: userProfile,
   });
 
-  const handleUseTemplate = useCallback(
-    async (entry: WispTemplateEntry): Promise<TemplateUseResult> => {
-      if (isActiveEnvironment && onUseTemplate) return onUseTemplate(entry);
-      const takenNames = (envData.wisps ?? []).map(({ name }) => name);
-      return createWispFromTemplate(
-        entry.template,
-        takenNames,
-        async (wisp, options) => {
-          const id = crypto.randomUUID();
-          const result = await selectedEnvApi.createWisp({
-            wisp: { id, ...wisp },
-            notifyOnUpdatesEnabled: options.notifyOnUpdatesEnabled,
-            model: options.model ?? null,
-          });
-          return result.ok ? id : null;
-        },
-        selectedEnvApi,
-      );
-    },
-    [isActiveEnvironment, onUseTemplate, envData.wisps, selectedEnvApi],
-  );
-
   const showOverview = mobile && !mobileSectionOpen;
   const mobileHeadingRef = useRef<HTMLHeadingElement>(null);
   // Updates, launch at login, and remote access belong to the desktop app.
@@ -483,7 +419,6 @@ function AppSettingsDialog({
     voice: "Voice input",
     plugins: "Plugins",
     mcp: "MCP servers",
-    templates: "Templates",
     jobs: "Jobs",
     automations: "Automations",
     storage: "Storage",
@@ -625,40 +560,12 @@ function AppSettingsDialog({
           aria-label="Settings sections"
         >
           {mobile ? (
-            <>
-              <MobileSettingsProfile
-                currentUser={currentUser}
-                appVersion={appMetadata.version}
-                onOpenProfile={() => openSection("profile")}
-                onOpenConnection={() => openSection("connections")}
-              />
-              {wisps?.length ? (
-                <button
-                  type="button"
-                  className="mobile-settings-wisps"
-                  onClick={onOpenConversations ?? (() => onOpenChange(false))}
-                >
-                  <span className="mobile-settings-wisps-row" aria-hidden="true">
-                    {wisps.slice(0, 5).map((wisp) => (
-                      <span
-                        key={wisp.id}
-                        className="wisp-halo"
-                        style={wispAccentStyle(wispColor(wisp.name, wisp.color))}
-                      >
-                        <WispAvatar
-                          wisp={{ ...wisp, appearance: wisp.appearance ?? DEFAULT_WISP_APPEARANCE }}
-                          size="sm"
-                        />
-                      </span>
-                    ))}
-                  </span>
-                  <span className="mobile-settings-wisps-count">
-                    {`${wisps.length} ${wisps.length === 1 ? "Wisp" : "Wisps"}`}
-                  </span>
-                  <ChevronRightIcon aria-hidden="true" className="mobile-settings-chevron" />
-                </button>
-              ) : null}
-            </>
+            <MobileSettingsProfile
+              currentUser={currentUser}
+              appVersion={appMetadata.version}
+              onOpenProfile={() => openSection("profile")}
+              onOpenConnection={() => openSection("connections")}
+            />
           ) : (
             <strong className="mx-2 mb-[15px] mt-0 text-lg">Settings</strong>
           )}
@@ -731,19 +638,6 @@ function AppSettingsDialog({
                 "automations-settings-title",
                 "Automations",
                 <AutomationsSettingsSection wisps={envData.wisps} />,
-              )
-            : null}
-          {section === "templates" && open && !showOverview
-            ? renderEnvironmentPanel(
-                "template-settings-panel",
-                "template-settings-title",
-                "Templates",
-                <TemplateSettingsSection
-                  onUseTemplate={onUseTemplate ? handleUseTemplate : undefined}
-                  onCustomizeTemplate={isActiveEnvironment ? onCustomizeTemplate : undefined}
-                  onOpenModelSettings={() => openSection("model")}
-                  onClose={() => onOpenChange(false)}
-                />,
               )
             : null}
           {section === "storage" && open && !showOverview
@@ -851,7 +745,7 @@ function AppSettingsDialog({
                   <SettingsRowCopy>
                     <SettingsRowTitle>Wisp colors</SettingsRowTitle>
                     <SettingsRowDescription>
-                      Tint replies, the send button and the selected conversation with each Wisp's color.
+                      Tint replies and the send button with your Wisp's color.
                     </SettingsRowDescription>
                   </SettingsRowCopy>
                   <PreferenceSwitch
@@ -860,36 +754,6 @@ function AppSettingsDialog({
                     onChange={() => onPreferencesChange({ ...preferences, wispColors: !preferences.wispColors })}
                   />
                 </SettingsRow>
-                <SettingsRow>
-                  <SettingsRowCopy>
-                    <SettingsRowTitle>Conversation order</SettingsRowTitle>
-                    <SettingsRowDescription>Pinned conversations always come first.</SettingsRowDescription>
-                  </SettingsRowCopy>
-                  <SegmentedControl<ChatListOrder>
-                    label="Conversation order"
-                    value={preferences.chatListOrder}
-                    options={CHAT_LIST_ORDER_OPTIONS}
-                    onChange={(chatListOrder) => onPreferencesChange({ ...preferences, chatListOrder })}
-                  />
-                </SettingsRow>
-                {browserApp ? null : (
-                  <SettingsRow>
-                    <SettingsRowCopy>
-                      <SettingsRowTitle>Show environments</SettingsRowTitle>
-                      <SettingsRowDescription>
-                        Show the environment's icon and name under conversations from other environments. Otherwise it
-                        shows on hover.
-                      </SettingsRowDescription>
-                    </SettingsRowCopy>
-                    <PreferenceSwitch
-                      label="Show environments"
-                      checked={preferences.showEnvironments}
-                      onChange={() =>
-                        onPreferencesChange({ ...preferences, showEnvironments: !preferences.showEnvironments })
-                      }
-                    />
-                  </SettingsRow>
-                )}
                 <SettingsRow>
                   <SettingsRowCopy>
                     <SettingsRowTitle>Reply speed</SettingsRowTitle>
@@ -947,8 +811,8 @@ function AppSettingsDialog({
           </h2>
           <div className="animate-panel-in">
             <p className="m-0 text-xs leading-relaxed text-dim">
-              {appMetadata.displayName} is an open-source app for a squad of AI agents, your Wisps, that keep their
-              memory, tools, and workspace across conversations. You bring your own model provider keys.
+              {appMetadata.displayName} is an open-source personal AI assistant that keeps its memory, tools, and
+              workspace across one continuous conversation. You bring your own model provider keys.
             </p>
             <SettingsGroup label="Version">
               <SettingsCard>
@@ -1025,10 +889,8 @@ function AppSettingsDialog({
           <MobileNavigation
             current="settings"
             onConversations={onOpenConversations ?? (() => onOpenChange(false))}
-            onApprovals={onOpenApprovals}
             onSettings={() => setMobileSectionOpen(false)}
             unreadCount={navigationCounts?.unread}
-            approvalCount={navigationCounts?.approvals}
           />
         ) : null}
       </DialogContent>

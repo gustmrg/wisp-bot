@@ -10,7 +10,6 @@ import type {
   ToolApprovalAnswer,
   ToolApprovalRequest,
   TriggerApprovalDetails,
-  WispApprovalDetails,
 } from "../../shared/tool-policy";
 import { useTimeFormat, useTimeZone } from "@/hooks/use-time-zone";
 import { clockTimeOptions } from "@/lib/clock-time";
@@ -59,17 +58,8 @@ function approvalAsk(request: ToolApprovalRequest): string {
           : "wants to schedule a job";
     case "manage_trigger":
       return "wants to set up an automation trigger";
-    case "manage_wisp":
-      if (request.wisp?.target === "circle") {
-        return request.wisp.action === "update" ? "wants to change a circle" : "wants to create a circle";
-      }
-      return request.wisp?.action === "delete"
-        ? "wants to delete a Wisp"
-        : request.wisp?.action === "update"
-          ? "wants to change a Wisp"
-          : "wants to create a Wisp";
-    case "consult_wisp":
-      return `wants to consult ${request.scope.display}`;
+    case "directory_access":
+      return `wants access to ${request.scope.display}`;
     case "host_command":
     case "container_command":
     case "shell":
@@ -98,8 +88,7 @@ function needsReview(request: ToolApprovalRequest): boolean {
     request.category === "save_memory" ||
     request.category === "schedule_job" ||
     request.category === "manage_trigger" ||
-    request.category === "manage_wisp" ||
-    request.category === "consult_wisp"
+    request.category === "directory_access"
   );
 }
 
@@ -183,116 +172,26 @@ function TriggerDetails({ trigger }: { trigger: TriggerApprovalDetails }) {
   );
 }
 
-/** The Wisp or circle to create, change or delete, as its approval card shows it. */
-function WispDetails({ wisp }: { wisp: WispApprovalDetails }) {
-  const changes = wisp.changes ?? {};
-  const isUpdate = wisp.action === "update";
-  const isCircle = wisp.target === "circle";
-  const appearanceParts = [
-    ...(changes.color ? [`color ${changes.color}`] : []),
-    ...(changes.body ? [`body ${changes.body}`] : []),
-  ];
-  return (
-    <dl className="my-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-      <dt className="text-dim">{isCircle ? "Circle" : "Wisp"}</dt>
-      <dd className="m-0 break-words font-medium">{wisp.name}</dd>
-      {changes.name !== undefined && isUpdate ? (
-        <>
-          <dt className="text-dim">New name</dt>
-          <dd className="m-0 break-words">{changes.name}</dd>
-        </>
-      ) : null}
-      {changes.role !== undefined ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New role" : "Role"}</dt>
-          <dd className="m-0 break-words">{changes.role || "None"}</dd>
-        </>
-      ) : null}
-      {appearanceParts.length ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New appearance" : "Appearance"}</dt>
-          <dd className="m-0 break-words">{appearanceParts.join(", ")}</dd>
-        </>
-      ) : null}
-      {changes.model !== undefined ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New model" : "Model"}</dt>
-          <dd className="m-0 break-words">{changes.model}</dd>
-        </>
-      ) : null}
-      {changes.fallback !== undefined ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New fallback" : "Fallback model"}</dt>
-          <dd className="m-0 break-words">{changes.fallback}</dd>
-        </>
-      ) : null}
-      {changes.memory !== undefined ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New memory" : "Memory"}</dt>
-          <dd className="m-0 break-words">{changes.memory === "on" ? "On" : "Off"}</dd>
-        </>
-      ) : null}
-      {changes.description !== undefined ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New description" : "Description"}</dt>
-          <dd className="m-0 break-words whitespace-pre-wrap">{changes.description || "None"}</dd>
-        </>
-      ) : null}
-      {changes.members !== undefined ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New members" : "Members"}</dt>
-          <dd className="m-0 break-words">{changes.members.length ? changes.members.join(", ") : "None"}</dd>
-        </>
-      ) : null}
-      {changes.lead !== undefined ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New lead" : "Lead"}</dt>
-          <dd className="m-0 break-words">{changes.lead}</dd>
-        </>
-      ) : null}
-      {changes.responder !== undefined ? (
-        <>
-          <dt className="text-dim">{isUpdate ? "New responder" : "Without a mention"}</dt>
-          <dd className="m-0 break-words">{changes.responder === "auto" ? "Decision model" : "Lead"}</dd>
-        </>
-      ) : null}
-      {changes.soul !== undefined ? (
-        <>
-          <dt className="col-span-2 mt-1 text-dim">{isUpdate ? "New soul" : "Soul"}</dt>
-          <dd className="col-span-2 m-0">
-            <pre
-              className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background/60 p-2 font-mono text-xs text-foreground"
-              aria-label="Wisp soul"
-            >
-              {changes.soul || "(empty)"}
-            </pre>
-          </dd>
-        </>
-      ) : null}
-    </dl>
-  );
-}
-
 function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProps) {
   const now = useClock(1_000);
   const integration = request.scope.kind === "integration";
+  const directory = request.category === "directory_access" && request.scope.kind === "directory";
   const skill = request.category === "save_skill" && request.scope.kind === "skill";
   const memory = request.category === "save_memory" && request.scope.kind === "memory";
   const job = request.category === "schedule_job" && request.scope.kind === "job" ? request.job : undefined;
   const trigger =
     request.category === "manage_trigger" && request.scope.kind === "trigger" ? request.trigger : undefined;
-  const wisp = request.category === "manage_wisp" && request.scope.kind === "wisp" ? request.wisp : undefined;
   const credential =
     request.category === "browser_credential" && request.scope.kind === "browser" ? request.credential : undefined;
   const credentialFormId = useId();
   // Held only while the card is open, and sent once to the server.
   const [values, setValues] = useState<CredentialValues>({});
   const credentialComplete = credential?.fields.every((field) => Boolean(values[field])) ?? false;
-  const consult = request.category === "consult_wisp" && request.scope.kind === "wisp";
   const fileCategory = !integration && isWorkspaceFileCategory(request.category) ? request.category : null;
   const alwaysAllowTool = integration && request.alwaysAllowTool === true;
   const alwaysAllowIntegration = integration && request.alwaysAllowIntegration === true;
   const alwaysAllowSite = request.category === "browser_submit" && request.alwaysAllowSite === true;
+  const alwaysAllowDirectory = directory && request.alwaysAllowDirectory === true;
   const remaining = Math.max(0, Math.ceil((new Date(request.expiresAt).getTime() - now.getTime()) / 1_000));
   const expiresSoon = remaining <= 10;
   return (
@@ -305,39 +204,29 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
             <strong className="min-w-0 flex-1 text-sm">
-              {wisp
-                ? wisp.target === "circle"
-                  ? wisp.action === "update"
-                    ? "Approve circle change?"
-                    : "Approve new circle?"
-                  : wisp.action === "delete"
-                    ? `Delete ${wisp.name}?`
-                    : wisp.action === "update"
-                      ? "Approve Wisp change?"
-                      : "Approve new Wisp?"
-                : credential
-                  ? `Sign in on ${request.scope.display}?`
-                  : consult
-                    ? `Consult ${request.scope.display}?`
-                    : job
-                      ? request.toolName === "cancel_job"
-                        ? `Cancel ${job.title}?`
-                        : "Approve job?"
-                      : trigger
-                        ? "Approve trigger?"
-                        : skill
-                          ? "Approve skill?"
-                          : memory
-                            ? "Save to memory?"
-                            : integration
-                              ? "Approve integration change?"
-                              : request.category === "shell" ||
-                                  request.category === "host_command" ||
-                                  request.category === "container_command"
-                                ? "Approve command?"
-                                : request.category === "browser" || request.category === "browser_submit"
-                                  ? "Approve browser action?"
-                                  : "Approve file change?"}
+              {credential
+                ? `Sign in on ${request.scope.display}?`
+                : directory
+                  ? "Approve folder access?"
+                  : job
+                    ? request.toolName === "cancel_job"
+                      ? `Cancel ${job.title}?`
+                      : "Approve job?"
+                    : trigger
+                      ? "Approve trigger?"
+                      : skill
+                        ? "Approve skill?"
+                        : memory
+                          ? "Save to memory?"
+                          : integration
+                            ? "Approve integration change?"
+                            : request.category === "shell" ||
+                                request.category === "host_command" ||
+                                request.category === "container_command"
+                              ? "Approve command?"
+                              : request.category === "browser" || request.category === "browser_submit"
+                                ? "Approve browser action?"
+                                : "Approve file change?"}
             </strong>
             {Number.isNaN(remaining) ? null : (
               <time
@@ -354,8 +243,6 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
             <JobDetails job={job} />
           ) : trigger ? (
             <TriggerDetails trigger={trigger} />
-          ) : wisp && wisp.action !== "delete" ? (
-            <WispDetails wisp={wisp} />
           ) : credential ? null : (
             <p className="my-1 break-words text-sm text-dim">{request.summary}</p>
           )}
@@ -399,10 +286,10 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
               </FieldGroup>
             </form>
           ) : null}
-          {(skill || memory || consult) && request.preview ? (
+          {(skill || memory) && request.preview ? (
             <pre
               className="my-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background/60 p-2 font-mono text-xs text-foreground"
-              aria-label={consult ? "Consultation message" : memory ? "Memory changes" : "Skill instructions"}
+              aria-label={memory ? "Memory changes" : "Skill instructions"}
             >
               {request.preview}
             </pre>
@@ -413,27 +300,10 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
                 What you type goes straight into {wispName}'s browser on {request.scope.display}. {wispName} never sees
                 it, and Wisp does not save it. Check the site's address before you type.
               </>
-            ) : wisp ? (
-              wisp.target === "circle" ? (
-                wisp.action === "update" ? (
-                  <>{wisp.name} uses these settings right away. You can edit it again in its settings.</>
-                ) : (
-                  <>The new circle gets its own shared workspace. You can edit or delete it in its settings.</>
-                )
-              ) : wisp.action === "delete" ? (
-                <>
-                  {wispName} wants to permanently delete {wisp.name}, including its conversation history and settings.
-                  This action cannot be undone.
-                </>
-              ) : wisp.action === "update" ? (
-                <>{wisp.name} follows these changes from its next message. You can edit it again in its settings.</>
-              ) : (
-                <>The new Wisp gets its own conversation. You can edit or delete it in its settings.</>
-              )
-            ) : consult ? (
+            ) : directory ? (
               <>
-                {wispName} wants to send this request to {request.scope.display}, which runs with its own permissions
-                and workspace.
+                {wispName} wants to read and work in {request.scope.display}. Allow for this topic only, or save it in
+                Wisp settings → Workspace to keep access across topics.
               </>
             ) : trigger && !trigger.interval ? (
               <>
@@ -513,17 +383,18 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
             Always allow on {request.scope.display}
           </Button>
         ) : null}
+        {alwaysAllowDirectory ? (
+          <Button type="button" size="sm" variant="secondary" onClick={() => onResolve("allow_always")}>
+            Always allow folder
+          </Button>
+        ) : null}
         {credential ? (
           <Button type="submit" size="sm" form={credentialFormId} disabled={!credentialComplete}>
             Sign in
           </Button>
-        ) : wisp?.action === "delete" ? (
-          <Button type="button" size="sm" variant="destructive" onClick={() => onResolve("allow_once")}>
-            Confirm deletion
-          </Button>
         ) : (
           <Button type="button" size="sm" onClick={() => onResolve("allow_once")}>
-            {wisp ? (wisp.action === "create" ? "Create" : "Apply changes") : "Allow once"}
+            {directory ? "Allow for this topic" : "Allow once"}
           </Button>
         )}
       </div>

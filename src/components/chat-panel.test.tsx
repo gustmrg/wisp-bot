@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "@/chat-data";
 import { ChatPanel, type ChatPanelProps } from "@/components/chat-panel";
 import type { MessageWindow } from "@/lib/message-windows";
-import { circleChatView, testWisp, wispChatView } from "@/test/chat-fixtures";
+import { wispChatView } from "@/test/chat-fixtures";
 import type { ToolApprovalRequest } from "../../shared/tool-policy";
 
 // Counts how often each text's Markdown is rendered, which is the costly part of showing a message.
@@ -395,7 +395,7 @@ describe("ChatPanel approvals", () => {
       summary: "Create one.txt",
       expiresAt: "2026-10-11T12:01:00.000Z",
     };
-    const { props } = renderPanel(transcript(messages(0, 2)), { approvals: [asked], onBack: vi.fn() });
+    const { props } = renderPanel(transcript(messages(0, 2)), { approvals: [asked], mobile: true });
 
     expect(screen.queryByRole("region", { name: "Tool approval required" })).not.toBeInTheDocument();
     const card = screen.getByRole("article", { name: "Atlas: Create one.txt" });
@@ -550,17 +550,6 @@ describe("ChatPanel identity", () => {
     expect(props.onSend).toHaveBeenCalledWith("Help me plan my week");
   });
 
-  it("suggests building the team first when the Wisp is the person's only one", () => {
-    renderPanel(transcript([]), { soleWisp: true });
-    const starters = within(screen.getByRole("list", { name: "Suggested messages" })).getAllByRole("button");
-    expect(starters.map((button) => button.textContent)).toEqual([
-      "Help me build a team of Wisps",
-      "Create an assistant Wisp for me",
-      "What can you help me with?",
-      "Help me plan my week",
-    ]);
-  });
-
   it("offers no suggestion to send until the Wisp can take a message", () => {
     renderPanel(transcript([]), { status: "configuration_required" });
     for (const button of within(screen.getByRole("list", { name: "Suggested messages" })).getAllByRole("button")) {
@@ -572,93 +561,8 @@ describe("ChatPanel identity", () => {
     renderPanel(transcript(messages(0, 1)));
     expect(screen.queryByRole("heading", { name: "Hi, I'm Atlas" })).not.toBeInTheDocument();
   });
-});
 
-describe("ChatPanel circles", () => {
-  const quill = testWisp("quill", { name: "Quill" });
-  const forge = testWisp("forge", { name: "Forge" });
-  const suggested = () =>
-    within(screen.getByRole("list", { name: "Suggested messages" }))
-      .getAllByRole("button")
-      .map((button) => button.textContent);
-
-  it("introduces an empty circle with its members and sends a suggestion that mentions one", async () => {
-    const onSend = vi.fn();
-    renderPanelIn(
-      circleChatView("crew", [quill, forge], { name: "Launch crew", description: "Ships the release" }),
-      [],
-      {
-        onSend,
-      },
-    );
-    expect(screen.getByRole("heading", { name: "Launch crew", level: 2 })).toBeInTheDocument();
-    expect(screen.getByText("Ships the release")).toBeInTheDocument();
-    const members = within(screen.getByRole("list", { name: "Members" })).getAllByRole("listitem");
-    expect(members.map((member) => member.textContent)).toEqual(["Quill", "Forge"]);
-    expect(within(members[0]!).getByRole("img", { name: "Lead" })).toBeInTheDocument();
-    expect(within(members[1]!).queryByRole("img", { name: "Lead" })).not.toBeInTheDocument();
-    expect(suggested()).toEqual([
-      "What can this team help me with?",
-      "@Forge, what can you do?",
-      "Where should we start?",
-      "Help me split a task between you",
-    ]);
-    await userEvent.click(screen.getByRole("button", { name: "@Forge, what can you do?" }));
-    expect(onSend).toHaveBeenCalledWith("@Forge, what can you do?");
-  });
-
-  it("introduces an older circle in place of the line that marks its beginning, until something is said", () => {
-    const beginning: Message = {
-      id: "start",
-      status: "complete",
-      type: "time",
-      text: "This is the beginning of the circle",
-    };
-    const { unmount } = renderPanelIn(circleChatView("crew", [quill, forge]), [beginning]);
-    expect(screen.getByRole("list", { name: "Suggested messages" })).toBeInTheDocument();
-    expect(screen.queryByText("This is the beginning of the circle")).not.toBeInTheDocument();
-    unmount();
-
-    renderPanelIn(circleChatView("crew", [quill, forge]), [
-      beginning,
-      { id: "1", type: "incoming", text: "Hello.", authorId: "quill" },
-    ]);
-    expect(screen.queryByRole("list", { name: "Suggested messages" })).not.toBeInTheDocument();
-    expect(screen.getByText("This is the beginning of the circle")).toBeInTheDocument();
-  });
-
-  it("shows a change to the members as one line, and changes in a row as one line that opens", async () => {
-    const said: Message = { id: "1", type: "incoming", text: "Hello.", authorId: "quill" };
-    const change = (id: string, name: string): Message => ({
-      id,
-      type: "circle_change",
-      actor: { kind: "user" },
-      added: [{ id, name }],
-      text: `You added ${name}`,
-    });
-    const { unmount } = renderPanelIn(circleChatView("crew", [quill, forge]), [said, change("vega", "Vega")]);
-    expect(screen.getByText("Vega")).toBeInTheDocument();
-    expect(document.querySelector("[data-circle-change]")?.textContent).toBe("You added Vega");
-    unmount();
-
-    renderPanelIn(circleChatView("crew", [quill, forge]), [
-      said,
-      change("vega", "Vega"),
-      change("zai", "Zai"),
-      change("comet", "Comet"),
-    ]);
-    const group = screen.getByRole("button", { name: "3 changes to members · Show" });
-    expect(screen.queryByText("Zai")).not.toBeInTheDocument();
-    await userEvent.click(group);
-    expect(group).toHaveAttribute("aria-expanded", "true");
-    expect([...document.querySelectorAll("[data-circle-change]")].map((line) => line.textContent)).toEqual([
-      "You added Vega",
-      "You added Zai",
-      "You added Comet",
-    ]);
-  });
-
-  it("hides a Wisp's context lines and offers to undo its latest new topic, as it starts or on its first message", async () => {
+  it("hides context lines and offers to undo its latest new topic, as it starts or on its first message", async () => {
     const user = userEvent.setup();
     const onRestoreContext = vi.fn(async () => "This topic can no longer be restored.");
     const at = "2026-12-01T22:00:00.000Z";
@@ -694,320 +598,32 @@ describe("ChatPanel circles", () => {
     expect(screen.queryByRole("button", { name: "Restore context" })).not.toBeInTheDocument();
   });
 
-  it("draws a new topic across the conversation, apart from other lines", () => {
-    renderPanelIn(circleChatView("crew", [quill, forge]), [
-      { id: "1", type: "incoming", text: "Hello.", authorId: "quill" },
-      { id: "context:2026-12-01T22:00:00.000Z", type: "time", text: "New topic · History preserved" },
-      { id: "job-paused", type: "time", text: "Job paused" },
-    ]);
-    expect(screen.getByRole("separator", { name: "New topic · History preserved" })).toBeInTheDocument();
-    expect(screen.queryByRole("separator", { name: "Job paused" })).not.toBeInTheDocument();
-    expect(screen.getByText("Job paused")).toBeInTheDocument();
-  });
-
-  it("does not introduce a circle while its window holds only a part of the transcript", () => {
-    render(
-      <ChatPanel
-        chat={circleChatView("crew", [quill, forge])}
-        transcript={transcript([{ id: "start", status: "complete", type: "time", text: "Earlier" }], {
-          olderCursor: "older",
-        })}
-        status="idle"
-        acknowledging={false}
-        approvals={[]}
-        onAnswerPrompt={vi.fn()}
-        onAbort={vi.fn()}
-        onLoadOlder={vi.fn()}
-        onLoadNewer={vi.fn()}
-        onShowLatest={vi.fn()}
-        onOpenDetails={vi.fn()}
-        onRetry={vi.fn()}
-        onResolveApproval={vi.fn()}
-        onSend={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole("list", { name: "Suggested messages" })).not.toBeInTheDocument();
-  });
-
-  it("suggests no purpose question for a circle without a description", () => {
-    renderPanelIn(circleChatView("crew", [quill, forge], { description: "  " }), []);
-    expect(suggested()).not.toContain("Where should we start?");
-    expect(suggested()).toHaveLength(3);
-  });
-
-  it("offers a circle of one no mention or handoff, and no crown", () => {
-    renderPanelIn(circleChatView("crew", [quill]), []);
-    expect(suggested()).toEqual(["What can you help me with?"]);
-    expect(screen.queryByRole("img", { name: "Lead" })).not.toBeInTheDocument();
-  });
-
-  it("offers nothing to send in a circle with no members", () => {
-    renderPanelIn(circleChatView("crew", []), []);
-    expect(screen.getByRole("heading", { name: "crew", level: 2 })).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Suggested messages" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Members" })).not.toBeInTheDocument();
-  });
-
-  it("does not introduce a circle once there are messages", () => {
-    renderPanelIn(circleChatView("crew", [quill, forge]), [
-      { id: "1", type: "incoming", text: "Hello.", authorId: "quill" },
-    ]);
-    expect(screen.queryByRole("list", { name: "Members" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Suggested messages" })).not.toBeInTheDocument();
-  });
-
-  it("disables a circle's suggestions until it can take a message", () => {
-    renderPanelIn(circleChatView("crew", [quill, forge]), [], { status: "configuration_required" });
-    for (const button of within(screen.getByRole("list", { name: "Suggested messages" })).getAllByRole("button")) {
-      expect(button).toBeDisabled();
-    }
-  });
-
-  it("names the Wisp above each run of its replies", () => {
-    const crew = circleChatView("crew", [testWisp("quill", { name: "Quill" }), testWisp("forge", { name: "Forge" })], {
-      name: "Launch crew",
-    });
-    renderPanelIn(crew, [
-      { id: "1", type: "outgoing", text: "What's left?" },
-      { id: "2", type: "incoming", text: "Changelog is up.", authorId: "quill" },
-      { id: "3", type: "incoming", text: "And the blog post.", authorId: "quill" },
-      { id: "4", type: "incoming", text: "Tests are green.", authorId: "forge" },
-    ]);
-    expect(screen.getAllByText("Quill")).toHaveLength(1);
-    expect(screen.getAllByText("Forge")).toHaveLength(1);
-  });
-
-  it("names the working member above its typing bubble, in its color", () => {
-    const crew = circleChatView("crew", [
-      testWisp("quill", { name: "Quill", color: "#d94f8a" }),
-      testWisp("forge", { name: "Forge", color: "#3a7bd5" }),
-    ]);
-    renderPanelIn(crew, [{ id: "1", type: "outgoing", text: "What's left?" }], {
-      status: "working",
-      activity: "Quill is working…",
-      workingMembers: ["quill"],
-    });
-
-    const entry = document.querySelector<HTMLElement>(".chat-activity-entry");
-    expect(entry).toHaveAttribute("data-authored");
-    expect(entry?.style.getPropertyValue("--wisp")).not.toBe("");
-    expect(within(entry!).getByText("Quill")).toHaveClass("message-author");
-    expect(entry?.querySelector(".chat-activity-bubble")).toBeInTheDocument();
-    expect(screen.queryByText("Forge")).not.toBeInTheDocument();
-    // The name is drawn for the eye; the status already says who works.
-    expect(document.querySelector(".chat-activity")).toHaveTextContent("Quill is working…");
-  });
-
-  it("gives each working member a bubble of its own", () => {
-    const crew = circleChatView("crew", [testWisp("quill", { name: "Quill" }), testWisp("forge", { name: "Forge" })]);
-    renderPanelIn(crew, [{ id: "1", type: "outgoing", text: "Both of you, please." }], {
-      status: "working",
-      workingMembers: ["quill", "forge"],
-    });
-
-    const entries = [...document.querySelectorAll(".chat-activity-entry")];
-    expect(entries.map((entry) => entry.querySelector(".message-author")?.textContent)).toEqual(["Quill", "Forge"]);
-  });
-
-  it("keeps a member's bubble while another member writes its reply", () => {
-    const crew = circleChatView("crew", [testWisp("quill", { name: "Quill" }), testWisp("forge", { name: "Forge" })]);
-    renderPanelIn(
-      crew,
-      [
-        { id: "1", type: "outgoing", text: "Both of you, please." },
-        { id: "2", type: "incoming", text: "Drafting the notes", status: "streaming", authorId: "quill" },
-      ],
-      { status: "working", workingMembers: ["quill", "forge"] },
-    );
-
-    const entries = [...document.querySelectorAll(".chat-activity-entry")];
-    expect(entries.map((entry) => entry.querySelector(".message-author")?.textContent)).toEqual(["Forge"]);
-  });
-
-  it("does not name the working member again right below its own message", () => {
-    const crew = circleChatView("crew", [testWisp("quill", { name: "Quill" }), testWisp("forge", { name: "Forge" })]);
-    renderPanelIn(
-      crew,
-      [{ id: "1", type: "incoming", text: "Let me check the tests.", status: "complete", authorId: "quill" }],
-      {
-        status: "working",
-        workingMembers: ["quill"],
+  it("renders a dismissible migration notice banner when present", async () => {
+    const user = userEvent.setup();
+    const onDismissMigrationNotice = vi.fn();
+    const onOpenDetails = vi.fn();
+    renderPanel(transcript(messages(0, 1)), {
+      migrationNotice: {
+        migratedAt: "2026-12-27T00:00:00.000Z",
+        previousWispCount: 3,
+        previousCircleCount: 1,
+        migratedSkillCount: 2,
+        pausedJobCount: 1,
+        pausedTriggerCount: 0,
+        importedProjectCount: 2,
+        exportDirectory: "migrated-wisps",
       },
-    );
-
-    expect(screen.getAllByText("Quill")).toHaveLength(1);
-    expect(document.querySelector(".chat-activity-entry")).toHaveAttribute("data-authored");
-  });
-
-  it("names the working member while its reply has only started", () => {
-    const crew = circleChatView("crew", [testWisp("quill", { name: "Quill" }), testWisp("forge", { name: "Forge" })]);
-    renderPanelIn(
-      crew,
-      [
-        { id: "1", type: "outgoing", text: "Draft the notes." },
-        { id: "2", type: "incoming", text: "", status: "streaming", authorId: "quill" },
-      ],
-      { status: "working", workingMembers: ["quill"] },
-    );
-
-    expect(document.querySelector(".chat-activity-entry .message-author")).toHaveTextContent("Quill");
-  });
-
-  it("keeps a plain typing bubble until a member's turn starts", () => {
-    const crew = circleChatView("crew", [testWisp("quill", { name: "Quill" }), testWisp("forge", { name: "Forge" })]);
-    renderPanelIn(crew, [{ id: "1", type: "outgoing", text: "Who takes this?" }], { status: "working" });
-
-    expect(document.querySelector(".chat-activity-bubble")).toBeInTheDocument();
-    expect(document.querySelector(".chat-activity-entry")).not.toBeInTheDocument();
-    expect(screen.queryByText("Quill")).not.toBeInTheDocument();
-  });
-
-  it("sets apart the members messages and replies mention, each opening its Wisp, and keeps only the settings button", async () => {
-    const user = userEvent.setup();
-    const onOpenWisp = vi.fn();
-    const crew = circleChatView("crew", [testWisp("quill", { name: "Quill" }), testWisp("forge", { name: "Forge" })]);
-    renderPanelIn(
-      crew,
-      [
-        { id: "1", type: "outgoing", text: "@quill draft it, then @Forge and @Nobody review" },
-        { id: "2", type: "incoming", text: "Done, over to @Forge.", authorId: "quill" },
-      ],
-      { onOpenWisp },
-    );
-
-    // The mention keeps what was typed; a name that is no member stays plain text.
-    expect(screen.queryByRole("button", { name: "@Nobody" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "@quill" }));
-    const [sent, replied] = screen.getAllByRole("button", { name: "@Forge" });
-    await user.click(sent!);
-    await user.click(replied!);
-    expect(onOpenWisp.mock.calls).toEqual([["quill"], ["forge"], ["forge"]]);
-    expect(screen.queryByRole("button", { name: /View circle participants/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open circle settings" })).toBeInTheDocument();
-  });
-
-  it("keeps the name and mentions of a Wisp that has left the circle", async () => {
-    const user = userEvent.setup();
-    const onOpenWisp = vi.fn();
-    const quill = testWisp("quill", { name: "Quill" });
-    const lumi = testWisp("lumi", { name: "Lumi" });
-    const nova = testWisp("nova", { name: "Nova" });
-    renderPanelIn(
-      circleChatView("crew", [quill]),
-      [
-        { id: "1", type: "outgoing", text: "@Lumi are you free? Not you, @Nova." },
-        { id: "2", type: "incoming", text: "Sure, what do you need?", authorId: "lumi" },
-      ],
-      { onOpenWisp, wisps: { quill, lumi, nova } },
-    );
-
-    expect(screen.getByText("Lumi")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "@Lumi" }));
-    expect(onOpenWisp).toHaveBeenCalledWith("lumi");
-    // Only Wisps that took part are set apart, not every Wisp the person has.
-    expect(screen.queryByRole("button", { name: "@Nova" })).not.toBeInTheDocument();
-  });
-
-  it("names a deleted Wisp's replies by the name they kept, marked deleted", () => {
-    renderPanelIn(circleChatView("crew", [testWisp("quill", { name: "Quill" })]), [
-      { id: "1", type: "incoming", text: "Still here.", authorId: "quill" },
-      { id: "2", type: "incoming", text: "Before I left.", authorId: "lumi", authorName: "Lumi" },
-      { id: "3", type: "incoming", text: "From long ago.", authorId: "old" },
-    ]);
-
-    const named = [...document.querySelectorAll(".message-author")].map((author) => author.textContent);
-    // The label sits beside the name, so their text runs together.
-    expect(named).toEqual(["Quill", "Lumideleted", "Deleted Wispdeleted"]);
-  });
-
-  it("crowns the lead in the header, not above its replies, and moves the crown when the lead changes", () => {
-    const quill = testWisp("quill", { name: "Quill" });
-    const forge = testWisp("forge", { name: "Forge" });
-    const held: Message[] = [
-      { id: "1", type: "incoming", text: "Changelog is up.", authorId: "quill" },
-      { id: "2", type: "incoming", text: "Tests are green.", authorId: "forge" },
-    ];
-    const crowned = () =>
-      within(document.querySelector(".chat-subline") as HTMLElement).getByRole("img", { name: "Lead" }).previousSibling
-        ?.textContent;
-    const { rerender } = renderPanelIn(circleChatView("crew", [quill, forge]), held);
-
-    expect(crowned()).toBe("Quill");
-    expect(document.querySelector(".chat-subline")?.textContent).toBe("Quill, Forge");
-    expect(document.querySelectorAll(".message-author")).toHaveLength(2);
-    expect(document.querySelector(".message-author .lead-mark")).toBeNull();
-
-    rerender(
-      <ChatPanel
-        chat={circleChatView("crew", [forge, quill])}
-        transcript={transcript(held)}
-        status="idle"
-        acknowledging={false}
-        approvals={[]}
-        onAnswerPrompt={vi.fn()}
-        onAbort={vi.fn()}
-        onLoadOlder={vi.fn()}
-        onLoadNewer={vi.fn()}
-        onShowLatest={vi.fn()}
-        onOpenDetails={vi.fn()}
-        onRetry={vi.fn()}
-        onResolveApproval={vi.fn()}
-        onSend={vi.fn()}
-      />,
-    );
-    expect(crowned()).toBe("Forge");
-  });
-
-  it("crowns no one in a circle of one or in a Wisp's own conversation", () => {
-    const { unmount } = renderPanelIn(circleChatView("crew", [testWisp("quill", { name: "Quill" })]), [
-      { id: "1", type: "incoming", text: "Still here.", authorId: "quill" },
-    ]);
-    expect(screen.queryByRole("img", { name: "Lead" })).not.toBeInTheDocument();
-    unmount();
-
-    renderPanelIn(atlas, [{ id: "1", type: "incoming", text: "All quiet.", authorId: "atlas", authorName: "Atlas" }], {
-      wisps: { atlas: atlas.wisp },
+      onDismissMigrationNotice,
+      onOpenDetails,
     });
-    expect(screen.queryByRole("img", { name: "Lead" })).not.toBeInTheDocument();
-  });
-
-  it("leaves the replies in a Wisp's own conversation unnamed, though they keep their author", () => {
-    renderPanelIn(
-      atlas,
-      [
-        { id: "1", type: "outgoing", text: "Anything new, @Atlas?" },
-        { id: "2", type: "incoming", text: "All quiet.", authorId: "atlas", authorName: "Atlas" },
-      ],
-      { wisps: { atlas: atlas.wisp } },
-    );
-
-    expect(document.querySelector(".message-author")).toBeNull();
-    expect(document.querySelector(".message-row[data-authored]")).toBeNull();
-    expect(screen.queryByRole("button", { name: "@Atlas" })).not.toBeInTheDocument();
+    expect(screen.getByText("Wisp now uses one unified conversation.")).toBeVisible();
+    expect(screen.getByText(/3 previous Wisps exported to migrated-wisps\//)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Review settings" }));
+    expect(onOpenDetails).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Dismiss migration notice" }));
+    expect(onDismissMigrationNotice).toHaveBeenCalledOnce();
   });
 });
-
-function renderPanelIn(chat: ChatPanelProps["chat"], held: Message[], props: Partial<ChatPanelProps> = {}) {
-  return render(
-    <ChatPanel
-      chat={chat}
-      transcript={transcript(held)}
-      status="idle"
-      acknowledging={false}
-      approvals={[]}
-      onAnswerPrompt={vi.fn()}
-      onAbort={vi.fn()}
-      onLoadOlder={vi.fn()}
-      onLoadNewer={vi.fn()}
-      onShowLatest={vi.fn()}
-      onOpenDetails={vi.fn()}
-      onRetry={vi.fn()}
-      onResolveApproval={vi.fn()}
-      onSend={vi.fn()}
-      {...props}
-    />,
-  );
-}
 
 describe("ChatPanel steps", () => {
   const toolMessage: Message = {
@@ -1028,18 +644,17 @@ describe("ChatPanel steps", () => {
     ],
   };
 
-  it("hides circle steps without losing replies or their author, and restores them with Always", () => {
+  it("hides steps without losing replies and restores them with Always", () => {
     const held = transcript([
       toolMessage,
       { id: "reply", type: "incoming", text: "Here are the notes.", status: "complete", authorId: "atlas" },
     ]);
-    const { show } = renderPanel(held, { chat: circleChatView("Atlas", [atlas.wisp]) });
+    const { show } = renderPanel(held);
     expect(screen.getByRole("region", { name: "Steps" })).toBeInTheDocument();
     show(held, { toolCalls: "never" });
     expect(screen.queryByRole("region", { name: "Steps" })).not.toBeInTheDocument();
     expect(document.querySelector('[data-message-id="work"]')).toBeNull();
     expect(screen.getByText("Here are the notes.")).toBeInTheDocument();
-    expect(document.querySelector(".message-author")).toHaveTextContent("Atlas");
     show(held, { toolCalls: "always" });
     expect(screen.getByRole("region", { name: "Steps" })).toBeInTheDocument();
   });
@@ -1054,20 +669,18 @@ describe("ChatPanel steps", () => {
     expect(screen.queryByRole("region", { name: "Steps" })).not.toBeInTheDocument();
   });
 
-  it("keeps circle approvals, activity, failure and retry available with hidden tool steps", () => {
+  it("keeps approvals, activity, failure and retry available with hidden tool steps", () => {
     const held = transcript([toolMessage]);
     const { show } = renderPanel(held, {
-      chat: circleChatView("Atlas", [atlas.wisp]),
       toolCalls: "never",
       status: "working",
-      workingMembers: ["atlas"],
     });
     expect(document.querySelector(".chat-activity-bubble")).toBeInTheDocument();
     show(held, {
       approvals: [
         {
           approvalId: "approval",
-          conversationId: "Atlas",
+          conversationId: "atlas",
           wispId: "atlas",
           toolCallId: "write",
           toolName: "write",

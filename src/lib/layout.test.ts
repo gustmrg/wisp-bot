@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { DETAILS_LAYOUT, SIDEBAR_LAYOUT, detailsLayoutStyle, sidebarLayoutStyle } from "@/lib/layout";
+import { DETAILS_LAYOUT, detailsLayoutStyle } from "@/lib/layout";
 
 describe("panel layout", () => {
-  it("keeps the draggable sidebar dimensions", () => {
-    expect(SIDEBAR_LAYOUT).toEqual({
-      resize: { defaultWidth: 280, minWidth: 220, maxWidth: 400, direction: 1, cssVariable: "--sidebar-width" },
-    });
-  });
-
-  it("exposes the panel dimensions as CSS custom properties", () => {
-    expect(sidebarLayoutStyle(340)).toEqual({ "--sidebar-width": "340px" });
+  it("exposes the details panel dimensions as CSS custom properties", () => {
     expect(detailsLayoutStyle(360)).toEqual({
       "--details-width": "360px",
       "--details-min-width": "280px",

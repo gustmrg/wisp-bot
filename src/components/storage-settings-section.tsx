@@ -95,8 +95,9 @@ export function StorageSettingsSection({
         Storage
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        Files in managed workspaces on <strong className="font-medium text-foreground">{connectionName}</strong>.
-        External project folders, conversations, settings, and sessions aren't counted.
+        Files in your Wisp&apos;s managed workspace on{" "}
+        <strong className="font-medium text-foreground">{connectionName}</strong>. Authorized external project folders,
+        conversations, settings, and sessions aren&apos;t counted.
       </p>
 
       {inspected && inspecting ? (
@@ -137,31 +138,35 @@ export function StorageSettingsSection({
                 </p>
               ) : null}
 
-              <SettingsGroup label="Workspaces">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <div className="relative min-w-40 flex-1">
-                    <SearchIcon
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-dim"
-                    />
-                    <Input
-                      aria-label="Search workspaces"
-                      placeholder="Search workspaces"
-                      className="pl-8"
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                    />
+              <SettingsGroup label={summary.workspaces.length > 1 ? "Workspaces" : "Workspace"}>
+                {summary.workspaces.length > 1 || onlyConversation ? (
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    {summary.workspaces.length > 1 ? (
+                      <div className="relative min-w-40 flex-1">
+                        <SearchIcon
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-dim"
+                        />
+                        <Input
+                          aria-label="Search workspaces"
+                          placeholder="Search workspaces"
+                          className="pl-8"
+                          value={query}
+                          onChange={(event) => setQuery(event.target.value)}
+                        />
+                      </div>
+                    ) : null}
+                    {onlyConversation ? (
+                      <Button size="sm" variant="outline" onClick={() => setOnlyConversation(null)}>
+                        Show all workspaces
+                      </Button>
+                    ) : null}
                   </div>
-                  {onlyConversation ? (
-                    <Button size="sm" variant="outline" onClick={() => setOnlyConversation(null)}>
-                      Show all workspaces
-                    </Button>
-                  ) : null}
-                </div>
+                ) : null}
                 {visible.length === 0 ? (
                   <p className="mx-0.5 text-xs text-dim">
                     {summary.workspaces.length === 0
-                      ? "No workspaces yet."
+                      ? "No workspace yet."
                       : "No workspace matches. Clear the search to see them all."}
                   </p>
                 ) : (

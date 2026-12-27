@@ -66,7 +66,7 @@ function ProfileStep({ controller, onNext }: { controller: UserProfileController
       <Field className="gap-2">
         {/* The step's one question, so it reads larger than a settings label. */}
         <FieldLabel className="text-base font-medium text-foreground" htmlFor="onboarding-name">
-          What should Wisps call you?
+          What should Wisp call you?
         </FieldLabel>
         <Input
           id="onboarding-name"
@@ -79,7 +79,7 @@ function ProfileStep({ controller, onNext }: { controller: UserProfileController
           onChange={(event) => setName(event.target.value)}
         />
         <FieldDescription>
-          Saved on this device and shared with your Wisps. You can add more about yourself later in Settings.
+          Saved on this device and shared with your Wisp. You can add more about yourself later in Settings.
         </FieldDescription>
       </Field>
       {controller.error ? (
@@ -115,7 +115,7 @@ function ServerChoice() {
             ) : (
               <LaptopIcon aria-hidden="true" className="size-4" />
             )}
-            {server ? `Setting up ${server.name}, a Wisp server.` : "Setting up Wisps on this computer."}
+            {server ? `Setting up ${server.name}, a Wisp server.` : "Setting up Wisp on this computer."}
           </p>
           {view.canManage === false ? null : (
             <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
@@ -151,7 +151,7 @@ function Onboarding({
           <StepCount index={index} total={steps.length} />
           <h1 className="m-0 text-lg font-semibold">Choose an AI model</h1>
           <p className="m-0 text-base leading-relaxed text-dim">
-            Wisps need a default model and an API key for its provider before they can respond.
+            Your Wisp needs a default model and an API key for its provider before it can respond.
           </p>
         </header>
         <div className="flex min-h-0 flex-1 flex-col">
@@ -176,7 +176,7 @@ function Onboarding({
           <header className="flex flex-col gap-1">
             <StepCount index={index} total={steps.length} />
             <h1 className="m-0 text-lg font-semibold">Welcome to Wisp</h1>
-            <p className="m-0 text-base leading-relaxed text-dim">Let’s set up the basics before your first Wisp.</p>
+            <p className="m-0 text-base leading-relaxed text-dim">Let’s set up the basics before you start.</p>
           </header>
           <ProfileStep controller={userProfile} onNext={next} />
         </div>
@@ -196,8 +196,8 @@ function Onboarding({
           <StepCount index={index} total={steps.length} />
           <h1 className="m-0 text-lg font-semibold">{name ? `You’re all set, ${name}` : "You’re all set"}</h1>
           <p className="m-0 text-base leading-relaxed text-dim">
-            If you have no Wisps yet, Chief will help you build your team. You can change these choices anytime in
-            Settings.
+            Your Wisp is ready in a single conversation. You can customize its name, soul, workspace, and settings
+            anytime.
           </p>
         </header>
         <div className="flex justify-end">

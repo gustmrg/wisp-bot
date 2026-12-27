@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -178,27 +178,12 @@ function createApi(initialState: ConversationStateView): WispApi {
     updateClaudeCode: vi.fn(async () => ({ ok: true as const, value: CONFIGURED_AI })),
     getConversationState: vi.fn(async () => current()),
     initializeConversations: vi.fn(async () => {
-      state = conversationState(true);
-      return current();
-    }),
-    createWisp: vi.fn(async ({ wisp, notifyOnUpdatesEnabled }) => {
-      const chat: Chat = { ...wispChat(wisp.id), notifyOnUpdatesEnabled };
-      state = {
-        ...state,
-        wisps: { ...state.wisps, [wisp.id]: wisp },
-        chats: { ...state.chats, [chat.id]: chat },
-        statuses: { ...state.statuses, [chat.id]: "idle" },
-      };
+      state = conversationState(true, { atlas });
       return current();
     }),
     updateWisp: vi.fn(async () => current()),
-    deleteWisp: vi.fn(async () => current()),
-    createConversation: vi.fn(async ({ conversation: chat }) => {
-      state = { ...state, chats: { ...state.chats, [chat.id]: chat } };
-      return current();
-    }),
     updateConversation: vi.fn(async () => current()),
-    deleteConversation: vi.fn(async () => current()),
+    dismissMigrationNotice: vi.fn(async () => ({ ok: true as const, value: {} })),
     appendConversationMessage: vi.fn(async ({ conversationId, message }) => {
       const chat = state.chats[conversationId]!;
       const updated = { ...chat, messages: [...chat.messages, message] };
@@ -389,38 +374,31 @@ function createApi(initialState: ConversationStateView): WispApi {
         container: "absent" as const,
       },
     })),
-    getCircleExecution: vi.fn(async () => ({
-      ok: true as const,
-      value: {
-        commands: false,
-        memberIdsWithCommands: [],
-        runtime: { available: false as const, message: "none" },
-      },
-    })),
-    saveCircleExecution: vi.fn(async () => ({
-      ok: true as const,
-      value: {
-        commands: false,
-        memberIdsWithCommands: [],
-        runtime: { available: false as const, message: "none" },
-      },
-    })),
     setWorkspaceQuota: vi.fn(async () => ({
       ok: true as const,
-      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     })),
     setWorkspaceProjectDirectory: vi.fn(async () => ({
       ok: true as const,
-      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     })),
     pickWorkspaceProjectDirectory: vi.fn(async () => ({
       ok: true as const,
-      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     })),
-    getWispSetup: vi.fn(async () => ({
+    addWorkspaceProject: vi.fn(async () => ({
       ok: true as const,
-      value: { maxQuotaBytes: 1024, runtime: { available: false as const, message: "none" } },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     })),
+    pickWorkspaceProject: vi.fn(async () => ({
+      ok: true as const,
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
+    })),
+    removeWorkspaceProject: vi.fn(async () => ({
+      ok: true as const,
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
+    })),
+    openWorkspaceProjectFolder: vi.fn(async () => ({ ok: true as const, value: {} })),
     getStorageSummary: vi.fn(async () => ({
       ok: true as const,
       value: { measuredAt: "", workspaces: [], workspaceBytes: 0, archives: [], archiveBytes: 0, partial: false },
@@ -449,9 +427,6 @@ function createApi(initialState: ConversationStateView): WispApi {
     listSkills: vi.fn(async () => ({ ok: true as const, value: [] })),
     deleteSkill: vi.fn(async () => ({ ok: true as const, value: [] })),
     importSkill: vi.fn(async () => ({ ok: true as const, value: [] })),
-    listWispTemplates: vi.fn(async () => ({ ok: true as const, value: [] })),
-    saveWispTemplate: vi.fn(),
-    deleteWispTemplate: vi.fn(async () => ({ ok: true as const, value: {} })),
     getMemory: vi.fn(async () => ({ ok: true as const, value: { entries: [], usage: [] } })),
     applyMemory: vi.fn(async () => ({ ok: true as const, value: { entries: [], usage: [] } })),
     exportMemory: vi.fn(async () => ({
@@ -520,17 +495,17 @@ function exposeApi(api: WispApi): void {
 }
 
 describe("App", () => {
-  it("renders the empty state after initializing an empty backend", async () => {
+  it("initializes an empty backend and opens the Wisp conversation", async () => {
     const api = createApi(conversationState(false));
     exposeApi(api);
 
     render(<App />);
 
-    expect(await screen.findByText("Create a Wisp to get started.")).toBeVisible();
+    expect(await screen.findByRole("combobox", { name: "Message Atlas" })).toBeVisible();
     expect(api.initializeConversations).toHaveBeenCalledWith();
   });
 
-  it("keeps the opening splash until the Wisps have loaded", async () => {
+  it("keeps the opening splash until the Wisp has loaded", async () => {
     const api = createApi(conversationState(true, { atlas }));
     let finishLoading: () => void = () => undefined;
     const loaded = new Promise<void>((resolve) => {
@@ -552,7 +527,7 @@ describe("App", () => {
 
     finishLoading();
     await waitFor(() => expect(screen.queryByRole("status", { name: "Opening Wisp" })).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: /Atlas/ })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Message Atlas" })).toBeInTheDocument();
   });
 
   it("shows why the backend could not set up a new store", async () => {
@@ -646,33 +621,6 @@ describe("App", () => {
     focus.mockRestore();
   });
 
-  it("keeps the open chat unread when the person marks it so, until they choose it again", async () => {
-    const user = userEvent.setup();
-    const api = createApi(conversationState(true, { atlas }));
-    exposeApi(api);
-    render(<App />);
-    await screen.findByRole("combobox", { name: "Message Atlas" });
-    const list = screen.getByRole("navigation", { name: "Wisps and circles" });
-
-    fireEvent.contextMenu(within(list).getByRole("button", { name: /Atlas/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Mark as unread" }));
-    await waitFor(() => expect(api.markConversationUnread).toHaveBeenCalledWith({ conversationId: "atlas" }));
-    expect(await screen.findByLabelText("Unread activity")).toBeInTheDocument();
-    expect(api.markConversationRead).not.toHaveBeenCalled();
-
-    fireEvent.contextMenu(within(list).getByRole("button", { name: /Atlas/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Pin" }));
-    await waitFor(() =>
-      expect(api.updateConversation).toHaveBeenCalledWith({
-        conversationId: "atlas",
-        changes: { kind: "wisp", pinned: true },
-      }),
-    );
-
-    await user.click(within(list).getByRole("button", { name: /Atlas/ }));
-    await waitFor(() => expect(api.markConversationRead).toHaveBeenCalledWith({ conversationId: "atlas" }));
-  });
-
   it("opens a message search result at that message", async () => {
     const user = userEvent.setup();
     const api = createApi(
@@ -691,7 +639,7 @@ describe("App", () => {
     expect(api.getConversationMessages).toHaveBeenCalledWith({ conversationId: "atlas", page: "latest" });
 
     await user.keyboard("{Control>}k{/Control}");
-    await user.type(await screen.findByRole("textbox", { name: "Search" }), "launch");
+    await user.type(await screen.findByRole("textbox", { name: "Search messages" }), "launch");
     await user.click(await within(screen.getByRole("dialog")).findByRole("button", { name: /launch checklist/ }));
 
     await waitFor(() =>
@@ -709,28 +657,21 @@ describe("App", () => {
     );
   });
 
-  it("keeps desktop settings drafts when reselecting a conversation", async () => {
+  it("keeps Wisp settings and App settings as separate controls", async () => {
     const user = userEvent.setup();
-    const beta = wispChat("beta");
-    exposeApi(createApi(conversationState(true, { atlas, beta })));
+    exposeApi(createApi(conversationState(true, { atlas })));
     render(<App />);
     await screen.findByRole("combobox", { name: "Message Atlas" });
     await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
-    /** Let React commit the lazy panel before inspecting the accessibility tree. */
     await act(() => vi.dynamicImportSettled());
-    // The panel opens straight on the Wisp's settings, with who it is in its header.
     const panel = screen.getByRole("complementary", { name: "Atlas settings" });
-    expect(within(panel).getByRole("heading", { name: "Settings" })).toBeVisible();
+    expect(within(panel).getByRole("heading", { name: "Wisp settings" })).toBeVisible();
     const name = within(panel).getByRole("textbox", { name: "Name" });
-    await user.clear(name);
-    await user.type(name, "Unsaved Atlas name");
-    const list = screen.getByRole("navigation", { name: "Wisps and circles" });
-    await user.click(within(list).getByRole("button", { name: /Atlas/ }));
-    expect(name).toBeVisible();
-    expect(name).toHaveValue("Unsaved Atlas name");
-    await user.click(within(list).getByRole("button", { name: /Beta/ }));
-    expect(screen.getByRole("complementary", { name: "Beta settings" })).toBeVisible();
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Beta");
+    expect(name).toHaveValue("Atlas");
+
+    await user.click(screen.getByRole("button", { name: "Open app settings" }));
+    await act(() => vi.dynamicImportSettled());
+    expect(screen.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
   });
 
   it("points to the releases page when an update cannot auto-install", async () => {
@@ -748,7 +689,7 @@ describe("App", () => {
     exposeApi(api);
     render(<App />);
     await screen.findByRole("combobox", { name: "Message Atlas" });
-    await user.click(screen.getByRole("button", { name: "Open user settings" }));
+    await user.click(screen.getByRole("button", { name: "Open app settings" }));
     await act(() => vi.dynamicImportSettled());
     await user.click(
       within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", {
@@ -817,26 +758,15 @@ function setMobileViewport() {
 }
 
 describe("Mobile workspace", () => {
-  it("opens one screen at a time and keeps a draft across list, details and desktop resizing", async () => {
+  it("opens directly on the conversation and navigates between chat, profile, and details", async () => {
     const resize = setMobileViewport();
     const user = userEvent.setup();
     exposeApi(createApi(conversationState(true, { atlas })));
     render(<App />);
-    const list = await screen.findByRole("navigation", {
-      name: "Wisps and circles",
-    });
-    await waitFor(() => expect(within(list).getByRole("button", { name: /Atlas/ })).toBeVisible());
-    expect(screen.queryByRole("combobox", { name: "Message Atlas" })).not.toBeInTheDocument();
-    await user.click(within(list).getByRole("button", { name: /Atlas/ }));
-    const composer = screen.getByRole("combobox", { name: "Message Atlas" });
-    expect(composer).not.toHaveFocus();
+    const composer = await screen.findByRole("combobox", { name: "Message Atlas" });
+    expect(composer).toBeVisible();
     await user.type(composer, "Keep this draft");
-    await user.click(screen.getByRole("button", { name: "Back to conversations" }));
-    expect(screen.queryByRole("combobox", { name: "Message Atlas" })).not.toBeInTheDocument();
-    await user.click(within(list).getByRole("button", { name: /Atlas/ }));
-    expect(composer).toHaveValue("Keep this draft");
     await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
-    // On a phone the gear opens the Wisp's profile, and Edit its settings.
     expect(await screen.findByRole("region", { name: "Atlas" })).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "Message Atlas" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit" }));
@@ -846,181 +776,27 @@ describe("Mobile workspace", () => {
     await user.click(screen.getByRole("button", { name: "Back to conversation" }));
     expect(composer).toHaveValue("Keep this draft");
     resize(false);
-    expect(list).toBeVisible();
     expect(composer).toBeVisible();
     expect(composer).toHaveValue("Keep this draft");
     resize(true);
-    expect(list).not.toBeVisible();
     expect(composer).toBeVisible();
   });
 
-  it("leaves a reply unread while the list is on screen, and marks it read once the chat opens", async () => {
+  it("navigates app settings sections on mobile", async () => {
     setMobileViewport();
     const user = userEvent.setup();
     const api = createApi(conversationState(true, { atlas }));
-    let emit: (delta: ConversationDelta) => void = () => undefined;
-    api.subscribeToConversationChanges = vi.fn((listener) => {
-      emit = listener;
-      return () => undefined;
-    });
     exposeApi(api);
     render(<App />);
-    const list = await screen.findByRole("navigation", { name: "Wisps and circles" });
-    await waitFor(() => expect(within(list).getByRole("button", { name: /Atlas/ })).toBeVisible());
-    act(() =>
-      emit({
-        chat: chatSummary({ ...atlas, unread: true }),
-        added: [{ id: "reply-1", type: "incoming", text: "Done", status: "complete" }],
-        updated: [],
-      }),
-    );
-    expect(await within(list).findByText("Unread")).toBeInTheDocument();
-    expect(api.markConversationRead).not.toHaveBeenCalled();
-
-    await user.click(within(list).getByRole("button", { name: /Atlas/ }));
-    expect(api.markConversationRead).toHaveBeenCalledWith({ conversationId: "atlas" });
-  });
-
-  it("answers a pending approval from the Approvals tab and opens its conversation", async () => {
-    setMobileViewport();
-    const user = userEvent.setup();
-    const state = conversationState(true, { atlas });
-    state.pendingToolApprovals = [
-      {
-        approvalId: "approval-1",
-        conversationId: "atlas",
-        toolCallId: "tool-1",
-        toolName: "write",
-        category: "create_file",
-        scope: { kind: "workspace_path", display: "notes.txt" },
-        summary: "Create notes.txt",
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      },
-    ];
-    const api = createApi(state);
-    exposeApi(api);
-    render(<App />);
-    const bar = await screen.findByRole("navigation", { name: "Main navigation" });
-    await user.click(await within(bar).findByRole("button", { name: "Approvals, 1 pending" }));
-
-    expect(screen.getByRole("heading", { name: "Approvals" })).toHaveFocus();
-    expect(screen.queryByRole("navigation", { name: "Wisps and circles" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Allow once" }));
-    expect(api.resolveToolApproval).toHaveBeenCalledWith({
-      approvalId: "approval-1",
-      conversationId: "atlas",
-      toolCallId: "tool-1",
-      decision: "allow_once",
-    });
-
-    await user.click(screen.getByRole("button", { name: /Show details/ }));
-    await user.click(screen.getByRole("button", { name: "Open conversation" }));
-    expect(screen.getByRole("combobox", { name: "Message Atlas" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Approvals" })).not.toBeInTheDocument();
-  });
-
-  it("filters real statuses and unread flags, and opens search results as conversations", async () => {
-    setMobileViewport();
-    const user = userEvent.setup();
-    const beta = wispChat("beta");
-    const state = conversationState(true, {
-      atlas: { ...atlas, unread: true },
-      beta,
-    });
-    state.statuses.beta = "working";
-    exposeApi(createApi(state));
-    render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Unread 1" }));
-    const list = screen.getByRole("navigation", { name: "Wisps and circles" });
-    expect(within(list).getAllByRole("button")).toHaveLength(1);
-    expect(within(list).getByRole("button", { name: /Atlas/ })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Active" }));
-    expect(within(list).getByRole("button", { name: /Beta/ })).toHaveTextContent("Working…");
-    expect(within(list).queryByRole("button", { name: /Atlas/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Search conversations" }));
-    await user.type(await screen.findByRole("textbox", { name: "Search" }), "Atlas");
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Atlas/ }));
-    expect(screen.getByRole("combobox", { name: "Message Atlas" })).toBeVisible();
-    expect(list).not.toBeVisible();
-  });
-
-  it("navigates settings sections and opens a newly created Wisp after the backend saves it", async () => {
-    const resize = setMobileViewport();
-    const user = userEvent.setup();
-    const api = createApi(conversationState(true, { atlas }));
-    exposeApi(api);
-    render(<App />);
-    await screen.findByRole("button", { name: /Atlas/ });
-    await user.click(
-      within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("button", { name: "Settings" }),
-    );
+    await screen.findByRole("combobox", { name: "Message Atlas" });
+    await user.click(screen.getByRole("button", { name: "Open app settings" }));
     await user.click(await screen.findByRole("button", { name: "General" }));
     expect(screen.getByRole("combobox", { name: "Theme" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to settings" }));
     expect(screen.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Wisps" }));
-    await user.click(screen.getByRole("button", { name: "Create" }));
-    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Travel Planner");
-    resize(false);
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Travel Planner");
-    resize(true);
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Travel Planner");
-    await user.click(
-      within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Create Wisp",
-      }),
-    );
-    expect(await screen.findByRole("combobox", { name: "Message Travel Planner" })).toBeVisible();
-    expect(api.createWisp).toHaveBeenCalledOnce();
-    expect(api.createWisp).toHaveBeenCalledWith(
-      expect.objectContaining({ wisp: expect.objectContaining({ name: "Travel Planner", role: "", soul: "" }) }),
-    );
+    await user.click(screen.getByRole("button", { name: "Chat" }));
+    expect(screen.getByRole("combobox", { name: "Message Atlas" })).toBeVisible();
   });
-});
-
-it.each([false, true])("preserves later navigation when deletion completes (mobile: %s)", async (mobile) => {
-  setMobileViewport()(mobile);
-  const user = userEvent.setup();
-  const beta = wispChat("beta");
-  const api = createApi(conversationState(true, { atlas, beta }));
-  let finishDelete = () => {};
-  vi.mocked(api.deleteWisp).mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finishDelete = () => resolve({ ok: true, value: conversationState(true, { beta }) });
-      }),
-  );
-  exposeApi(api);
-  render(<App />);
-  const list = await screen.findByRole("navigation", {
-    name: "Wisps and circles",
-  });
-  await user.click(await within(list).findByRole("button", { name: /Atlas/ }));
-  await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
-  if (mobile) {
-    // The profile deletes the Wisp.
-    await user.click(await screen.findByRole("button", { name: "Delete Atlas…" }));
-  } else {
-    // The General tab's actions delete it.
-    await user.click(await screen.findByRole("button", { name: "Delete Wisp" }));
-  }
-  await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
-  await waitFor(() => expect(api.deleteWisp).toHaveBeenCalledOnce());
-  if (mobile) {
-    await user.click(screen.getByRole("button", { name: "Back to conversation" }));
-    await user.click(screen.getByRole("button", { name: "Back to conversations" }));
-  }
-  await user.click(within(list).getByRole("button", { name: /Beta/ }));
-  if (mobile) {
-    await user.click(screen.getByRole("button", { name: "Open Wisp settings" }));
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-  }
-  const name = await screen.findByRole("textbox", { name: "Name" });
-  await user.clear(name);
-  await user.type(name, "Unsaved Beta name");
-  await act(async () => finishDelete());
-  expect(screen.getByRole("complementary", { name: "Beta settings" })).toBeVisible();
-  expect(name).toHaveValue("Unsaved Beta name");
 });
 
 it("opens provider setup from an unconfigured Wisp and preserves its first draft", async () => {
@@ -1055,10 +831,9 @@ describe("Onboarding", () => {
 
     expect(await screen.findByRole("heading", { name: "Welcome to Wisp" })).toBeVisible();
     expect(screen.getByText("Step 1 of 3")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Create Wisp" })).not.toBeInTheDocument();
     const continueButton = screen.getByRole("button", { name: "Continue" });
     expect(continueButton).toBeDisabled();
-    await user.type(screen.getByRole("textbox", { name: "What should Wisps call you?" }), "Ada");
+    await user.type(screen.getByRole("textbox", { name: "What should Wisp call you?" }), "Ada");
     await user.click(continueButton);
     expect(api.saveUserProfile).toHaveBeenCalledWith({ preferredName: "Ada" });
 
@@ -1075,36 +850,8 @@ describe("Onboarding", () => {
 
     expect(await screen.findByRole("heading", { name: "You’re all set, Ada" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Get started" }));
-    // With no Wisps yet, the person starts talking with Chief, who suggests building the team.
-    expect(await screen.findByRole("heading", { name: "Hi, I'm Chief" })).toBeVisible();
-    expect(api.createWisp).toHaveBeenCalledTimes(1);
-    expect(api.createWisp).toHaveBeenCalledWith(
-      expect.objectContaining({
-        wisp: expect.objectContaining({ name: "Chief", role: "Team builder" }),
-        notifyOnUpdatesEnabled: true,
-      }),
-    );
-    expect(await screen.findByRole("button", { name: "Help me build a team of Wisps" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open user settings" })).toHaveTextContent("Ada");
-  });
-
-  it("creates no Chief when the person already has Wisps", async () => {
-    const user = userEvent.setup();
-    const api = createApi(conversationState(true, { atlas: wispChat("atlas") }));
-    api.getUserProfile = async () => ({
-      ok: true,
-      value: { preferredName: "" },
-    });
-    exposeApi(api);
-    render(<App />);
-
-    await user.type(await screen.findByRole("textbox", { name: "What should Wisps call you?" }), "Ada");
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    await user.click(await screen.findByRole("button", { name: "Get started" }));
-    expect(await screen.findByRole("button", { name: "Open user settings" })).toHaveTextContent("Ada");
-    // The workspace has loaded its Wisps, so Chief would have been asked for by now.
-    expect((await screen.findAllByText("Atlas")).length).toBeGreaterThan(0);
-    expect(api.createWisp).not.toHaveBeenCalled();
+    expect(await screen.findByRole("combobox", { name: "Message Atlas" })).toBeVisible();
+    expect(api.initializeConversations).toHaveBeenCalledOnce();
   });
 
   it("only asks for what is missing", async () => {
@@ -1118,7 +865,7 @@ describe("Onboarding", () => {
     render(<App />);
 
     expect(await screen.findByText("Step 1 of 2")).toBeVisible();
-    await user.type(screen.getByRole("textbox", { name: "What should Wisps call you?" }), "Ada");
+    await user.type(screen.getByRole("textbox", { name: "What should Wisp call you?" }), "Ada");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { name: "You’re all set, Ada" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Choose an AI model" })).not.toBeInTheDocument();
@@ -1148,6 +895,6 @@ describe("Onboarding", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Settings are unreadable.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Create a Wisp to get started.")).toBeVisible();
+    expect(await screen.findByRole("combobox", { name: "Message Atlas" })).toBeVisible();
   });
 });

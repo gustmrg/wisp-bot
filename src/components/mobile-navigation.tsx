@@ -1,49 +1,26 @@
 import type { ReactNode } from "react";
-import { MessageCircleIcon, SettingsIcon, ShieldAlertIcon, type LucideIcon } from "lucide-react";
+import { MessageCircleIcon, SettingsIcon, type LucideIcon } from "lucide-react";
 
 interface MobileNavigationProps {
-  current: "wisps" | "approvals" | "settings" | "team";
+  current: "chat" | "settings";
   onConversations: () => void;
-  /** Without it the Approvals tab is left out, as in component tests that do not need it. */
-  onApprovals?: () => void;
   onSettings: () => void;
   unreadCount?: number;
-  approvalCount?: number;
 }
 
-/** The mobile bottom bar: Wisps, Approvals, and Settings. */
-export function MobileNavigation({
-  current,
-  onConversations,
-  onApprovals,
-  onSettings,
-  unreadCount = 0,
-  approvalCount = 0,
-}: MobileNavigationProps) {
-  // The current tab is as wide as the longest name, so the bar keeps its size on every tab.
-  const widest = ["Wisps", ...(onApprovals ? ["Approvals"] : []), "Settings"].reduce((a, b) =>
-    b.length > a.length ? b : a,
-  );
+/** The mobile bottom bar: Chat and Settings. */
+export function MobileNavigation({ current, onConversations, onSettings, unreadCount = 0 }: MobileNavigationProps) {
+  const widest = "Settings";
   return (
     <nav className="mobile-navigation" aria-label="Main navigation">
       <Tab
         icon={MessageCircleIcon}
-        label="Wisps"
+        label="Chat"
         widest={widest}
-        current={current === "wisps"}
+        current={current === "chat"}
         onClick={onConversations}
         badge={badge(unreadCount, "unread")}
       />
-      {onApprovals ? (
-        <Tab
-          icon={ShieldAlertIcon}
-          label="Approvals"
-          widest={widest}
-          current={current === "approvals"}
-          onClick={onApprovals}
-          badge={badge(approvalCount, "pending", "warning")}
-        />
-      ) : null}
       <Tab icon={SettingsIcon} label="Settings" widest={widest} current={current === "settings"} onClick={onSettings} />
     </nav>
   );

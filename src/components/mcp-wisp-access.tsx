@@ -148,17 +148,17 @@ export function McpWispAccessPanel({
   return (
     <SettingsGroup label="Wisp access">
       {wisps.length === 0 ? (
-        <p className="text-dim">Create a Wisp to give it access to {server.name}.</p>
+        <p className="text-dim">Your Wisp is not ready yet.</p>
       ) : (
         <div className="flex flex-col gap-3">
           {!available ? (
             <p className="text-dim">
               {server.enabled
-                ? "Sign in to this connection before giving Wisps access."
-                : "Enable this connection before giving Wisps access. Wisps keep their access while it is disabled."}
+                ? "Sign in to this connection before giving your Wisp access."
+                : "Enable this connection before giving your Wisp access. Existing access is kept while it is disabled."}
             </p>
           ) : !server.tools.length ? (
-            <p className="text-dim">No tools discovered yet. Use Refresh tools so Wisps with access can use them.</p>
+            <p className="text-dim">No tools discovered yet. Use Refresh tools so your Wisp can use them.</p>
           ) : null}
           <div className="divide-y divide-border rounded-[10px] bg-popover px-3">
             {wisps.map((wisp) => {

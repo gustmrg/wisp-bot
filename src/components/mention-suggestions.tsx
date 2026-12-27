@@ -10,8 +10,6 @@ import {
   type RefObject,
 } from "react";
 
-import type { Wisp } from "@/chat-data";
-import { WispAvatar } from "@/components/chat-avatar";
 import { cn } from "@/lib/utils";
 import { fileMentionText } from "../../shared/file-mentions";
 
@@ -40,27 +38,7 @@ export interface MentionSuggestion {
   content: ReactNode;
 }
 
-const MAX_SUGGESTIONS = 8;
-
-/** A circle's members whose name starts with what follows the `@`. */
-export function memberSuggestions(members: ReadonlyArray<Wisp>, query: string): MentionSuggestion[] {
-  return members
-    .filter(({ name }) => name.toLowerCase().startsWith(query.toLowerCase()))
-    .slice(0, MAX_SUGGESTIONS)
-    .map((member) => ({
-      key: member.id,
-      text: member.name,
-      content: (
-        <>
-          <WispAvatar wisp={member} size="sm" />
-          <span className="min-w-0 truncate">{member.name}</span>
-          {member.role ? <small className="min-w-0 truncate text-faint">{member.role}</small> : null}
-        </>
-      ),
-    }));
-}
-
-/** Workspace files found for what follows the `@`, already in the order to offer them. */
+/** Workspace files and authorized project folders found for what follows the `@`. */
 export function fileSuggestions(paths: ReadonlyArray<string>): MentionSuggestion[] {
   return paths.map((path) => {
     const name = baseName(path);

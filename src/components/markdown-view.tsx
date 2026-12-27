@@ -5,7 +5,6 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
 import { cn } from "@/lib/utils";
-import { MENTION_ATTRIBUTE, remarkWispMentions, WispMention, type WispMentions } from "@/components/wisp-mention";
 
 const markdownComponents: Components = {
   // The main process opens new-window links in the system browser (web and mail links only).
@@ -175,34 +174,18 @@ const MarkdownBlock = memo(function MarkdownBlock({
 });
 
 /**
- * Renders Markdown; given a circle's `mentions`, its prose's `@` mentions of members are set apart.
- * Completed top-level blocks are memoized independently so streaming deltas only re-parse the last block.
+ * Renders Markdown; completed top-level blocks are memoized independently so
+ * streaming deltas only re-parse the last block.
  */
-const MarkdownView = memo(function MarkdownView({ text, mentions }: { text: string; mentions?: WispMentions }) {
-  const { plugins, components } = useMemo(() => {
-    if (!mentions?.members.length) return { plugins: DEFAULT_PLUGINS, components: markdownComponents };
-    const withMentions: Components = {
-      ...markdownComponents,
-      span: ({ node: _node, ...props }) => {
-        const memberId = (props as Record<string, unknown>)[MENTION_ATTRIBUTE];
-        if (typeof memberId !== "string") return <span {...props} />;
-        return (
-          <WispMention memberId={memberId} mentions={mentions}>
-            {props.children}
-          </WispMention>
-        );
-      },
-    };
-    return { plugins: [remarkGfm, remarkBreaks, remarkWispMentions(mentions.members)], components: withMentions };
-  }, [mentions]);
+const MarkdownView = memo(function MarkdownView({ text }: { text: string }) {
   const blocks = useMemo(() => splitMarkdownBlocks(text), [text]);
   if (blocks.length === 1) {
-    return <MarkdownBlock text={blocks[0]!} plugins={plugins} components={components} />;
+    return <MarkdownBlock text={blocks[0]!} plugins={DEFAULT_PLUGINS} components={markdownComponents} />;
   }
   return (
     <>
       {blocks.map((block, index) => (
-        <MarkdownBlock key={index} text={block} plugins={plugins} components={components} />
+        <MarkdownBlock key={index} text={block} plugins={DEFAULT_PLUGINS} components={markdownComponents} />
       ))}
     </>
   );

@@ -222,13 +222,11 @@ export function NotificationSettingsSection({
           <SettingsCard>
             <SettingsRow>
               <SettingsRowCopy>
-                <SettingsRowTitle>Mute the open conversation</SettingsRowTitle>
-                <SettingsRowDescription>
-                  While this window is in focus, skip sounds for the conversation you're viewing.
-                </SettingsRowDescription>
+                <SettingsRowTitle>Mute while app is focused</SettingsRowTitle>
+                <SettingsRowDescription>Skip sounds while this window is open and in focus.</SettingsRowDescription>
               </SettingsRowCopy>
               <PreferenceSwitch
-                label="Mute the open conversation"
+                label="Mute while app is focused"
                 checked={preferences.muteActiveConversation}
                 disabled={!preferences.notificationSounds}
                 onChange={() =>
@@ -238,7 +236,7 @@ export function NotificationSettingsSection({
             </SettingsRow>
           </SettingsCard>
           <p className="mx-0.5 mt-[7px] text-dim text-xs leading-[1.45]">
-            Wisps with notifications off stay silent.
+            When notifications are off in Wisp settings, sounds and alerts stay silent.
             {systemNotifications ? " If none show up, check your system's settings." : null}
           </p>
         </SettingsGroup>

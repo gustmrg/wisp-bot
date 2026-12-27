@@ -56,7 +56,6 @@ function renderProfile(overrides: Partial<Parameters<typeof WispProfile>[0]> = {
     onBack: vi.fn(),
     onOpenSection: vi.fn(),
     onChangeNotifications: vi.fn(),
-    onDelete: vi.fn(),
     ...overrides,
   };
   render(<WispProfile {...props} />);
@@ -87,14 +86,10 @@ describe("WispProfile", () => {
     expect(props.onOpenSection).toHaveBeenLastCalledWith("execution");
   });
 
-  it("turns notifications off from the profile, and deletes only after confirmation", async () => {
+  it("turns notifications off from the profile", async () => {
     const user = userEvent.setup();
     const props = renderProfile();
     await user.click(screen.getByRole("switch", { name: "Notifications" }));
     expect(props.onChangeNotifications).toHaveBeenCalledWith(false);
-    await user.click(screen.getByRole("button", { name: "Delete Atlas…" }));
-    expect(props.onDelete).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
-    expect(props.onDelete).toHaveBeenCalledOnce();
   });
 });
