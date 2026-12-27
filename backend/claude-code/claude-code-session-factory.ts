@@ -11,12 +11,7 @@ import { CONTEXT_SETTINGS_FILE, loadContextSettings, saveContextSettings } from 
 import type { ConversationAgentContext } from "../conversation-agent.js";
 import type { HistorySearch } from "../conversation-transcript.js";
 import type { RuntimeSession } from "../runtime-session.js";
-import {
-  defaultToolRevision,
-  type ConsultationSessionSpec,
-  type JobSessionSpec,
-  type WispSessionBuilder,
-} from "../wisp-session-plan.js";
+import { defaultToolRevision, type JobSessionSpec, type WispSessionBuilder } from "../wisp-session-plan.js";
 import type { ClaudeCodeActivity } from "./claude-code-activity.js";
 import { ClaudeCodeJobSession } from "./claude-code-job-session.js";
 import {
@@ -205,33 +200,12 @@ export class ClaudeCodeSessionFactory {
     });
   }
 
-  /**
-   * One `ask_wisp` consultation: the Wisp's identity, memory, skills,
-   * workspace, and integrations, without `ask_wisp`, `manage_wisp`, or job tools,
-   * in a Claude Code process that keeps no session.
-   */
-  async createConsultationSession(
-    context: ConversationAgentContext,
-    selection: ModelSelection,
-    consultation: ConsultationSessionSpec,
-  ): Promise<ClaudeCodeJobSession> {
-    const prepared = await this.prepare(context, selection, { consultation });
-    const effort = claudeCodeEffort(selection.thinkingLevel ?? "off");
-    return new ClaudeCodeJobSession({
-      query: prepared.query,
-      ...(this.options.activity ? { activity: this.options.activity } : {}),
-      toolNames: prepared.toolNames,
-      queryOptions: () =>
-        prepared.queryOptions({ model: prepared.model.id, ...(effort ? { effort } : {}), session: null }),
-    });
-  }
-
   private async prepare(
     context: ConversationAgentContext,
     selection: ModelSelection,
-    mode: { job?: JobSessionSpec; consultation?: ConsultationSessionSpec } = {},
+    mode: { job?: JobSessionSpec } = {},
   ): Promise<Prepared> {
-    const { job, consultation } = mode;
+    const { job } = mode;
     const status = await this.options.status.refresh();
     const unavailable = claudeCodeUnavailableMessage(status);
     const executable = this.options.status.executable();
@@ -239,13 +213,10 @@ export class ClaudeCodeSessionFactory {
       throw new WispBackendError("configuration_required", unavailable ?? claudeCodeUnavailableMessage(undefined)!);
     }
     const model = this.resolveModel(selection);
-    const plan = consultation
-      ? await this.options.builder.plan(context, job, { consultation })
-      : await this.options.builder.plan(context, job);
+    const plan = await this.options.builder.plan(context, job);
     const searchesWithClaude = () => this.options.webSearch?.(context.wispId) ?? false;
     const tools = await this.options.builder.tools(context, plan, {
       ...(job ? { job } : {}),
-      ...(consultation ? { consultation } : {}),
       searchHistory: (request) => this.options.searchHistory?.(context, request),
       runtimeTools: () => (searchesWithClaude() ? [WEB_SEARCH_METADATA.name] : []),
     });

@@ -30,13 +30,9 @@
  * watches or does. It always asks: approving the card authorizes the
  * trigger's tools for its unattended event runs.
  *
- * "manage_wisp" creates, changes or deletes another Wisp or circle.
- * It always asks: a soul becomes another agent's standing
- * instructions, and deleting a Wisp removes its conversation.
- *
- * "consult_wisp" sends a consultation request to another Wisp via ask_wisp.
- * It always asks and never accepts lasting decisions, preventing silent
- * lateral privilege escalation to another Wisp's capabilities.
+ * "directory_access" requests access to an external folder outside the Wisp's
+ * managed workspace. It always asks: the person can allow it for the current
+ * topic, always allow it (saving it as an authorized project folder), or deny.
  */
 export type ToolActionCategory =
   | "read"
@@ -49,8 +45,7 @@ export type ToolActionCategory =
   | "save_memory"
   | "schedule_job"
   | "manage_trigger"
-  | "manage_wisp"
-  | "consult_wisp"
+  | "directory_access"
   | "host_command"
   | "container_command"
   | "browser"
@@ -218,6 +213,7 @@ export interface ToolApprovalRequest {
   scope: {
     kind:
       | "workspace_path"
+      | "directory"
       | "integration"
       | "skill"
       | "memory"
@@ -225,8 +221,7 @@ export interface ToolApprovalRequest {
       | "container"
       | "browser"
       | "job"
-      | "trigger"
-      | "wisp";
+      | "trigger";
     display: string;
   };
   summary: string;
@@ -234,8 +229,6 @@ export interface ToolApprovalRequest {
   job?: JobApprovalDetails;
   /** What a trigger will watch and do, shown for trigger approvals. */
   trigger?: TriggerApprovalDetails;
-  /** The Wisp to create, change or delete, shown for Wisp approvals. */
-  wisp?: WispApprovalDetails;
   /** Exact content to review, shown for skill and memory changes; bounded and stripped of control characters. */
   preview?: string;
   /** The fields a sign-in card asks for, in order; only for browser_credential. */
@@ -246,6 +239,8 @@ export interface ToolApprovalRequest {
   alwaysAllowIntegration?: boolean;
   /** A browser form on a known site, so the card offers "Always allow on" it for this Wisp. */
   alwaysAllowSite?: boolean;
+  /** An external directory request, so the card offers "Allow for this topic" and "Always allow folder". */
+  alwaysAllowDirectory?: boolean;
   expiresAt: string;
 }
 
@@ -277,37 +272,6 @@ export interface TriggerApprovalDetails {
   skills: ReadonlyArray<string>;
   /** Tool names; the card shows their labels. */
   tools: ReadonlyArray<string>;
-}
-
-/** A Wisp or circle as its approval card shows it. */
-export interface WispApprovalDetails {
-  /** Absent means "wisp", matching servers before circle management tools. */
-  target?: "wisp" | "circle";
-  action: "create" | "update" | "delete";
-  /** The Wisp's or circle's name; for an update, its name before the change. */
-  name: string;
-  /** Fields set by a create or changed by an update; a delete has none. */
-  changes?: {
-    name?: string;
-    role?: string;
-    soul?: string;
-    color?: string;
-    body?: string;
-    /** Whether memory is on or off. */
-    memory?: "on" | "off";
-    /** Human-readable model summary, or "App default". */
-    model?: string;
-    /** Human-readable fallback model summary, "App default", or "None". */
-    fallback?: string;
-    /** Circle description. */
-    description?: string;
-    /** Circle member names in order (lead first). */
-    members?: ReadonlyArray<string>;
-    /** Circle lead name. */
-    lead?: string;
-    /** Circle responder mode: "lead" or "auto". */
-    responder?: "lead" | "auto";
-  };
 }
 
 /**

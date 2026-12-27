@@ -1,3 +1,6 @@
+import { appendFile, mkdir } from "node:fs/promises";
+import path from "node:path";
+
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent" with { "resolution-mode": "import" };
 
 import type { ModelSelection } from "../shared/contracts.js";
@@ -5,6 +8,19 @@ import type { TranscriptionCache, TranscriptionKey } from "./transcription-cache
 
 /** Session entry recording one call to an auxiliary model; images, prompts, and answers are never stored. */
 export const AUXILIARY_USAGE_ENTRY = "wisp:auxiliary-usage";
+const AUXILIARY_USAGE_FILE = "usage.jsonl";
+
+/** Appends one auxiliary model call's token usage to `usage.jsonl` in `directory`. */
+export async function appendAuxiliaryUsage(directory: string, entry: AuxiliaryUsageEntry): Promise<void> {
+  await mkdir(directory, { recursive: true });
+  const line = {
+    type: "custom",
+    customType: AUXILIARY_USAGE_ENTRY,
+    data: entry,
+    timestamp: new Date().toISOString(),
+  };
+  await appendFile(path.join(directory, AUXILIARY_USAGE_FILE), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+}
 /** Raise when the prompt changes, so cached transcriptions from the old prompt are not reused. */
 export const TRANSCRIPTION_PROMPT_VERSION = 1;
 /** Most images or pages one read sends to the auxiliary model. */

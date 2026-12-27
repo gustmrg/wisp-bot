@@ -164,17 +164,6 @@ describe("MessageQueue", () => {
     await second.close();
   });
 
-  it("removes a Wisp's waiting messages with the Wisp", async () => {
-    const harness = await setupMessaging({ model: null });
-    await harness.service.createWisp(newWisp("two"), { notifyOnUpdatesEnabled: true });
-    await harness.queue.enqueue("two", "Never sent");
-    await harness.service.deleteWisp("two");
-
-    expect(harness.removed).toHaveBeenCalled();
-    await vi.waitFor(() => expect(harness.queueViews.at(-1)).toEqual({ messages: [] }));
-    await harness.close();
-  });
-
   describe("follow-ups", () => {
     async function working() {
       const harness = await setupMessaging({ latencyMs: 1_000, steering: true });

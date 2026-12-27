@@ -178,16 +178,16 @@ function rawRequest(server: WispServer, headers: Record<string, string>): Promis
   });
 }
 
-async function setUpWisp(server: WispServer, credentials: DeviceCredentials): Promise<void> {
+async function setUpWisp(server: WispServer, credentials: DeviceCredentials): Promise<string> {
   expect(
     await rpc(server, credentials, "saveAiSettings", {
       selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
       apiKey: "test-key",
     }),
   ).toMatchObject({ ok: true });
-  expect(await rpc(server, credentials, "createWisp", { wisp: atlas, notifyOnUpdatesEnabled: true })).toMatchObject({
-    ok: true,
-  });
+  const initialized = await rpc<{ chats: Record<string, unknown> }>(server, credentials, "initializeConversations");
+  expect(initialized).toMatchObject({ ok: true });
+  return initialized.ok ? Object.keys(initialized.value.chats)[0]! : "";
 }
 
 describe("Wisp server", () => {
@@ -243,8 +243,8 @@ describe("Wisp server", () => {
     expect(descriptor).toMatchObject({ protocolVersion: 2, serverId: harness.server.serverId, version: "1.2.3" });
     expect(descriptor.operations).toEqual(
       expect.arrayContaining([
-        "createWisp",
-        "createConversation",
+        "initializeConversations",
+        "updateWisp",
         "sendMessage",
         "getMcpSettings",
         "transcribeAudio",
@@ -261,16 +261,16 @@ describe("Wisp server", () => {
     const harness = await start();
     const laptop = await pair(harness, "Laptop");
     const phone = await pair(harness, "Phone");
-    await setUpWisp(harness.server, laptop);
+    const wispId = await setUpWisp(harness.server, laptop);
     const laptopEvents = await openEvents(harness.server, laptop);
     const phoneEvents = await openEvents(harness.server, phone);
 
-    expect(await rpc(harness.server, laptop, "startConversation", { conversationId: "atlas" })).toEqual({
+    expect(await rpc(harness.server, laptop, "startConversation", { conversationId: wispId })).toEqual({
       ok: true,
       value: {},
     });
     expect(
-      await rpc(harness.server, laptop, "sendMessage", { conversationId: "atlas", requestId: "request-1", text: "Hi" }),
+      await rpc(harness.server, laptop, "sendMessage", { conversationId: wispId, requestId: "request-1", text: "Hi" }),
     ).toEqual({ ok: true, value: {} });
 
     for (const stream of [laptopEvents, phoneEvents]) {
@@ -281,13 +281,13 @@ describe("Wisp server", () => {
       await stream.waitFor((event) => event.type === "conversationChanged");
     }
     const page = await rpc<{ messages: Array<{ type: string }> }>(harness.server, phone, "getConversationMessages", {
-      conversationId: "atlas",
+      conversationId: wispId,
       page: "latest",
     });
     expect(page.ok && page.value.messages.some((message) => message.type === "incoming")).toBe(true);
     // Retrying a request whose answer was lost never runs it twice.
     expect(
-      await rpc(harness.server, laptop, "sendMessage", { conversationId: "atlas", requestId: "request-1", text: "Hi" }),
+      await rpc(harness.server, laptop, "sendMessage", { conversationId: wispId, requestId: "request-1", text: "Hi" }),
     ).toMatchObject({
       ok: false,
       error: { code: "invalid_request", message: expect.stringMatching(/already been accepted/) },
@@ -298,10 +298,10 @@ describe("Wisp server", () => {
     const harness = await start(undefined, { webhooks: { host: "127.0.0.1", port: 0 } });
     const { server } = harness;
     const laptop = await pair(harness, "Laptop");
-    await setUpWisp(server, laptop);
+    const wispId = await setUpWisp(server, laptop);
     const phoneEvents = await openEvents(server, await pair(harness, "Phone"));
     const { id: triggerId } = await server.runtime.triggers.create({
-      conversationId: "atlas",
+      conversationId: wispId,
       title: "Form replies",
       pluginId: "webhook",
       triggerId: "webhook_received",
@@ -336,7 +336,7 @@ describe("Wisp server", () => {
       phoneEvents.events,
       await rpc(server, laptop, "getTriggers"),
       await rpc(server, laptop, "getTriggerRuns", { triggerId }),
-      await rpc(server, laptop, "getConversationMessages", { conversationId: "atlas", page: "latest" }),
+      await rpc(server, laptop, "getConversationMessages", { conversationId: wispId, page: "latest" }),
     ];
     expect(JSON.stringify(read)).not.toContain(secret);
 
@@ -348,14 +348,14 @@ describe("Wisp server", () => {
   it("calls a Wisp over a WebSocket and keeps what was said in its conversation", async () => {
     const harness = await start();
     const credentials = await pair(harness);
-    await setUpWisp(harness.server, credentials);
+    const wispId = await setUpWisp(harness.server, credentials);
     expect(await rpc(harness.server, credentials, "saveCallCredential", { apiKey: "test-key" })).toMatchObject({
       ok: true,
       value: { calls: { credentialConfigured: true } },
     });
-    await rpc(harness.server, credentials, "startConversation", { conversationId: "atlas" });
+    await rpc(harness.server, credentials, "startConversation", { conversationId: wispId });
 
-    const socket = new WebSocket(`${harness.server.url.replace("http", "ws")}/api/v1/call?conversationId=atlas`, {
+    const socket = new WebSocket(`${harness.server.url.replace("http", "ws")}/api/v1/call?conversationId=${wispId}`, {
       headers: { Authorization: `Bearer ${credentials.accessToken}` },
     });
     const events: CallServerEvent[] = [];
@@ -383,7 +383,7 @@ describe("Wisp server", () => {
     expect(frames.length).toBeGreaterThan(0);
     expect(frames[0]!.readUInt32LE(0)).toBe(1);
     const page = await rpc<{ messages: TextMessage[] }>(harness.server, credentials, "getConversationMessages", {
-      conversationId: "atlas",
+      conversationId: wispId,
       page: "latest",
     });
     expect(page.ok && page.value.messages.find((message) => message.type === "outgoing")).toMatchObject({
@@ -399,33 +399,33 @@ describe("Wisp server", () => {
     const harness = await start();
     const laptop = await pair(harness, "Laptop");
     const phone = await pair(harness, "Phone");
-    await setUpWisp(harness.server, laptop);
+    const wispId = await setUpWisp(harness.server, laptop);
 
     expect(
       await rpc(harness.server, phone, "updateConversation", {
-        conversationId: "atlas",
+        conversationId: wispId,
         changes: { kind: "wisp", pinned: true },
       }),
     ).toMatchObject({ ok: true });
-    expect(await rpc(harness.server, phone, "markConversationUnread", { conversationId: "atlas" })).toMatchObject({
+    expect(await rpc(harness.server, phone, "markConversationUnread", { conversationId: wispId })).toMatchObject({
       ok: true,
-      value: { chat: { id: "atlas", unread: true, pinned: true } },
+      value: { chat: { id: wispId, unread: true, pinned: true } },
     });
 
     expect(await rpc(harness.server, laptop, "getConversationState")).toMatchObject({
       ok: true,
-      value: { chats: { atlas: { unread: true, pinned: true } } },
+      value: { chats: { [wispId]: { unread: true, pinned: true } } },
     });
   });
 
   it("replays missed events after a reconnect and asks stale clients to resync", async () => {
     const harness = await start();
     const credentials = await pair(harness);
-    await setUpWisp(harness.server, credentials);
+    const wispId = await setUpWisp(harness.server, credentials);
     const first = await openEvents(harness.server, credentials);
-    await rpc(harness.server, credentials, "updateWisp", { wispId: "atlas", changes: { name: "A" } });
-    await rpc(harness.server, credentials, "markConversationRead", { conversationId: "atlas" });
-    await rpc(harness.server, credentials, "sendMessage", { conversationId: "atlas", requestId: "r1", text: "Hi" });
+    await rpc(harness.server, credentials, "updateWisp", { wispId, changes: { name: "A" } });
+    await rpc(harness.server, credentials, "markConversationRead", { conversationId: wispId });
+    await rpc(harness.server, credentials, "sendMessage", { conversationId: wispId, requestId: "r1", text: "Hi" });
     const seen = await first.waitFor((event) => event.type === "agentEvent");
 
     const resumed = await openEvents(harness.server, credentials, seen.id);
@@ -472,7 +472,7 @@ describe("Wisp server", () => {
   it("keeps an event stream open when the access token expires, and refreshes for new requests", async () => {
     const harness = await start();
     const credentials = await pair(harness);
-    await setUpWisp(harness.server, credentials);
+    const wispId = await setUpWisp(harness.server, credentials);
     const stream = await openEvents(harness.server, credentials);
     harness.advance(16 * 60_000);
     expect((await post(harness.server, "/api/v1/rpc/getConversationState", {}, credentials.accessToken)).status).toBe(
@@ -483,7 +483,7 @@ describe("Wisp server", () => {
         value: DeviceCredentials;
       }
     ).value;
-    await rpc(harness.server, refreshed, "sendMessage", { conversationId: "atlas", requestId: "r1", text: "Hi" });
+    await rpc(harness.server, refreshed, "sendMessage", { conversationId: wispId, requestId: "r1", text: "Hi" });
     await stream.waitFor((event) => event.type === "agentEvent");
     expect(stream.ended()).toBe(false);
   });
@@ -508,7 +508,7 @@ describe("Wisp server", () => {
   it("carries recorded audio and reports what a server host cannot do", async () => {
     const harness = await start();
     const credentials = await pair(harness);
-    await setUpWisp(harness.server, credentials);
+    const wispId = await setUpWisp(harness.server, credentials);
     await rpc(harness.server, credentials, "saveVoiceCredential", { providerId: "groq", apiKey: "test-key" });
     expect(
       await rpc(harness.server, credentials, "transcribeAudio", {
@@ -526,7 +526,7 @@ describe("Wisp server", () => {
       ok: true,
       value: { providers: expect.arrayContaining([{ id: "groq", name: "Groq", credentialConfigured: false }]) },
     });
-    expect(await rpc(harness.server, credentials, "openWorkspaceFolder", { conversationId: "atlas" })).toMatchObject({
+    expect(await rpc(harness.server, credentials, "openWorkspaceFolder", { conversationId: wispId })).toMatchObject({
       ok: false,
       error: { code: "unsupported" },
     });
@@ -542,7 +542,7 @@ describe("Wisp server", () => {
   it("owns its data directory exclusively and keeps state across restarts", async () => {
     const first = await start();
     const credentials = await pair(first);
-    await setUpWisp(first.server, credentials);
+    const wispId = await setUpWisp(first.server, credentials);
     await expect(start({ directory: first.directory, key: first.key })).rejects.toThrow(/already using/);
     await first.server.close();
 
@@ -557,7 +557,7 @@ describe("Wisp server", () => {
       }
     ).value;
     const state = await rpc<{ chats: Record<string, Chat> }>(second.server, refreshed, "getConversationState");
-    expect(state.ok && Object.keys(state.value.chats)).toEqual(["atlas"]);
+    expect(state.ok && Object.keys(state.value.chats)).toEqual([wispId]);
     expect(await rpc(second.server, refreshed, "getAiSettings")).toMatchObject({
       ok: true,
       value: { selection: { providerId: "openrouter" } },
@@ -638,7 +638,7 @@ describe("Wisp server", () => {
     ).toBe(401);
 
     const credentials = await pair(harness, "Monitor");
-    await setUpWisp(harness.server, credentials);
+    const wispId = await setUpWisp(harness.server, credentials);
 
     const readSummary = async (): Promise<ServerSummary> => {
       const response = await fetch(`${harness.server.url}/api/v1/summary`, {
@@ -666,14 +666,14 @@ describe("Wisp server", () => {
     // Uptime follows the server clock, and active streams + unread + pending approvals update live.
     harness.advance(65_000);
     const stream = await openEvents(harness.server, credentials);
-    await rpc(harness.server, credentials, "markConversationUnread", { conversationId: "atlas" });
+    await rpc(harness.server, credentials, "markConversationUnread", { conversationId: wispId });
 
     const abortApproval = new AbortController();
     const pendingApproval = harness.server.runtime.toolAuthorization
       .authorize(
         {
-          conversationId: "atlas",
-          wispId: "atlas",
+          conversationId: wispId,
+          wispId,
           toolCallId: "tc-1",
           toolName: "linear_update_issue",
           category: "external_write",
@@ -694,19 +694,19 @@ describe("Wisp server", () => {
 
     abortApproval.abort();
     await pendingApproval;
-    await rpc(harness.server, credentials, "markConversationRead", { conversationId: "atlas" });
+    await rpc(harness.server, credentials, "markConversationRead", { conversationId: wispId });
 
     // Working Wisp count rises during a turn and drops to 0 when the turn finishes.
-    await rpc(harness.server, credentials, "sendMessage", { conversationId: "atlas", requestId: "sum-1", text: "Hi" });
+    await rpc(harness.server, credentials, "sendMessage", { conversationId: wispId, requestId: "sum-1", text: "Hi" });
     await waitUntil(
-      () => harness.server.runtime.registry.statuses().atlas === "working",
-      "atlas to enter working status",
+      () => harness.server.runtime.registry.statuses()[wispId] === "working",
+      "wisp to enter working status",
     );
     expect((await readSummary()).workingWisps).toBe(1);
     await stream.waitFor(
       (event) => event.type === "agentEvent" && (event.data as { type: string }).type === "assistant_message_completed",
     );
-    await waitUntil(() => harness.server.runtime.registry.statuses().atlas !== "working", "atlas to become idle");
+    await waitUntil(() => harness.server.runtime.registry.statuses()[wispId] !== "working", "wisp to become idle");
     expect((await readSummary()).workingWisps).toBe(0);
 
     // Browser session cookie also authenticates GET /api/v1/summary.

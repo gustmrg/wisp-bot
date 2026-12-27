@@ -62,7 +62,14 @@ import {
   validateConversationGraph,
 } from "./conversation-normalizer.js";
 import { CONTEXT_SETTINGS_FILE } from "./context-session.js";
-import { ConversationStore, type StoredPageRequest } from "./conversation-store.js";
+import {
+  SINGLE_WISP_MIGRATED_KEY,
+  SINGLE_WISP_MIGRATION_NOTICE_KEY,
+  runSingleWispMigration,
+} from "./single-wisp-migration.js";
+import type { SingleWispMigrationNotice } from "../shared/conversations.js";
+import type { WorkspaceProject } from "../shared/workspace.js";
+import { ConversationStore, type ConversationProjectRecord, type StoredPageRequest } from "./conversation-store.js";
 import { normalizeJob, normalizeJobRun } from "./job-records.js";
 import { splitLegacyChat } from "./legacy-conversations.js";
 import { normalizeTrigger, normalizeTriggerEvent, normalizeTriggerRun } from "./trigger-records.js";
@@ -213,6 +220,8 @@ export class ConversationRepository {
   private memory: MemoryStore | undefined;
   private searchWorker: MessageSearchWorker | undefined;
   private recoveredCorruptState = false;
+  private migratedSingleWispGrants = false;
+  private migrationNotice: SingleWispMigrationNotice | undefined;
   private mutation = Promise.resolve();
 
   constructor(options: ConversationRepositoryOptions) {
@@ -281,6 +290,30 @@ export class ConversationRepository {
     }
     // Memory from a newer version stops the start here, rather than at a Wisp's first turn.
     await this.importLegacyMemory();
+    const memory = await this.openMemory();
+    const migration = await runSingleWispMigration({
+      dataDirectory: this.dataDirectory,
+      workspaceRoot: this.workspaceRoot,
+      configRoot: this.configRoot,
+      sessionRoot: this.sessionRoot,
+      deletedRoot: this.deletedRoot,
+      store,
+      memory,
+      wisps: this.state.wisps,
+      conversations: this.state.conversations,
+      now: this.now,
+      createId: this.createId,
+    });
+    this.migrationNotice = migration.notice;
+    this.migratedSingleWispGrants = migration.grantsChanged;
+    if (migration.migrated) {
+      this.state = {
+        initialized: this.state.initialized || Object.keys(migration.wisps).length > 0,
+        wisps: migration.wisps,
+        conversations: migration.conversations,
+      };
+      await this.ensureAllDirectories();
+    }
   }
 
   /**
@@ -521,6 +554,68 @@ export class ConversationRepository {
     return this.recoveredCorruptState;
   }
 
+  didMigrateSingleWispGrants(): boolean {
+    return this.migratedSingleWispGrants;
+  }
+
+  getMigrationNotice(): SingleWispMigrationNotice | undefined {
+    return this.migrationNotice ? { ...this.migrationNotice } : undefined;
+  }
+
+  async dismissMigrationNotice(): Promise<void> {
+    await this.enqueue(async () => {
+      const store = await this.openStore();
+      store.transaction(() => store.deleteMeta(SINGLE_WISP_MIGRATION_NOTICE_KEY));
+      this.migrationNotice = undefined;
+    });
+  }
+
+  /** Authorized external project directories for a conversation, oldest first. */
+  async listProjects(conversationId: string): Promise<WorkspaceProject[]> {
+    this.require(conversationId);
+    const store = await this.openStore();
+    return store.readConversationProjects(conversationId).map(({ id, name, directory, createdAt }) => ({
+      id,
+      name,
+      directory,
+      createdAt,
+    }));
+  }
+
+  /** Adds or updates an authorized external project directory for a conversation. */
+  async addProject(conversationId: string, project: { name: string; directory: string }): Promise<WorkspaceProject> {
+    return this.enqueue(async () => {
+      this.require(conversationId);
+      const store = await this.openStore();
+      const record: ConversationProjectRecord = {
+        id: this.createId(),
+        conversationId,
+        name: project.name,
+        directory: project.directory,
+        createdAt: this.now().toISOString(),
+      };
+      store.transaction(() => store.putConversationProject(record));
+      const stored = store
+        .readConversationProjects(conversationId)
+        .find((entry) => entry.directory === record.directory);
+      const result = stored ?? record;
+      return { id: result.id, name: result.name, directory: result.directory, createdAt: result.createdAt };
+    });
+  }
+
+  /** Removes an authorized external project directory from a conversation. */
+  async removeProject(conversationId: string, projectId: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      this.require(conversationId);
+      const store = await this.openStore();
+      let removed = false;
+      store.transaction(() => {
+        removed = store.deleteConversationProject(conversationId, projectId);
+      });
+      return removed;
+    });
+  }
+
   list(): ReadonlyArray<ConversationRecord> {
     return Object.values(this.state.conversations).map((record) => structuredClone(record));
   }
@@ -668,6 +763,12 @@ export class ConversationRepository {
       ...(wisp.memoryOff ? { memoryOff: true } : { memory: this.memoryAccess(wisp.id) }),
       workspaceDirectory: this.workspaceDirectoryOf(record),
       ...(record.projectDirectory ? { projectDirectory: record.projectDirectory } : {}),
+      dataDirectory: this.dataDirectory,
+      authorizedDirectories: async () => (await this.listProjects(conversationId)).map((project) => project.directory),
+      addAuthorizedDirectory: async (directory) => {
+        const name = (path.basename(directory) || directory).slice(0, 80);
+        await this.addProject(conversationId, { name, directory });
+      },
       sessionDirectory: path.join(this.sessionRoot, session.sessionId),
       configDirectory: path.join(this.configRoot, wispRecord.storageId),
       workspaceSettingsDirectory: this.workspaceSettingsDirectory(record),
@@ -804,7 +905,10 @@ export class ConversationRepository {
     await this.enqueue(async () => {
       if (this.state.initialized) return;
       const next: PersistedConversationState = { ...emptyState(), initialized: true };
-      await this.commit(next, (store) => store.replaceAll(next));
+      await this.commit(next, (store) => {
+        store.replaceAll(next);
+        store.setMeta(SINGLE_WISP_MIGRATED_KEY, "1");
+      });
     });
   }
 
@@ -1752,7 +1856,10 @@ export class ConversationRepository {
       for (const [conversationId, messages] of Object.entries(options.messages ?? {})) {
         store.putMessages(conversationId, messages);
       }
-      if (!previous.initialized) store.setInitialized(true);
+      if (!previous.initialized) {
+        store.setInitialized(true);
+        store.setMeta(SINGLE_WISP_MIGRATED_KEY, "1");
+      }
     });
   }
 

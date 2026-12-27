@@ -110,10 +110,16 @@ export interface ConversationAgentContext {
   modelOverride?: ModelSelection | null;
   /** The Wisp's saved fallback choice; null until it chooses, when it follows its model. */
   fallback?: WispFallback | null;
-  /** The conversation's workspace (either its managed folder or a bound project directory). */
+  /** The conversation's workspace (managed folder by default). */
   workspaceDirectory: string;
   /** Absolute server path when bound to a real project directory, or null/undefined for the managed workspace. */
   projectDirectory?: string | null;
+  /** Wisp's own data directory, used to validate external directory access requests. */
+  dataDirectory?: string;
+  /** Permanently authorized external project directories for this Wisp. */
+  authorizedDirectories?: () => Promise<ReadonlyArray<string>>;
+  /** Persists a newly authorized external project directory when the user clicks "Always allow folder". */
+  addAuthorizedDirectory?: (directory: string) => Promise<void>;
   /** The Wisp's session in this conversation. */
   sessionDirectory: string;
   /** The Wisp's own settings, skills, and saved memory, the same in every conversation. */

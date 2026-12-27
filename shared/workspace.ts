@@ -30,6 +30,18 @@ export const WORKSPACE_INBOX_DIRECTORY = "inbox";
 
 /** Maximum character length for a server project directory path. */
 export const MAX_PROJECT_DIRECTORY_LENGTH = 1024;
+/** Maximum character length for an authorized project directory's display name. */
+export const MAX_PROJECT_NAME_LENGTH = 80;
+/** Most external project directories one Wisp can keep authorized at once. */
+export const MAX_WORKSPACE_PROJECTS = 50;
+
+/** An external directory on the server explicitly authorized for the Wisp to work in. */
+export interface WorkspaceProject {
+  id: string;
+  name: string;
+  directory: string;
+  createdAt: string;
+}
 
 export interface WorkspaceView {
   usedBytes: number;
@@ -46,6 +58,8 @@ export interface WorkspaceView {
   freeDiskBytes?: number;
   /** Absolute directory on the server when bound to a real project folder, or null for the managed workspace. */
   projectDirectory?: string | null;
+  /** External project folders authorized alongside the managed workspace. */
+  projects?: ReadonlyArray<WorkspaceProject>;
 }
 
 export interface SetWorkspaceQuotaRequest {
@@ -58,6 +72,24 @@ export interface SetWorkspaceProjectDirectoryRequest {
   conversationId: string;
   /** Absolute path (or `~/...`) to an existing directory on the server, or `null` to use the managed workspace. */
   projectDirectory: string | null;
+}
+
+export interface AddWorkspaceProjectRequest {
+  conversationId: string;
+  /** Absolute path (or `~/...`) to an existing directory on the server. */
+  directory: string;
+  /** Optional display name; defaults to the folder's basename. */
+  name?: string;
+}
+
+export interface RemoveWorkspaceProjectRequest {
+  conversationId: string;
+  projectId: string;
+}
+
+export interface OpenWorkspaceProjectFolderRequest {
+  conversationId: string;
+  projectId: string;
 }
 
 /**

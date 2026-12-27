@@ -61,7 +61,10 @@ import type { ConversationRecord, ParticipantSession, WispRecord, WorkspaceRecor
 // Version 24 adds webhook triggers: rows in `triggers` whose plugin ID older
 // builds do not know, so they skip them, and a table of secret hashes. The rows
 // have no `next_poll_at`, so no build polls them.
-const STORE_VERSION = 24;
+// Version 25 adds `conversation_projects` for multiple authorized external
+// project directories alongside the managed workspace, while keeping legacy
+// multi-Wisp and circle tables intact so `MIN_READER_VERSION` stays at 12.
+const STORE_VERSION = 25;
 const MIN_READER_VERSION = 12;
 /** The first layout whose job runs name their session files under the runtime-neutral folders. */
 const WISP_FOLDERS_VERSION = 12;
@@ -423,6 +426,21 @@ const DREAMS_SCHEMA = `
   ) STRICT;
 `;
 
+// Authorized external project directories for the single Wisp alongside its
+// managed workspace. Additive table: older readers ignore it.
+const CONVERSATION_PROJECTS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS conversation_projects (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    directory TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (conversation_id, directory)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS conversation_projects_by_conversation ON conversation_projects (conversation_id, seq);
+`;
+
 // Builds of layout 5 made before Wisp appearances stored a single shape. Each
 // Wisp keeps the closest body and the flat look it had, with no trail; this
 // matches `appearanceFromLegacyShape`.
@@ -531,6 +549,14 @@ export interface StoredMessagePage {
 export interface MessageRow {
   seq: number;
   body: unknown;
+}
+
+export interface ConversationProjectRecord {
+  id: string;
+  conversationId: string;
+  name: string;
+  directory: string;
+  createdAt: string;
 }
 
 type Row = Record<string, unknown>;
@@ -826,7 +852,9 @@ export class ConversationStore {
       }
       const jsonRecords = version !== undefined && Number(version) < COLUMN_RECORDS_VERSION;
       if (!jsonRecords)
-        db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${DREAMS_SCHEMA}`);
+        db.exec(
+          `${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${DREAMS_SCHEMA}${CONVERSATION_PROJECTS_SCHEMA}`,
+        );
       db.exec(`${MESSAGES_SCHEMA}${SEARCH_SCHEMA}`);
       if (!jsonRecords) db.exec(`${MESSAGES_QUEUED_OUTGOING_INDEX}${SCHEDULER_INDEXES}`);
       const store = new ConversationStore(db, jsonRecords);
@@ -993,7 +1021,9 @@ export class ConversationStore {
       this.transaction(() => {
         this.statements.clear();
         this.db.exec(JSON_RECORD_TABLES.map((table) => `DROP TABLE IF EXISTS ${table};`).join("\n"));
-        this.db.exec(`${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${DREAMS_SCHEMA}`);
+        this.db.exec(
+          `${RECORD_SCHEMA}${PENDING_MESSAGES_SCHEMA}${JOBS_SCHEMA}${TRIGGERS_SCHEMA}${DREAMS_SCHEMA}${CONVERSATION_PROJECTS_SCHEMA}`,
+        );
         for (const column of MESSAGE_COLUMNS) this.db.exec(`ALTER TABLE messages ADD COLUMN ${column}`);
         this.db.exec(`${MESSAGES_QUEUED_OUTGOING_INDEX}${SCHEDULER_INDEXES}`);
         this.db.exec(`DROP TRIGGER IF EXISTS message_search_update; ${MESSAGE_SEARCH_UPDATE_TRIGGER}`);
@@ -1195,6 +1225,136 @@ export class ConversationStore {
     } else {
       this.statement("DELETE FROM conversation_project_directories WHERE conversation_id = ?").run(conversationId);
     }
+  }
+
+  /** Authorized external project directories for a conversation, oldest first. */
+  readConversationProjects(conversationId: string): ConversationProjectRecord[] {
+    if (this.jsonRecords) return [];
+    return this.statement(
+      "SELECT id, conversation_id, name, directory, created_at FROM conversation_projects WHERE conversation_id = ? ORDER BY seq",
+    )
+      .all(conversationId)
+      .map((row) => ({
+        id: String(row.id),
+        conversationId: String(row.conversation_id),
+        name: String(row.name),
+        directory: String(row.directory),
+        createdAt: String(row.created_at),
+      }));
+  }
+
+  /** Inserts or updates an authorized external project directory for a conversation. */
+  putConversationProject(project: ConversationProjectRecord): void {
+    this.statement(
+      `INSERT INTO conversation_projects (id, conversation_id, name, directory, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (conversation_id, directory) DO UPDATE SET
+        name = excluded.name`,
+    ).run(project.id, project.conversationId, project.name, project.directory, project.createdAt);
+  }
+
+  /** Removes an authorized external project directory from a conversation. */
+  deleteConversationProject(conversationId: string, projectId: string): boolean {
+    const result = this.statement("DELETE FROM conversation_projects WHERE conversation_id = ? AND id = ?").run(
+      conversationId,
+      projectId,
+    );
+    return Number(result.changes) > 0;
+  }
+
+  /** All legacy single-directory bindings across every conversation, for v25 migration. */
+  readAllLegacyProjectDirectories(): Array<{ conversationId: string; projectDirectory: string }> {
+    if (this.jsonRecords) return [];
+    return this.statement("SELECT conversation_id, project_directory FROM conversation_project_directories")
+      .all()
+      .map((row) => ({
+        conversationId: String(row.conversation_id),
+        projectDirectory: String(row.project_directory),
+      }));
+  }
+
+  /**
+   * Reassigns all jobs (and their run history) from other conversations to `targetConversationId`,
+   * pausing active jobs so migrated schedules never fire unexpectedly.
+   */
+  reassignJobsToConversation(
+    targetConversationId: string,
+    originNames: ReadonlyMap<string, string>,
+    pausedAt: string,
+  ): number {
+    if (this.jsonRecords) return 0;
+    const rows = this.statement(
+      "SELECT id, conversation_id, title, next_run_at, paused FROM jobs WHERE conversation_id != ?",
+    ).all(targetConversationId) as Array<{
+      id: string;
+      conversation_id: string;
+      title: string;
+      next_run_at: string | null;
+      paused: string | null;
+    }>;
+    const updateJob = this.statement(
+      "UPDATE jobs SET conversation_id = ?, title = ?, paused = ?, updated_at = ? WHERE id = ?",
+    );
+    const updateRuns = this.statement("UPDATE job_runs SET conversation_id = ? WHERE job_id = ?");
+    let pausedCount = 0;
+    for (const row of rows) {
+      const origin = originNames.get(String(row.conversation_id));
+      const baseTitle = String(row.title);
+      const nextTitle =
+        origin && !baseTitle.startsWith(`[${origin}]`) ? `[${origin}] ${baseTitle}`.slice(0, 80) : baseTitle;
+      const finished = row.next_run_at === null && row.paused === null;
+      const nextPaused = finished ? null : (row.paused ?? JSON.stringify({ reason: "person", at: pausedAt }));
+      if (!finished) pausedCount += 1;
+      updateJob.run(targetConversationId, nextTitle, nextPaused, pausedAt, String(row.id));
+      updateRuns.run(targetConversationId, String(row.id));
+    }
+    return pausedCount;
+  }
+
+  /**
+   * Reassigns all triggers (and their run history) from other conversations to `targetConversationId`,
+   * pausing them so migrated automations and webhooks await review before running.
+   */
+  reassignTriggersToConversation(
+    targetConversationId: string,
+    originNames: ReadonlyMap<string, string>,
+    pausedAt: string,
+  ): number {
+    if (this.jsonRecords) return 0;
+    const rows = this.statement(
+      "SELECT id, conversation_id, title, paused FROM triggers WHERE conversation_id != ?",
+    ).all(targetConversationId) as Array<{
+      id: string;
+      conversation_id: string;
+      title: string;
+      paused: string | null;
+    }>;
+    const updateTrigger = this.statement(
+      "UPDATE triggers SET conversation_id = ?, title = ?, paused = ?, updated_at = ? WHERE id = ?",
+    );
+    const updateRuns = this.statement("UPDATE trigger_runs SET conversation_id = ? WHERE trigger_id = ?");
+    for (const row of rows) {
+      const origin = originNames.get(String(row.conversation_id));
+      const baseTitle = String(row.title);
+      const nextTitle =
+        origin && !baseTitle.startsWith(`[${origin}]`) ? `[${origin}] ${baseTitle}`.slice(0, 80) : baseTitle;
+      const nextPaused = row.paused ?? JSON.stringify({ reason: "person", at: pausedAt });
+      updateTrigger.run(targetConversationId, nextTitle, nextPaused, pausedAt, String(row.id));
+      updateRuns.run(targetConversationId, String(row.id));
+    }
+    return rows.length;
+  }
+
+  /**
+   * Deletes all circles and all Wisps other than `keepWispId` (cascading their
+   * conversations, messages, sessions, and pending items) while keeping every
+   * table schema intact.
+   */
+  deleteLegacyMultiWispData(keepWispId: string): void {
+    if (this.jsonRecords) return;
+    this.statement("DELETE FROM conversations WHERE kind = 'circle'").run();
+    this.statement("DELETE FROM wisps WHERE id != ?").run(keepWispId);
+    this.statement("DELETE FROM conversation_project_directories WHERE conversation_id != ?").run(keepWispId);
   }
 
   putMessages(conversationId: string, messages: ReadonlyArray<Message>): void {
@@ -2108,9 +2268,19 @@ export class ConversationStore {
     return Number(found) === 1;
   }
 
-  private getMeta(key: string): string | undefined {
+  getMeta(key: string): string | undefined {
     const row = this.statement("SELECT value FROM meta WHERE key = ?").get(key);
     return row ? String(row.value) : undefined;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.statement(
+      "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    ).run(key, value);
+  }
+
+  deleteMeta(key: string): void {
+    this.statement("DELETE FROM meta WHERE key = ?").run(key);
   }
 }
 

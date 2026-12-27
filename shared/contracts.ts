@@ -31,10 +31,6 @@ import type {
   MessagePageRequest,
   MessageSearchHit,
   SearchMessagesRequest,
-  CreateConversationRequest,
-  CreateWispRequest,
-  DeleteConversationRequest,
-  DeleteWispRequest,
   MarkConversationReadRequest,
   MarkConversationUnreadRequest,
   UpdateConversationRequest,
@@ -82,26 +78,22 @@ import type {
   StorageSummaryRequest,
 } from "./storage.js";
 import type {
+  AddWorkspaceProjectRequest,
   AttachWorkspaceFilesOptions,
   AttachWorkspaceFilesRequest,
   AttachWorkspaceFilesResult,
   BrowserScreenshot,
   BrowserScreenshotRequest,
+  OpenWorkspaceProjectFolderRequest,
+  RemoveWorkspaceProjectRequest,
   SearchWorkspaceFilesRequest,
   SetWorkspaceProjectDirectoryRequest,
   SetWorkspaceQuotaRequest,
   WorkspaceFileSearch,
   WorkspaceView,
 } from "./workspace.js";
-import type {
-  CircleExecutionView,
-  SaveCircleExecutionRequest,
-  SaveWispExecutionRequest,
-  WispExecutionView,
-  WispSetupView,
-} from "./execution.js";
+import type { SaveWispExecutionRequest, WispExecutionView } from "./execution.js";
 import type { ImportSkillRequest, SkillRequest, SkillView } from "./skills.js";
-import type { DeleteWispTemplateRequest, SaveWispTemplateRequest, WispTemplateEntry } from "./wisp-template.js";
 import type { CallClientMessage, CallUpdate, StartCallRequest } from "./voice-call.js";
 import type {
   ResolveToolApprovalRequest,
@@ -177,13 +169,10 @@ export const WISP_IPC_CHANNELS = {
   updateClaudeCode: "wisp:settings:ai:claude-code:update",
   getConversationState: "wisp:conversations:get",
   initializeConversations: "wisp:conversations:initialize",
-  createWisp: "wisp:wisps:create",
+  dismissMigrationNotice: "wisp:conversations:dismiss-migration-notice",
   updateWisp: "wisp:wisps:update",
-  deleteWisp: "wisp:wisps:delete",
   wispsChanged: "wisp:wisps:changed",
-  createConversation: "wisp:conversations:create",
   updateConversation: "wisp:conversations:update",
-  deleteConversation: "wisp:conversations:delete",
   appendConversationMessage: "wisp:conversations:append-message",
   answerConversationPrompt: "wisp:conversations:answer-prompt",
   markConversationRead: "wisp:conversations:mark-read",
@@ -247,11 +236,12 @@ export const WISP_IPC_CHANNELS = {
   setWorkspaceQuota: "wisp:workspace:set-quota",
   setWorkspaceProjectDirectory: "wisp:workspace:set-project-directory",
   pickWorkspaceProjectDirectory: "wisp:workspace:pick-project-directory",
+  addWorkspaceProject: "wisp:workspace:projects:add",
+  pickWorkspaceProject: "wisp:workspace:projects:pick",
+  removeWorkspaceProject: "wisp:workspace:projects:remove",
+  openWorkspaceProjectFolder: "wisp:workspace:projects:open",
   getWispExecution: "wisp:execution:get",
   saveWispExecution: "wisp:execution:save",
-  getWispSetup: "wisp:execution:setup",
-  getCircleExecution: "wisp:execution:circle:get",
-  saveCircleExecution: "wisp:execution:circle:save",
   getWispWhatsApp: "wisp:whatsapp:get",
   startWispWhatsAppPairing: "wisp:whatsapp:pair:start",
   cancelWispWhatsAppPairing: "wisp:whatsapp:pair:cancel",
@@ -271,9 +261,6 @@ export const WISP_IPC_CHANNELS = {
   listSkills: "wisp:skills:list",
   deleteSkill: "wisp:skills:delete",
   importSkill: "wisp:skills:import",
-  listWispTemplates: "wisp:templates:list",
-  saveWispTemplate: "wisp:templates:save",
-  deleteWispTemplate: "wisp:templates:delete",
   getMemory: "wisp:memory:get",
   applyMemory: "wisp:memory:apply",
   exportMemory: "wisp:memory:export",
@@ -1020,14 +1007,12 @@ export interface WispApi {
   updateClaudeCode(): Promise<BackendResult<AiSettingsView>>;
   finishProviderSignIn(request: FinishProviderSignInRequest): Promise<BackendResult<AiSettingsView>>;
   getConversationState(): Promise<BackendResult<ConversationStateView>>;
-  /** Marks a new environment's store as set up; it starts with no Wisps or conversations. */
+  /** Marks a new environment's store as set up and ensures the single default Wisp exists. */
   initializeConversations(): Promise<BackendResult<ConversationStateView>>;
-  createWisp(request: CreateWispRequest): Promise<BackendResult<ConversationStateView>>;
+  /** Dismisses the one-time notice shown after a multi-Wisp store migrates to a single Wisp. */
+  dismissMigrationNotice(): Promise<EmptyResult>;
   updateWisp(request: UpdateWispRequest): Promise<BackendResult<ConversationStateView>>;
-  deleteWisp(request: DeleteWispRequest): Promise<BackendResult<ConversationStateView>>;
-  createConversation(request: CreateConversationRequest): Promise<BackendResult<ConversationStateView>>;
   updateConversation(request: UpdateConversationRequest): Promise<BackendResult<ConversationStateView>>;
-  deleteConversation(request: DeleteConversationRequest): Promise<BackendResult<ConversationStateView>>;
   // Single-chat changes return only what changed; structural changes above return the full state.
   appendConversationMessage(request: AppendConversationMessageRequest): Promise<BackendResult<ConversationDelta>>;
   answerConversationPrompt(request: AnswerConversationPromptRequest): Promise<BackendResult<ConversationDelta>>;
@@ -1139,18 +1124,21 @@ export interface WispApi {
   getWorkspace(request: ConversationRequest): Promise<BackendResult<WorkspaceView>>;
   /** Compatibility no-op; workspaces no longer enforce size quotas. */
   setWorkspaceQuota(request: SetWorkspaceQuotaRequest): Promise<BackendResult<WorkspaceView>>;
-  /** Binds a Wisp or circle to an existing directory on the server, or `null` to use its managed workspace. */
+  /** Binds a Wisp to an existing directory on the server, or `null` to use its managed workspace. */
   setWorkspaceProjectDirectory(request: SetWorkspaceProjectDirectoryRequest): Promise<BackendResult<WorkspaceView>>;
-  /** Shows a native folder picker on this computer and binds the chosen folder to the Wisp or circle. */
+  /** Shows a native folder picker on this computer and binds the chosen folder. */
   pickWorkspaceProjectDirectory(request: ConversationRequest): Promise<BackendResult<WorkspaceView>>;
+  /** Authorizes an additional external project directory alongside the managed workspace. */
+  addWorkspaceProject(request: AddWorkspaceProjectRequest): Promise<BackendResult<WorkspaceView>>;
+  /** Shows a native folder picker and authorizes the chosen project directory. */
+  pickWorkspaceProject(request: ConversationRequest): Promise<BackendResult<WorkspaceView>>;
+  /** Revokes authorization for an external project directory without deleting its files. */
+  removeWorkspaceProject(request: RemoveWorkspaceProjectRequest): Promise<BackendResult<WorkspaceView>>;
+  /** Opens an authorized external project directory in the system file manager. */
+  openWorkspaceProjectFolder(request: OpenWorkspaceProjectFolderRequest): Promise<EmptyResult>;
   /** Where the Wisp's commands run, and whether the server can run them. */
   getWispExecution(request: ConversationRequest): Promise<BackendResult<WispExecutionView>>;
   saveWispExecution(request: SaveWispExecutionRequest): Promise<BackendResult<WispExecutionView>>;
-  /** Workspace room and command support for a Wisp that does not exist yet. */
-  getWispSetup(): Promise<BackendResult<WispSetupView>>;
-  /** Whether a circle's members may run commands in its workspace. */
-  getCircleExecution(request: ConversationRequest): Promise<BackendResult<CircleExecutionView>>;
-  saveCircleExecution(request: SaveCircleExecutionRequest): Promise<BackendResult<CircleExecutionView>>;
   /** A Wisp's dedicated WhatsApp bot channel state. */
   getWispWhatsApp(
     request: import("./whatsapp.js").GetWispWhatsAppRequest,
@@ -1204,10 +1192,6 @@ export interface WispApi {
   deleteSkill(request: SkillRequest): Promise<BackendResult<ReadonlyArray<SkillView>>>;
   /** Saves a SKILL.md the user picked, without going through the Wisp, and returns the updated list. */
   importSkill(request: ImportSkillRequest): Promise<BackendResult<ReadonlyArray<SkillView>>>;
-  /** The built-in templates, then the ones saved on this server by name. */
-  listWispTemplates(): Promise<BackendResult<ReadonlyArray<WispTemplateEntry>>>;
-  saveWispTemplate(request: SaveWispTemplateRequest): Promise<BackendResult<WispTemplateEntry>>;
-  deleteWispTemplate(request: DeleteWispTemplateRequest): Promise<EmptyResult>;
   /**
    * The memory a Wisp sees: the person's entries and its own, in every status.
    * Without a conversation, the person's own: the entries every Wisp shares.

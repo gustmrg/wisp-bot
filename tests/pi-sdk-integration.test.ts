@@ -88,7 +88,7 @@ describe("Pi SDK integration", () => {
 
       grants.researcher = [];
       await researcher.reload();
-      expect(researcher.getActiveToolNames()).toHaveLength(10);
+      expect(researcher.getActiveToolNames()).toHaveLength(11);
       expect(researcher.getActiveToolNames()).not.toContain("web_search");
       grants.researcher = ["linear_get_issue", "bash"];
       await researcher.reload();
@@ -151,6 +151,7 @@ describe("Pi SDK integration", () => {
         "grep",
         "ls",
         "read",
+        "request_directory_access",
         "save_memory",
         "save_skill",
         "search_history",
@@ -229,6 +230,7 @@ describe("Pi SDK integration", () => {
           "grep",
           "ls",
           "read",
+          "request_directory_access",
           "save_memory",
           "save_skill",
           "search_history",
@@ -236,7 +238,7 @@ describe("Pi SDK integration", () => {
           "write",
         ]);
         await fallback.reload();
-        expect(fallback.getActiveToolNames()).toHaveLength(10);
+        expect(fallback.getActiveToolNames()).toHaveLength(11);
       } finally {
         fallback.dispose();
         pluginService.dispose();

@@ -7,10 +7,6 @@ import {
   parseExportMemoryRequest,
   parseMemoryRequest,
   parseAppendConversationMessageRequest,
-  parseCreateConversationRequest,
-  parseCreateWispRequest,
-  parseDeleteConversationRequest,
-  parseDeleteWispRequest,
   parseMarkConversationReadRequest,
   parseMessagePageRequest,
   parseSearchMessagesRequest,
@@ -37,13 +33,10 @@ export function registerConversationHandlers(
     [WISP_IPC_CHANNELS.getConversationState, () => service.getState()],
     [WISP_IPC_CHANNELS.initializeConversations, () => service.initialize()],
     [
-      WISP_IPC_CHANNELS.createWisp,
-      (payload) => {
-        const request = parseCreateWispRequest(payload);
-        return service.createWisp(request.wisp, {
-          notifyOnUpdatesEnabled: request.notifyOnUpdatesEnabled,
-          model: request.model,
-        });
+      WISP_IPC_CHANNELS.dismissMigrationNotice,
+      async () => {
+        await service.dismissMigrationNotice();
+        return {};
       },
     ],
     [
@@ -53,21 +46,12 @@ export function registerConversationHandlers(
         return service.updateWisp(request.wispId, request.changes);
       },
     ],
-    [WISP_IPC_CHANNELS.deleteWisp, (payload) => service.deleteWisp(parseDeleteWispRequest(payload).wispId)],
-    [
-      WISP_IPC_CHANNELS.createConversation,
-      (payload) => service.create(parseCreateConversationRequest(payload).conversation),
-    ],
     [
       WISP_IPC_CHANNELS.updateConversation,
       (payload) => {
         const request = parseUpdateConversationRequest(payload);
         return service.update(request.conversationId, request.changes);
       },
-    ],
-    [
-      WISP_IPC_CHANNELS.deleteConversation,
-      (payload) => service.delete(parseDeleteConversationRequest(payload).conversationId),
     ],
     [
       WISP_IPC_CHANNELS.appendConversationMessage,

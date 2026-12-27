@@ -1,4 +1,4 @@
-import { access, mkdtemp } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AgentRegistry } from "../backend/agent-registry.js";
 import { WispBackendError } from "../backend/backend-error.js";
-import { CircleAgentFactory } from "../backend/circle-conversation-agent.js";
 import type {
   ConversationAgentContext,
   ConversationAgentFactory,
@@ -18,12 +17,12 @@ import { seedConversations } from "./helpers/seed-conversations.js";
 import { FakeConversationAgent, FakeConversationAgentFactory } from "../backend/fake-conversation-agent.js";
 import { PiEventTranslator } from "../backend/pi-event-translator.js";
 import type { SequencedConversationAgentEvent } from "../shared/contracts.js";
-import type { Chat, CircleChat, ConversationDelta, Message, Wisp, WispsView } from "../shared/conversations.js";
-import { DEFAULT_WISP_APPEARANCE } from "../shared/wisp-appearance.js";
+import type { Chat, ConversationDelta, Message, WispsView } from "../shared/conversations.js";
 
-function chat(id: string, circle = false): Chat {
-  const base = {
+function chat(id: string): Chat {
+  return {
     id,
+    kind: "wisp",
     name: id,
     label: "Test",
     description: "Test",
@@ -32,248 +31,14 @@ function chat(id: string, circle = false): Chat {
     timestamp: "Now",
     messages: [],
   };
-  return circle ? { ...base, kind: "circle", memberIds: [] } : { ...base, kind: "wisp" };
 }
 
-function newWisp(id: string): Wisp {
-  return { id, name: id, role: "Test", soul: "Test", appearance: DEFAULT_WISP_APPEARANCE };
+/** A conversation's newest messages as a device reads them: the stored ones, and replies still streaming. */
+async function transcript(service: ConversationService, conversationId: string): Promise<ReadonlyArray<Message>> {
+  return (await service.getMessagePage({ conversationId, page: "latest" })).messages;
 }
 
-describe("ConversationService with a circle's members", () => {
-  it("says when members left, so their containers there can go, and only then", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-left-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    const members: ConversationAgentFactory = {
-      create: (context) => new FakeConversationAgent(context.conversationId, { responseFor: () => "Hi" }),
-    };
-    let service!: ConversationService;
-    const registry = new AgentRegistry(
-      new CircleAgentFactory(members, {
-        readTranscript: (conversationId) => service.getMessagePage({ conversationId, page: "latest" }),
-      }),
-      (event) => service.handleAgentEvent(event),
-    );
-    const onCircleMembersLeft = vi.fn();
-    service = new ConversationService(repository, registry, () => [], { onCircleMembersLeft });
-    await service.start({ providerId: "test", modelId: "test" });
-    await seedConversations(repository, { atlas: chat("atlas"), nova: chat("nova") }).then(() => service.initialize());
-    await service.create({ ...(chat("crew", true) as CircleChat), memberIds: ["atlas", "nova"] });
-
-    await service.update("crew", { kind: "circle", responder: "auto" });
-    await service.update("crew", { kind: "circle", memberIds: ["nova", "atlas"] });
-    expect(onCircleMembersLeft).not.toHaveBeenCalled();
-
-    await service.update("crew", { kind: "circle", memberIds: ["nova"] });
-    expect(onCircleMembersLeft).toHaveBeenCalledTimes(1);
-    await service.dispose();
-  });
-});
-
-describe("ConversationService noting changes to a circle's members", () => {
-  async function circleService(hold?: Set<string>) {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-circle-changes-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    const started: string[] = [];
-    const members: ConversationAgentFactory = {
-      create: (context) => {
-        const agent = new FakeConversationAgent(context.conversationId, { responseFor: () => "On it" });
-        if (hold?.has(context.wispId)) {
-          // Its turn runs until it is stopped.
-          let release = () => undefined as void;
-          agent.send = () => new Promise<void>((resolve) => (release = resolve));
-          agent.abort = async () => release();
-        }
-        return agent;
-      },
-    };
-    let service!: ConversationService;
-    const registry = new AgentRegistry(
-      new CircleAgentFactory(members, {
-        readTranscript: (conversationId) => service.getMessagePage({ conversationId, page: "latest" }),
-      }),
-      (event) => {
-        if (event.type === "circle_turn_started") started.push(event.wispId);
-        service.handleAgentEvent(event);
-      },
-    );
-    const deltas: ConversationDelta[] = [];
-    service = new ConversationService(repository, registry, () => [], {
-      onConversationChanged: (delta) => deltas.push(delta),
-    });
-    await service.start({ providerId: "test", modelId: "test" });
-    await seedConversations(repository, {
-      atlas: chat("atlas"),
-      nova: chat("nova"),
-      vega: chat("vega"),
-    }).then(() => service.initialize());
-    await service.create({ ...(chat("crew", true) as CircleChat), memberIds: ["atlas", "nova"] });
-    const changes = async () =>
-      (await service.getMessagePage({ conversationId: "crew", page: "latest" })).messages.filter(
-        (message) => message.type === "circle_change",
-      );
-    return { service, registry, repository, deltas, started, changes };
-  }
-
-  it("notes each edit of the members once, by who made it, and on every device", async () => {
-    const { service, deltas, changes } = await circleService();
-
-    await service.update("crew", { kind: "circle", name: "Launch crew", memberIds: ["atlas", "nova"] });
-    expect(await changes()).toEqual([]);
-
-    await service.update("crew", { kind: "circle", memberIds: ["vega", "nova"] });
-    await service.update(
-      "crew",
-      { kind: "circle", memberIds: ["nova", "vega"] },
-      {
-        kind: "wisp",
-        id: "atlas",
-        name: "Atlas",
-      },
-    );
-
-    expect(await changes()).toEqual([
-      expect.objectContaining({
-        actor: { kind: "user" },
-        added: [{ id: "vega", name: "vega" }],
-        removed: [{ id: "atlas", name: "atlas" }],
-        lead: { id: "vega", name: "vega" },
-        leadLeft: true,
-        text: "You added vega and removed atlas · vega leads now",
-        createdAt: expect.any(String),
-      }),
-      expect.objectContaining({
-        actor: { kind: "wisp", id: "atlas", name: "Atlas" },
-        lead: { id: "nova", name: "nova" },
-        text: "Atlas made nova the lead · approved by you",
-      }),
-    ]);
-    expect(deltas.flatMap(({ added }) => added).filter(({ type }) => type === "circle_change")).toHaveLength(2);
-    // A change is no news to read, but it is what the conversation shows last.
-    const crew = service.getState().chats.crew!;
-    expect(crew).toMatchObject({ preview: "Atlas made nova the lead · approved by you" });
-    expect(crew.unreadCount ?? 0).toBe(0);
-    await service.dispose();
-  });
-
-  it("says when removing a member stopped the reply it was writing", async () => {
-    const { service, registry, started, changes } = await circleService(new Set(["nova"]));
-    await service.appendMessage("crew", { id: "m1", type: "outgoing", text: "@nova draft it", status: "queued" });
-    const dispatched = registry.dispatch({ conversationId: "crew", requestId: "m1", text: "@nova draft it" });
-    await vi.waitFor(() => expect(started).toEqual(["nova"]));
-
-    await service.update("crew", { kind: "circle", memberIds: ["atlas"] });
-    await dispatched;
-
-    expect(await changes()).toEqual([
-      expect.objectContaining({
-        removed: [{ id: "nova", name: "nova", stoppedReply: true }],
-        text: "You removed nova · stopped its reply",
-      }),
-    ]);
-    // Once the reply stopped, removing someone else stops nothing.
-    await service.update("crew", { kind: "circle", memberIds: ["atlas", "vega"] });
-    await service.update("crew", { kind: "circle", memberIds: ["atlas"] });
-    expect((await changes()).at(-1)).toMatchObject({ removed: [{ id: "vega", name: "vega" }] });
-    await service.dispose();
-  });
-
-  it("notes a circle's new topic once, as where its members' context starts, unlike a member's own renewal", async () => {
-    const { service, registry } = await circleService();
-
-    await registry.manageContext({ conversationId: "crew", command: { action: "new_topic" } });
-    service.handleAgentEvent({
-      type: "conversation_context_renewed",
-      conversationId: "crew",
-      kind: "new_topic",
-      createdAt: "2026-12-03T12:00:00.000Z",
-      wispId: "atlas",
-      sequence: registry.getEventSequence() + 1,
-    });
-
-    const notices = (await transcript(service, "crew")).filter(({ type }) => type === "time");
-    expect(notices).toEqual([
-      expect.objectContaining({ text: "New topic · History preserved", circleTopic: true }),
-      expect.not.objectContaining({ circleTopic: true }),
-    ]);
-    await service.dispose();
-  });
-
-  it("notes in each of its circles that a deleted Wisp left, and who deleted it", async () => {
-    const { service, changes } = await circleService();
-
-    await service.deleteWisp("nova", { kind: "wisp", id: "vega", name: "Vega" });
-
-    expect(await changes()).toEqual([
-      expect.objectContaining({
-        actor: { kind: "wisp", id: "vega", name: "Vega" },
-        removed: [{ id: "nova", name: "nova" }],
-        deleted: true,
-        text: "Vega deleted the Wisp nova · approved by you",
-      }),
-    ]);
-    await service.dispose();
-  });
-});
-
-describe("ConversationService with a decision model", () => {
-  it("stores that the chosen member's reply was chosen, and tells the circle when the choice changes", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-chosen-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    const members: ConversationAgentFactory = {
-      create: (context) =>
-        new FakeConversationAgent(context.conversationId, { responseFor: () => `${context.name} here` }),
-    };
-    const chooseResponder = vi.fn(async () => "nova");
-    let service!: ConversationService;
-    const registry = new AgentRegistry(
-      new CircleAgentFactory(members, {
-        readTranscript: (conversationId) => service.getMessagePage({ conversationId, page: "latest" }),
-        chooseResponder,
-      }),
-      (event) => service.handleAgentEvent(event),
-    );
-    service = new ConversationService(repository, registry);
-    await service.start({ providerId: "test", modelId: "test" });
-    await seedConversations(repository, { atlas: chat("atlas"), nova: chat("nova") }).then(() => service.initialize());
-    await service.create({ ...(chat("crew", true) as CircleChat), memberIds: ["atlas", "nova"] });
-
-    await service.appendMessage("crew", { id: "m1", type: "outgoing", text: "First", status: "queued" });
-    await registry.dispatch({ conversationId: "crew", requestId: "m1", text: "First" });
-    expect(chooseResponder).not.toHaveBeenCalled();
-
-    await service.update("crew", { kind: "circle", responder: "auto" });
-    await service.appendMessage("crew", { id: "m2", type: "outgoing", text: "Second", status: "queued" });
-    await registry.dispatch({ conversationId: "crew", requestId: "m2", text: "Second" });
-    await service.appendMessage("crew", { id: "m3", type: "outgoing", text: "@atlas third", status: "queued" });
-    await registry.dispatch({ conversationId: "crew", requestId: "m3", text: "@atlas third" });
-
-    const { messages } = await service.getMessagePage({ conversationId: "crew", page: "latest" });
-    expect(messages.find(({ id }) => id === "m1:atlas:assistant")).not.toHaveProperty("chosenAutomatically");
-    expect(messages.find(({ id }) => id === "m2:nova:assistant")).toMatchObject({
-      status: "complete",
-      chosenAutomatically: true,
-    });
-    expect(messages.find(({ id }) => id === "m3:atlas:assistant")).not.toHaveProperty("chosenAutomatically");
-    expect(chooseResponder).toHaveBeenCalledOnce();
-    // After turns finish, `chosenMembers` retains no entries for idle circles.
-    const chosenMembers = (service as unknown as { chosenMembers: Map<string, Set<string>> }).chosenMembers;
-    expect(chosenMembers.size).toBe(0);
-
-    // Deleting a circle while a member is marked chosen also clears `chosenMembers`.
-    service.handleAgentEvent({
-      type: "circle_turn_started",
-      conversationId: "crew",
-      requestId: "m4",
-      wispId: "nova",
-      chosenAutomatically: true,
-      sequence: registry.getEventSequence() + 1,
-    });
-    expect(chosenMembers.get("crew")?.has("nova")).toBe(true);
-    await service.delete("crew");
-    expect(chosenMembers.has("crew")).toBe(false);
-    await service.dispose();
-  });
-
+describe("ConversationService", () => {
   it("reuses the initial queued-message snapshot in deliverNextQueued when the first message is canceled", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-queue-batch-"));
     const repository = new ConversationRepository({ dataDirectory: directory });
@@ -311,97 +76,23 @@ describe("ConversationService with a decision model", () => {
     await service.dispose();
     await repository.close();
   });
-});
 
-/** A conversation's newest messages as a device reads them: the stored ones, and replies still streaming. */
-async function transcript(service: ConversationService, conversationId: string): Promise<ReadonlyArray<Message>> {
-  return (await service.getMessagePage({ conversationId, page: "latest" })).messages;
-}
-
-describe("ConversationService", () => {
-  it("keeps one managed agent per Wisp and disposes it before archiving its workspace", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-"));
-    const disposedWithWorkspace: string[] = [];
-    const factory: ConversationAgentFactory = {
-      create: (context: ConversationAgentContext) => {
-        const agent = new FakeConversationAgent(context.conversationId);
-        const originalDispose = agent.dispose.bind(agent);
-        agent.dispose = async () => {
-          await access(context.workspaceDirectory);
-          disposedWithWorkspace.push(context.conversationId);
-          await originalDispose();
-        };
-        return agent;
-      },
-    };
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    const registry = new AgentRegistry(factory, () => undefined);
-    const service = new ConversationService(repository, registry);
-    await service.start(null);
-
-    const initialized = await seedConversations(repository, { one: chat("one"), circle: chat("circle", true) }).then(
-      () => service.initialize(),
-    );
-    // A circle's agent is its members'.
-    expect(registry.list()).toEqual(["one", "circle"]);
-    expect(initialized.statuses).toEqual({ one: "configuration_required", circle: "configuration_required" });
-
-    const created = await service.createWisp(newWisp("two"), { notifyOnUpdatesEnabled: true });
-    expect(created.wisps.two).toEqual(newWisp("two"));
-    expect(created.chats.two).toMatchObject({ kind: "wisp", wispId: "two" });
-    expect(registry.list().sort()).toEqual(["circle", "one", "two"]);
-    const deleted = await service.deleteWisp("two");
-    expect(deleted.wisps).not.toHaveProperty("two");
-    expect(deleted.chats).not.toHaveProperty("two");
-
-    expect(disposedWithWorkspace).toContain("two");
-    expect(registry.list()).toEqual(["one", "circle"]);
-    await service.dispose();
-  });
-
-  it("cleans up outside Wisp's data only once a Wisp is deleted", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-cleanup-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    const registry = new AgentRegistry(new FakeConversationAgentFactory(), () => undefined);
-    const cleanup = vi.fn(() => expect(registry.list()).toEqual([]));
-    const onSessionsEnding = vi.fn(async () => cleanup);
-    const service = new ConversationService(repository, registry, () => [], { onSessionsEnding });
-    await service.start(null);
-    await service.initialize();
-    await service.createWisp(newWisp("two"), { notifyOnUpdatesEnabled: true });
-    const context = repository.getAgentContext("two");
-
-    await service.deleteWisp("two");
-
-    expect(onSessionsEnding).toHaveBeenCalledWith({
-      workspaces: [{ workspaceDirectory: context.workspaceDirectory, sessionDirectories: [context.sessionDirectory] }],
-      sessions: [],
-    });
-    expect(cleanup).toHaveBeenCalledOnce();
-    await service.dispose();
-  });
-
-  it("tells every device when a Wisp is created, changed or deleted", async () => {
+  it("auto-creates the default Wisp on initialize and tells devices when it changes", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-wisps-"));
     const repository = new ConversationRepository({ dataDirectory: directory });
     const registry = new AgentRegistry(new FakeConversationAgentFactory(), () => undefined);
     const onWispsChanged = vi.fn<(view: WispsView) => void>();
     const service = new ConversationService(repository, registry, () => [], { onWispsChanged });
     await service.start(null);
-    await service.initialize();
+    const state = await service.initialize();
+    const wispId = Object.keys(state.wisps)[0]!;
+    expect(wispId).toBeTruthy();
+    expect(registry.list()).toEqual([wispId]);
+    expect(state.statuses[wispId]).toBe("configuration_required");
 
-    await service.createWisp(newWisp("two"), { notifyOnUpdatesEnabled: true });
-    expect(onWispsChanged).toHaveBeenLastCalledWith({
-      wisps: { two: newWisp("two") },
-      chats: { two: expect.objectContaining({ kind: "wisp", wispId: "two" }) },
-      statuses: { two: "configuration_required" },
-    });
-    expect(onWispsChanged.mock.lastCall![0].chats.two).not.toHaveProperty("messages");
-    await service.updateWisp("two", { role: "Writing" });
-    expect(onWispsChanged.mock.lastCall![0].wisps.two).toMatchObject({ role: "Writing" });
-    await service.deleteWisp("two");
-    expect(onWispsChanged).toHaveBeenLastCalledWith({ wisps: {}, chats: {}, statuses: {} });
-    expect(onWispsChanged).toHaveBeenCalledTimes(3);
+    await service.updateWisp(wispId, { role: "Writing" });
+    expect(onWispsChanged.mock.lastCall![0].wisps[wispId]).toMatchObject({ role: "Writing" });
+    expect(onWispsChanged.mock.lastCall![0].chats[wispId]).not.toHaveProperty("messages");
     await service.dispose();
   });
 
@@ -461,47 +152,13 @@ describe("ConversationService", () => {
     const repository = new ConversationRepository({ dataDirectory: directory });
     const service = new ConversationService(repository, registry);
     await service.start(null);
-    await seedConversations(repository, { one: chat("one"), two: chat("two"), circle: chat("circle", true) }).then(() =>
-      service.initialize(),
-    );
+    await seedConversations(repository, { one: chat("one") }).then(() => service.initialize());
     const profile = { preferredName: "Ada" };
     await service.saveUserProfile(profile);
     expect(service.getUserProfile()).toEqual(profile);
-    // The circle's agent too, which names the person to its members.
-    expect(updateContext).toHaveBeenCalledTimes(3);
-    expect(updateContext).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "circle", conversationId: "circle", userName: "Ada" }),
-    );
-    for (const conversationId of ["one", "two"]) {
-      expect(updateContext).toHaveBeenCalledWith(expect.objectContaining({ conversationId, userName: "Ada" }));
-    }
+    expect(updateContext).toHaveBeenCalledTimes(1);
+    expect(updateContext).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "one", userName: "Ada" }));
     await service.dispose();
-  });
-
-  it("applies a creation-time model override and restores it after a restart", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-create-model-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    const registry = new AgentRegistry(new FakeConversationAgentFactory(), () => undefined);
-    const service = new ConversationService(repository, registry);
-    const globalModel = { providerId: "global", modelId: "global-model" };
-    await service.start(globalModel);
-    await seedConversations(repository, { follower: chat("follower") }).then(() => service.initialize());
-
-    const override = { providerId: "other", modelId: "other-model", maxOutputTokens: 2048 };
-    await service.createWisp(newWisp("custom"), { notifyOnUpdatesEnabled: true, model: override });
-
-    expect(service.getConversationModel("custom")).toEqual(
-      expect.objectContaining({ override, effective: override, applied: override, status: "idle" }),
-    );
-    expect(service.getConversationModel("follower").applied).toEqual(globalModel);
-    await service.dispose();
-
-    const restoredRegistry = new AgentRegistry(new FakeConversationAgentFactory(), () => undefined);
-    const restored = new ConversationService(repository, restoredRegistry);
-    await restored.start(globalModel);
-    expect(restored.getConversationModel("custom").applied).toEqual(override);
-    expect(restored.getConversationModel("follower").applied).toEqual(globalModel);
-    await restored.dispose();
   });
 
   it("snapshots and persists isolated streams from the deterministic fake adapter", async () => {
@@ -569,121 +226,6 @@ describe("ConversationService", () => {
         }),
       );
     });
-    await service.dispose();
-  });
-
-  it("answers in a circle with its members, each reply theirs, and fails only a member that fails", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-circle-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    let service: ConversationService;
-    const members = new FakeConversationAgentFactory({ responseFor: ({ text }) => `Reply:${text.slice(-5)}` });
-    const registry = new AgentRegistry(
-      new CircleAgentFactory(
-        {
-          create: (context) => {
-            const agent = members.create(context);
-            // Nova has no model to answer with.
-            if (context.wispId === "nova") {
-              agent.send = async () => {
-                throw new WispBackendError("configuration_required", "Choose a model for Nova.");
-              };
-            }
-            return agent;
-          },
-        },
-        { readTranscript: (conversationId) => service.getMessagePage({ conversationId, page: "latest" }) },
-      ),
-      (event) => service.handleAgentEvent(event),
-    );
-    service = new ConversationService(repository, registry);
-    await service.start({ providerId: "test", modelId: "test" });
-    await seedConversations(repository, { atlas: chat("atlas"), nova: chat("nova") }).then(() => service.initialize());
-    const created = await service.create({ ...(chat("crew", true) as CircleChat), memberIds: ["atlas", "nova"] });
-    expect(created.statuses.crew).toBe("idle");
-
-    await service.appendMessage("crew", { id: "m1", type: "outgoing", text: "@nova @atlas hello", status: "queued" });
-    await registry.dispatch({ conversationId: "crew", requestId: "m1", text: "@nova @atlas hello" });
-
-    await vi.waitFor(async () => {
-      const { messages } = await service.getMessagePage({ conversationId: "crew", page: "latest" });
-      expect(messages).toEqual([
-        expect.objectContaining({ id: "m1", type: "outgoing", status: "complete" }),
-        expect.objectContaining({
-          id: "m1:nova:assistant",
-          status: "failed",
-          authorId: "nova",
-          authorName: "nova",
-          retryable: false,
-          error: { code: "configuration_required", message: "Choose a model for Nova." },
-        }),
-        expect.objectContaining({
-          id: "m1:atlas:assistant",
-          status: "complete",
-          authorId: "atlas",
-          authorName: "atlas",
-          // Nova said nothing, so Atlas reads the message alone.
-          text: "Reply:hello",
-        }),
-      ]);
-    });
-    // A deleted member's replies stay in the circle, still named.
-    await service.deleteWisp("atlas");
-    const { messages } = await service.getMessagePage({ conversationId: "crew", page: "latest" });
-    expect(messages).toContainEqual(
-      expect.objectContaining({ id: "m1:atlas:assistant", authorId: "atlas", authorName: "atlas" }),
-    );
-    await service.dispose();
-  });
-
-  it("follows a circle's members, and ends the sessions of those who leave it", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-circle-members-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    const updateContext = vi.fn(async () => undefined);
-    const registry = new AgentRegistry(
-      {
-        create: (context) => {
-          const agent = new FakeConversationAgent(context.conversationId);
-          agent.updateContext = updateContext;
-          return agent;
-        },
-      },
-      () => undefined,
-    );
-    const ended = vi.fn();
-    const onSessionsEnding = vi.fn(async () => ended);
-    const service = new ConversationService(repository, registry, () => [], { onSessionsEnding });
-    await service.start(null);
-    await seedConversations(repository, { atlas: chat("atlas"), nova: chat("nova") }).then(() => service.initialize());
-    await service.create({ ...(chat("crew", true) as CircleChat), memberIds: ["atlas", "nova"] });
-    const nova = repository.getCircleAgentContext("crew").members[1]!;
-
-    await service.update("crew", { kind: "circle", memberIds: ["atlas"] });
-
-    expect(onSessionsEnding).toHaveBeenCalledWith({
-      workspaces: [],
-      sessions: [{ workspaceDirectory: nova.workspaceDirectory, sessionDirectory: nova.sessionDirectory }],
-    });
-    expect(ended).toHaveBeenCalledOnce();
-    expect(updateContext).toHaveBeenLastCalledWith(
-      expect.objectContaining({ kind: "circle", members: [expect.objectContaining({ wispId: "atlas" })] }),
-    );
-    updateContext.mockClear();
-    await service.updateWisp("atlas", { name: "Atlas Prime" });
-    expect(updateContext).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: "circle",
-        members: [expect.objectContaining({ name: "Atlas Prime", circle: expect.anything() })],
-      }),
-    );
-
-    onSessionsEnding.mockClear();
-    const atlas = repository.getCircleAgentContext("crew").members[0]!;
-    await service.delete("crew");
-    expect(onSessionsEnding).toHaveBeenCalledWith({
-      workspaces: [{ workspaceDirectory: atlas.workspaceDirectory, sessionDirectories: [atlas.sessionDirectory] }],
-      sessions: [],
-    });
-    expect(registry.list().sort()).toEqual(["atlas", "nova"]);
     await service.dispose();
   });
 
@@ -1097,33 +639,9 @@ describe("ConversationService", () => {
     await expect(restored.findStep("one", "request-1", "a")).resolves.toBeUndefined();
     await restored.dispose();
   });
-
-  it("deletes a Wisp during active work without resurrecting its stream", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-service-delete-active-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    let service: ConversationService;
-    const registry = new AgentRegistry(new FakeConversationAgentFactory({ latencyMs: 100 }), (event) =>
-      service.handleAgentEvent(event),
-    );
-    service = new ConversationService(repository, registry);
-    await service.start(null);
-    await seedConversations(repository, { one: chat("one") }).then(() => service.initialize());
-    await service.applyModel({ providerId: "provider", modelId: "model" });
-    await service.appendMessage("one", { id: "request-1", type: "outgoing", text: "Wait", status: "queued" });
-    registry.dispatch({ conversationId: "one", requestId: "request-1", text: "Wait" });
-    await vi.waitFor(() => expect(service.getState().statuses.one).toBe("working"));
-
-    await service.deleteWisp("one");
-
-    expect(registry.has("one")).toBe(false);
-    expect(service.getState().chats.one).toBeUndefined();
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(service.getState().chats.one).toBeUndefined();
-    await service.dispose();
-  });
 });
 
-it("persists a Wisp override across restart without changing the global model or other Wisps", async () => {
+it("persists a Wisp override across restart without changing the global model", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-model-override-"));
   const global = { providerId: "provider-a", modelId: "default" };
   const override = { providerId: "provider-b", modelId: "custom", maxOutputTokens: 512 };
@@ -1135,13 +653,9 @@ it("persists a Wisp override across restart without changing the global model or
   };
   const first = makeService();
   await first.start(global);
-  await seedConversations(repository, { one: chat("one"), two: chat("two"), circle: chat("circle", true) }).then(() =>
-    first.initialize(),
-  );
+  await seedConversations(repository, { one: chat("one") }).then(() => first.initialize());
   await first.applyConversationModel("one", override);
   expect(first.getConversationModel("one")).toMatchObject({ override, applied: override });
-  expect(first.getConversationModel("two").effective).toEqual(global);
-  await expect(first.applyConversationModel("circle", override)).rejects.toMatchObject({ code: "invalid_request" });
   await first.dispose();
   const restarted = makeService();
   await restarted.start(global);

@@ -151,27 +151,27 @@ describe("createBackend", () => {
       selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
       apiKey: "test-key",
     });
-    await invoke(WISP_IPC_CHANNELS.initializeConversations);
-    await invoke(WISP_IPC_CHANNELS.createWisp, { wisp: atlas, notifyOnUpdatesEnabled: true });
+    const initialized = await invoke<ConversationStateView>(WISP_IPC_CHANNELS.initializeConversations);
+    const wispId = Object.keys(initialized.chats)[0]!;
     // Single-chat changes answer with what changed, not every conversation or transcript.
     await expect(
       invoke(WISP_IPC_CHANNELS.appendConversationMessage, {
-        conversationId: "atlas",
+        conversationId: wispId,
         message: { id: "request-1", type: "outgoing", text: "Hello", status: "queued" },
       }),
     ).resolves.toMatchObject({
-      chat: { id: "atlas", preview: "Hello" },
+      chat: { id: wispId, preview: "Hello" },
       added: [expect.objectContaining({ id: "request-1" })],
       updated: [],
     });
 
-    await invoke(WISP_IPC_CHANNELS.sendMessage, { conversationId: "atlas", requestId: "request-1", text: "Hello" });
+    await invoke(WISP_IPC_CHANNELS.sendMessage, { conversationId: wispId, requestId: "request-1", text: "Hello" });
 
     await vi.waitFor(
       () => {
         const pushed = broadcasts.filter(([channel]) => channel === WISP_IPC_CHANNELS.conversationChanged);
         expect(pushed.at(-1)?.[1]).toMatchObject({
-          chat: { id: "atlas" },
+          chat: { id: wispId },
           added: [expect.objectContaining({ id: "request-1:assistant", type: "incoming", status: "complete" })],
         });
       },
@@ -180,11 +180,11 @@ describe("createBackend", () => {
     expect(broadcasts.some(([channel]) => channel === WISP_IPC_CHANNELS.agentEvent)).toBe(true);
     const state = await invoke<ConversationStateView>(WISP_IPC_CHANNELS.getConversationState);
     // The state lists conversations; their messages are read a page at a time.
-    expect(state.chats.atlas).toMatchObject({ id: "atlas", messages: [] });
+    expect(state.chats[wispId]).toMatchObject({ id: wispId, messages: [] });
 
     // Transcript pages and search answer through the same guarded handlers.
     await expect(
-      invoke(WISP_IPC_CHANNELS.getConversationMessages, { conversationId: "atlas", page: "latest" }),
+      invoke(WISP_IPC_CHANNELS.getConversationMessages, { conversationId: wispId, page: "latest" }),
     ).resolves.toMatchObject({
       messages: [expect.objectContaining({ id: "request-1" }), expect.objectContaining({ id: "request-1:assistant" })],
       olderCursor: null,
@@ -193,7 +193,7 @@ describe("createBackend", () => {
     // Newest first: the fake reply echoes the prompt, so it matches too.
     await expect(invoke(WISP_IPC_CHANNELS.searchMessages, { query: "hel" })).resolves.toEqual([
       expect.objectContaining({ messageId: "request-1:assistant", snippet: "Fake response to: Hello" }),
-      expect.objectContaining({ conversationId: "atlas", messageId: "request-1", snippet: "Hello" }),
+      expect.objectContaining({ conversationId: wispId, messageId: "request-1", snippet: "Hello" }),
     ]);
     await expect(invoke(WISP_IPC_CHANNELS.searchMessages, { query: "he" })).rejects.toThrow("at least 3 characters");
   });

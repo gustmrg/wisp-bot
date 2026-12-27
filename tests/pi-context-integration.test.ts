@@ -98,7 +98,6 @@ it("preserves continuity through real SDK compaction and a fresh-topic restart, 
       undefined,
       undefined,
       undefined,
-      undefined,
       searchHistory,
     );
     const selection = { providerId: "openrouter", modelId: "openai/gpt-4o-mini" };

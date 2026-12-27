@@ -150,23 +150,6 @@ describe("MessageScheduler", () => {
     await harness.close();
   });
 
-  it("removes a Wisp's scheduled messages with the Wisp", async () => {
-    const harness = await setup();
-    await harness.service.createWisp(newWisp("two"), { notifyOnUpdatesEnabled: true });
-    await harness.scheduler.schedule({
-      conversationId: "two",
-      text: "Never sent",
-      schedule: { kind: "once", at: inMinutes(5) },
-      timeZone: "UTC",
-    });
-    await harness.service.deleteWisp("two");
-
-    expect(harness.removed).toHaveBeenCalled();
-    await vi.waitFor(() => expect(harness.views.at(-1)).toEqual({ messages: [] }));
-    expect((await harness.scheduler.getView()).messages).toEqual([]);
-    await harness.close();
-  });
-
   it("keeps the message queued until the Wisp has a model to answer with", async () => {
     const harness = await setup({ model: null });
     harness.scheduler.start();

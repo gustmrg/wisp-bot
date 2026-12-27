@@ -124,24 +124,13 @@ function completeBridge(): WispApi {
     initializeConversations: async () => {
       throw new Error("not called");
     },
-    createWisp: async () => {
-      throw new Error("not called");
-    },
     updateWisp: async () => {
-      throw new Error("not called");
-    },
-    deleteWisp: async () => {
-      throw new Error("not called");
-    },
-    createConversation: async () => {
       throw new Error("not called");
     },
     updateConversation: async () => {
       throw new Error("not called");
     },
-    deleteConversation: async () => {
-      throw new Error("not called");
-    },
+    dismissMigrationNotice: async () => ({ ok: true, value: {} }),
     appendConversationMessage: async () => {
       throw new Error("not called");
     },
@@ -293,28 +282,29 @@ function completeBridge(): WispApi {
     }),
     setWorkspaceQuota: async () => ({
       ok: true,
-      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     }),
     setWorkspaceProjectDirectory: async () => ({
       ok: true,
-      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     }),
     pickWorkspaceProjectDirectory: async () => ({
       ok: true,
-      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projectDirectory: null },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     }),
-    getCircleExecution: async () => ({
+    addWorkspaceProject: async () => ({
       ok: true,
-      value: { commands: false, memberIdsWithCommands: [], runtime: { available: false, message: "None" } },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     }),
-    saveCircleExecution: async () => ({
+    pickWorkspaceProject: async () => ({
       ok: true,
-      value: { commands: false, memberIdsWithCommands: [], runtime: { available: false, message: "None" } },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     }),
-    getWispSetup: async () => ({
+    removeWorkspaceProject: async () => ({
       ok: true,
-      value: { maxQuotaBytes: 1024, runtime: { available: false, message: "none" } },
+      value: { usedBytes: 0, quotaBytes: 1024, maxQuotaBytes: 1024, unlimited: true, projects: [] },
     }),
+    openWorkspaceProjectFolder: async () => ({ ok: true, value: {} }),
     getStorageSummary: async () => ({
       ok: true,
       value: { measuredAt: "", workspaces: [], workspaceBytes: 0, archives: [], archiveBytes: 0, partial: false },
@@ -337,9 +327,6 @@ function completeBridge(): WispApi {
     listSkills: async () => ({ ok: true, value: [] }),
     deleteSkill: async () => ({ ok: true, value: [] }),
     importSkill: async () => ({ ok: true, value: [] }),
-    listWispTemplates: async () => ({ ok: true, value: [] }),
-    saveWispTemplate: async () => ({ ok: false, error: { code: "invalid_request", message: "x", retryable: false } }),
-    deleteWispTemplate: async () => ({ ok: true, value: {} }),
     getMemory: async () => ({ ok: true, value: { entries: [], usage: [] } }),
     applyMemory: async () => ({ ok: true, value: { entries: [], usage: [] } }),
     exportMemory: async () => ({ ok: true, value: { fileName: "MEMORY.md", markdown: "# MEMORY.md\n" } }),

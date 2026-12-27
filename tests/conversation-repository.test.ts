@@ -1160,10 +1160,6 @@ describe("ConversationRepository upgrades", () => {
         piSessionFile: sessionFile,
       }),
     );
-    db.prepare("INSERT INTO conversations (id, record) VALUES (?, ?)").run(
-      "crew",
-      JSON.stringify({ ...legacyRecord("crew", { kind: "circle", memberIds: ["first"] }), sessionId: null }),
-    );
     db.prepare("INSERT INTO messages (conversation_id, id, body) VALUES (?, ?, ?)").run(
       "first",
       "m1",
@@ -1209,7 +1205,6 @@ describe("ConversationRepository upgrades", () => {
     expect((await upgraded.getMessagePage({ conversationId: "first", page: "latest" })).messages).toEqual([
       expect.objectContaining({ id: "m1" }),
     ]);
-    expect(upgraded.getChats().crew).toMatchObject({ kind: "circle", memberIds: ["first"] });
     // One ID named all of the Wisp's folders, so it still does.
     expect(upgraded.getAgentContext("first")).toMatchObject({
       sessionId: "first-session",
@@ -1223,13 +1218,10 @@ describe("ConversationRepository upgrades", () => {
     expect(storedRows(directory, "SELECT * FROM conversations WHERE id = ?", "first")).toEqual([
       expect.objectContaining({ kind: "wisp", wisp_id: "first", storage_id: "first-session" }),
     ]);
-    expect(storedRows(directory, "SELECT conversation_id, wisp_id, position FROM circle_members")).toEqual([
-      { conversation_id: "crew", wisp_id: "first", position: 0 },
-    ]);
     expect(await upgraded.listScheduledMessages()).toEqual([scheduled]);
     expect(storedRows(directory, "SELECT key, value FROM meta WHERE key LIKE '%version'")).toEqual(
       expect.arrayContaining([
-        { key: "store_version", value: "24" },
+        { key: "store_version", value: "25" },
         { key: "min_reader_version", value: "12" },
       ]),
     );
