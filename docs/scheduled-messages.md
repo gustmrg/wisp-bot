@@ -12,9 +12,6 @@ Some runtimes can read a message during the running turn: it is then marked
 next step instead of after it finishes. A follow-up still waiting when the
 turn ends is sent like any other message.
 
-In a [circle](circles.md#who-answers), a message waits only for the Wisp it goes
-to, so it can pass a message that waits for a busy Wisp.
-
 ## Scheduled messages
 
 A scheduled message is your own message, sent to a Wisp later as if you typed
@@ -34,8 +31,7 @@ another zone. A Wisp can hold 50 scheduled messages.
 The backend sends them whether or not any app is connected, and sends those
 that came due while it was stopped as soon as it starts. A message is taken
 off the schedule just before it is sent, so a crash can lose a send but never
-repeat one. A message for a busy Wisp joins its queue; one for a
-[circle](circles.md) is routed by its mentions when the circle takes it.
+repeat one. A message that comes due while your Wisp is busy joins its queue.
 
 Scheduled messages are sent once. For work a Wisp should repeat on its own,
 ask it for a [scheduled job](jobs.md).

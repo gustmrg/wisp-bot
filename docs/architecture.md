@@ -50,8 +50,9 @@ URL.
   the local server's requests for screen actions (folders, file pickers, sign-in
   pages), and keeps only desktop concerns itself: updates and launch at login.
   The renderer's `ConnectionGate` remounts the app whenever the active server
-  changes; `EnvironmentDirectoryProvider`, above that remount, keeps every
-  connected environment's conversations for the shared sidebar and **Team**.
+  changes; the top bar includes an environment selector when multiple
+  environments are configured so you can switch servers directly from the single
+  conversation.
 - Voice calls run in the backend (`backend/voice-call/`): the server streams
   the person's audio to ElevenLabs for transcription, queues what they said
   as a message in the Wisp's conversation, and streams the reply's text to
@@ -81,16 +82,14 @@ boundary.
 
 ## Runtime
 
-A Wisp is stored apart from the conversations it takes part in: its name,
-role, soul, and appearance, plus its own settings folder (skills, saved
-memory). Each Wisp has one conversation of its own, sharing its ID, and circles
-list Wisps. In its own
-conversation each Wisp owns one persistent, application-managed Pi session. A
-circle's agent holds one such agent per member, each with its own session in
-the circle's shared workspace, and runs their turns one at a time.
+Each environment runs a single persistent Wisp with its own name, role, soul,
+appearance, and settings folder (skills, saved memory, workspace, and
+authorized project folders), paired with one unified conversation sharing its
+ID. In that conversation the Wisp owns one persistent, application-managed Pi
+or Claude Code session.
 Applying a model validates it immediately, but the session itself (which loads
 the Wisp's full history) opens on first use — a message or a context request —
-so startup time does not grow with every Wisp's transcript. Requests stream
+so startup time does not grow with the transcript. Requests stream
 lifecycle, text, retry, compaction, and tool events; Pi automatic retry is
 capped at two retries, and a request that makes no progress for ten minutes is
 aborted with a retryable sanitized error. Streamed text and tool calls that
@@ -162,12 +161,18 @@ redirect that directory to `wisp-bot-dev` (override with the `WISP_DATA_DIR`
 environment variable) so testing never touches the installed app's data.
 
 Conversations live in `backend/conversations.sqlite` (Node's built-in
-`node:sqlite`, write-ahead logging), with one row per Wisp, conversation,
-circle member, agent session, and message, so a change writes only its own
-rows. Records are stored as columns, and foreign keys relate them: deleting a
-Wisp deletes its own conversation and removes it from every circle. Message
-bodies stay JSON. The backend keeps the
-Wisps and conversations in memory as its read model, without their messages,
+`node:sqlite`, write-ahead logging, currently `STORE_VERSION = 25` with
+`MIN_READER_VERSION = 12`), with tables for Wisps, conversations, authorized
+project folders (`conversation_projects`), agent sessions, and messages, so a
+change writes only its own rows. Legacy multi-Wisp and circle tables remain in
+the schema after the additive v25 migration so databases from any earlier
+version upgrade in place without breaking backward readability. When upgrading
+a pre-v25 multi-Wisp or circle store, the v25 migration consolidates the
+environment into one generalist Wisp, exports prior souls and memories to
+`migrated-wisps/` in its workspace, copies skills, imports prior project
+folders into `conversation_projects`, pauses migrated jobs and triggers for
+review, and archives old managed workspaces. Message bodies stay JSON. The backend keeps the
+Wisp and conversation summary in memory as its read model, without messages,
 and adopts a change only after its transaction commits. Messages stay in the
 database and are read a page at a time, so startup time and memory do not
 grow with history. A conversation keeps every message: stored history has no

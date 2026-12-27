@@ -101,9 +101,9 @@ password or token.
   them to the newest model it knows. Fable is not offered, because it can bill
   usage credits instead of the plan. The reasoning level sets Claude Code's
   effort. Claude Code manages its own output limit, so none is set here.
-- **Tools:** a Claude Code Wisp has the same tools as on Pi (files in its
-  workspace, commands in its container, skills, jobs, Wisp management,
-  plugins, and MCP servers), with the same approvals. Claude Code's own tools,
+- **Tools:** on Claude Code your Wisp has the same tools as on Pi (files in its
+  workspace and authorized project folders, commands, skills, jobs, plugins,
+  and MCP servers), with the same approvals. Claude Code's own tools,
   such as Bash, are never offered, and its user and project settings, hooks,
   and claude.ai connectors are not loaded. The one exception is web search:
   in the Wisp's **Access** tab, **Search the web** can be **Claude (included
@@ -130,19 +130,17 @@ password or token.
   reached, the Wisp's [fallback model](#fallback-models) answers that turn,
   told the latest messages of the conversation. Other failures do not move
   to the fallback.
-## Models per Wisp
+## Wisp model override
 
-When creating a Wisp, the **Model** picker keeps **Use the global model** to
-inherit the default, or selects a model for that Wisp. A Wisp's **Model** tab
-shows the model in use and changes it at once, with the output-token limit
-under **Advanced**; a template's limit is kept on creation. Overrides are saved
-locally with the Wisp and restored on restart. An invalid override requires
-configuration; it does not silently use a different provider. Removing a
-provider key disables affected Wisps until the key is restored.
+By default your Wisp uses the global model from **Settings → AI Model**. You
+can override it in **Wisp settings → Model**, including its reasoning level and
+output-token limit under **Advanced**. Overrides are saved locally with the
+Wisp and restored on restart. An invalid override requires configuration; it
+does not silently use a different provider. Removing a provider key disables
+sending until the key is restored.
 
-Idle Wisps switch immediately; active Wisps finish their current turn with the
-previous model. The conversation header shows the actual model and any pending
-change.
+Idle Wisps switch immediately; an active turn finishes with the previous model
+before switching.
 
 ## Fallback models
 
@@ -206,22 +204,6 @@ call's token usage is recorded in the Wisp's session.
 If the chosen model's provider key is removed, or the model leaves the catalog
 or stops accepting images, the choice stays saved but is not used, and the
 setting says why.
-
-### Decision model
-
-**Settings → AI Model → Background tasks → Decision model** chooses a model that
-decides which Wisp answers a message that mentions no one in a
-[circle](circles.md#who-answers). It is **Off** by default, and there is one for
-the whole app. Decision models only choose among options and cannot write text,
-so they are listed apart from every other model. Only models from providers with
-a saved key are listed.
-
-The message, the circle's recent messages, and a description of its Wisps go to
-the chosen provider. A model whose key is removed, or that leaves the catalog,
-stays saved but is not used, and the setting says why.
-
-A provider that offers only decision models, such as TypeSafe, is connected in
-**Settings → Providers** like any other, where it says it offers only them.
 
 ### Dreaming model
 

@@ -1,13 +1,15 @@
 # Responsive mobile layout
 
 On a phone, whichever way it is held, and at viewport widths up to 760px, the
-renderer shows one screen at a time: the conversation list, an active chat, Wisp settings, or pending approvals. The list includes live
-Unread and Active filters and a bottom navigation bar. Search, Wisp creation,
-and application settings use full-screen dialogs with their existing backend
-actions and focus management. Wider windows and tablets keep the desktop panels. The
-Electron window can be resized down to 360px wide to use this layout locally.
+renderer opens directly into the conversation with your Wisp, switching one
+screen at a time between the chat, your Wisp's profile and settings, and
+application settings. Search and application settings use full-screen dialogs
+with their existing backend actions and focus management. Wider windows and
+tablets show the conversation alongside the optional **Wisp settings** side
+panel. The Electron window can be resized down to 360px wide to use this layout
+locally.
 
-A phone stays in this layout on its side, without the sidebar, and the keyboard
+A phone stays in this layout on its side, and the keyboard
 does not change the layout. A device counts as a phone when a side of its
 screen is shorter than 600px.
 
@@ -19,95 +21,43 @@ the Wisp, or one derived from its name:
 - **Avatars.** A Wisp sits on a soft disc of its color. A ring around it says
   what it is doing: an arc going round while it works, amber while it waits
   for an approval, and red after a failed reply.
-- **The list.** The Wisp's role, its unread count, and the line saying what it
-  is doing ("Searching the web…") take its color.
-- **Its conversation.** The Wisp's light spills from the top of the chat. Its
+- **The conversation.** The Wisp's light spills from the top of the chat. Its
   replies and its typing bubble are tinted with its color, and the composer's
   main button (voice or send) is filled with it. The person's own messages are
   neutral so the Wisp's color stands out. Under the name, the header shows the
   Wisp's role, or what it is doing ("Searching the web", or "Working…" when
-  that is not known), "Waiting for your approval", or "Couldn't reply". A Wisp with nothing said yet introduces itself with the first
-  paragraph of its soul. While it works, the tools it has used in this turn
-  show as a trail of steps, each checked, failed, or still running. A running
-  step says what the Wisp is doing, in the same words as the header. The typing
-  bubble shows while the Wisp works, with no words beside it, and goes away
-  while the Wisp waits for an approval. A tool is always named in words, never
-  by its identifier.
-- **Circles.** Each run of replies is named by the Wisp that wrote it and
-  tinted with that Wisp's color.
+  that is not known), "Waiting for your approval", or "Couldn't reply". A Wisp
+  with nothing said yet introduces itself with the first paragraph of its soul.
+  While it works, the tools it has used in this turn show as a trail of steps,
+  each checked, failed, or still running. A running step says what the Wisp is
+  doing, in the same words as the header. The typing bubble shows while the
+  Wisp works, with no words beside it, and goes away while the Wisp waits for
+  an approval. A tool is always named in words, never by its identifier.
 
-## Bottom bar and Approvals
+## Approvals in chat
 
-The bottom bar has Wisps, Approvals, and Settings. It floats as a pill near the
-bottom edge, at the same distance on every tab, even while the conversation
-list scrolls under it; only the current tab shows its name. Wisps shows how many
-conversations are unread and Approvals how many tool approvals are pending.
-The Approvals screen lists every pending approval, the latest first, each in a
-small card: who asks, what it wants to do, the request in one or two lines, and
-the time left. Deny and Allow once answer it there. A job or a skill must be
-read in full first, so it offers Review instead. Tapping a card opens a sheet
-from the bottom with the whole request, every answer, including Always allow and
-Always block, and a way into the conversation. A phone's chat shows the same
-cards, and its sheet has no way into the conversation, which is already open.
+Pending tool approvals appear directly inside the conversation above the
+composer. With more than one waiting, a summary bar shows how many there are
+and offers **Allow all N once** for requests that can be answered in one tap;
+jobs, directory access requests, and skills still need their own review.
 
-With more than one waiting, a bar says how many there are and of what kinds,
-such as "2 commands, 1 file change", and "Allow all N once" answers every one a
-tap may answer; jobs and skills still need their own review. The bar stays on
-screen while the rest scroll: above the bottom bar on the Approvals screen, and
-above the composer in the chat, on the desktop too. An approval answered there,
-from the list, or in the chat leaves all of them. An approval left unanswered
-keeps waiting wherever the person goes, until it expires and counts as denied.
+## Your Wisp's profile
 
-## Conversation list
-
-The list starts with the title Wisps and buttons for search and creating a
-Wisp. The conversations follow right after, so a small phone shows most of
-them without scrolling. The filters
-All, Unread with its count, and Active sit above them. Tapping **Wisps** in
-the bottom bar while on the list goes back to All and scrolls to the top.
-
-**Approvals on the list.** While approvals wait, one line sits above the
-conversations: "Atlas is waiting for your approval", or "3 approvals
-waiting". Tapping it opens the Approvals tab, where each one is answered.
-
-The list reads like a messaging app. The latest activity comes first, on the
-phone and on the desktop sidebar alike. Each row shows the Wisp's
-avatar with its state, the name, the time of the last activity, and one line
-that is either the last message or what needs attention: "Working…",
-"Waiting for your approval", or "The last reply failed". An unread
-conversation has a badge beside that line and a stronger time. The badge counts
-the unread replies and questions, up to "99+". A conversation turns unread on
-every device when a Wisp finishes a reply, fails one, or asks a question, each
-adding one to the count, and turns read when someone opens it, or when the
-reply arrives while it is on screen. A hairline
-separates the rows, starting after the avatar.
-
-Pinned conversations come first, each marked with a pin, and keep that place
-on every device. A long press on a row opens its menu: Pin or Unpin, Mute
-notifications or Turn on notifications, and Mark as read or Mark as unread.
-The same menu opens with a right click on the desktop and with the keyboard's
-menu key or Shift+F10 on a focused row; the arrow keys move through it and
-Escape closes it. A conversation marked unread while it is open stays unread
-until it is chosen again.
-
-## A Wisp's profile
-
-On a phone, the "…" in a Wisp's conversation opens its profile: the Wisp
-large in its own light, its name, role, and soul, a switch for its
-notifications, and a list of what it knows and does (Memory, Skills,
+On a phone, the sliders button in the conversation header opens your Wisp's
+profile: the Wisp large in its own light, its name, role, and soul, a switch
+for its notifications, and a list of what it knows and does (Memory, Skills,
 Workspace, Commands, Jobs). Chat goes back to the conversation; Edit, Model,
 Access, Usage, and each row of the list open one page of its settings, titled,
-with a way back to the profile. Edit only edits the appearance, name, role,
-and soul. Share as template and Delete end the profile. A circle's "…" still
-opens its settings.
+with a way back to the profile. Edit edits the appearance, name, role, and
+soul.
 
 ## Settings
 
-The Settings overview starts with a profile card. One row shows the person's name
-and opens **Profile & memory**. The other shows where the Wisps run, the connection state,
-and, in the browser app, this device's name, and opens Connections. Under it,
-a row of the Wisps in their colors, with how many there are, leads back to
-the list. Below, the sections are grouped into **App** and **Environment**, in the
+**App settings** opens from the gear button in the conversation header and
+starts with a profile card. One row shows the person's name and opens
+**Profile & memory**. The other shows where the Wisp runs, the connection
+state, and, in the browser app, this device's name, and opens Connections.
+Below, the sections are grouped into **App** and **Environment**, in the
 [same order as on the desktop](application-settings.md#application-settings-and-status), with **About** last
 on its own card. Each has an icon, a title, and a one-line description, and
 the sections of a group share one card.
@@ -145,16 +95,13 @@ in the desktop panels gets them too:
 
 ## On the desktop
 
-The desktop shares the Wisps' colors, state rings, the chat's light, the
-step trail, and the introduction of a new Wisp. Its sidebar lists only the
-conversations, without the row of Wisps, and creates a Wisp from the button
-beside Search. It lists no approvals: a Wisp waiting for one is marked in its
-row, and the approval is answered in the conversation. The conversation reads as one centered
-column. A gear button opens a side panel on the Wisp's settings; who the Wisp
-is sits in the panel's header, as tall as the conversation's own top bar, and
-General, Model, Access, and Usage tabs carry the rest. A circle's gear opens
-its settings directly, in General, Members, Workspace, and Usage tabs; its
-Usage counts only what each member used in that circle.
+The desktop opens directly on the single conversation column without a sidebar.
+The header shows your Wisp's avatar, name, and live state, an environment
+selector when multiple environments are configured, and action buttons for
+**Search**, **New topic**, **Voice call**, **Wisp settings**, and **App
+settings**. Opening **Wisp settings** reveals a side panel with General, Model,
+Access, and Usage tabs; **App settings** remains a separate dialog. Approvals
+are answered directly in the conversation.
 
 In the dark theme a near-black Wisp lends the interface a silver tint instead
 of its own color, so its glow and accents still show on the dark background.

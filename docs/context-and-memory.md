@@ -28,12 +28,12 @@ continuity.
 
 **Start new topic** explicitly clears the active conversation context while
 keeping all messages on screen, the local transcript, Wisp identity, model and
-memory. The composer's **+** menu offers **New topic** too, in a Wisp's
-conversation and in a [circle](circles.md#new-topics).
+memory. The composer's **+** menu and the conversation header offer **New
+topic** too. Starting a new topic also clears topic-scoped folder access
+grants.
 
-A Wisp's conversation reads as one continuous chat: no line marks where a new
-topic started or the context was summarized. A circle still marks its new
-topics, since they apply to every member.
+The conversation reads as one continuous chat: no line marks where a new
+topic started or the context was summarized.
 
 ## Restore context
 
@@ -43,16 +43,15 @@ send a message, hover over that first message (on a phone, it shows below the
 message) and choose **Restore context**. The Wisp gets back the context from
 before the new topic and is told what was said since.
 
-Only the latest new topic can be restored, once, and only in a Wisp's own
-conversation. On Claude Code, what was said since is kept only until the next
-message; if Wisp restarts before it, the Wisp still resumes its earlier
-context but is not told what was said since.
+Only the latest new topic can be restored, once. On Claude Code, what was said
+since is kept only until the next message; if Wisp restarts before it, the Wisp
+still resumes its earlier context but is not told what was said since.
 
 To start a new topic as you send a message, begin it with `/new`, as in
 `/new What should I pack for Lisbon?`. `/new` alone only starts the topic.
-It works in the app, on desktop and in the browser, when the Wisp (or every
-Wisp in a circle) is idle. Messages from WhatsApp, scheduled messages, and
-messages waiting in the queue are sent as written, so a scheduled or queued
+It works in the app, on desktop and in the browser, when your Wisp is idle.
+Messages from WhatsApp, scheduled messages, and messages waiting in the queue
+are sent as written, so a scheduled or queued
 message cannot start with `/new`.
 
 ## Memory

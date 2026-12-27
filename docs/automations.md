@@ -124,4 +124,4 @@ Each Wisp's **Automations** settings section also lists its triggers at a glance
 - If the plugin is disabled, its OAuth sign-in expires, or the Wisp's plugin grant is revoked, the trigger pauses immediately and posts a notice.
 - After 3 consecutive event run failures, the trigger pauses and posts a notice.
 
-Triggers are not available in [circles](circles.md). Both Pi and [Claude Code](models.md#claude-code) Wisps support triggers.
+Both Pi and [Claude Code](models.md#claude-code) support triggers.

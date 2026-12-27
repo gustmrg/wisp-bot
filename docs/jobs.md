@@ -87,5 +87,4 @@ occurrences in a row the job pauses itself, and a notice in the conversation
 says why. The last 50 runs of each job are kept, with their timing, outcome,
 errors, and token usage.
 
-Jobs are not available in [circles](circles.md). Wisps on
-[Claude Code](models.md#claude-code) run jobs too, one turn each.
+Both Pi and [Claude Code](models.md#claude-code) run jobs, one turn each.

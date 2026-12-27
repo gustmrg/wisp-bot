@@ -4,8 +4,8 @@
   <h1>Wisp Bot</h1>
 
   <p>
-    <strong>An open-source app for building a team of specialized AI agents that work for you.</strong><br />
-    Shape each Wisp's identity, model, memory, and tools — and run them on your computer or your own server.
+    <strong>An open-source personal AI assistant that runs on your hardware.</strong><br />
+    Shape your Wisp's identity, model, memory, skills, and tools in one unified conversation — on your computer or your own server.
   </p>
 
   <p>
@@ -22,25 +22,24 @@
   </p>
 </div>
 
-Instead of one general-purpose chat, Wisp Bot lets you assemble a squad of
-Wisps — a research Wisp, a coding Wisp, a planning Wisp, a writing Wisp — each
-with a focused job, its own personality, and its own model. They keep working
-with you across days instead of starting over in every conversation.
+Wisp Bot gives you a single persistent generalist assistant — your Wisp — in
+one unified conversation. It keeps working with you across days instead of
+starting over in every thread, with durable memory, reusable skills, scheduled
+jobs, automations, and explicit approval before sensitive actions run.
 
-Every Wisp is yours to shape:
+Your Wisp is yours to shape:
 
-- **Identity and personality.** Give each Wisp a name, a role, a look, and a
+- **Identity and personality.** Give your Wisp a name, a role, a look, and a
   *soul*: a Markdown document that defines who it is, how it talks, and how it
-  behaves. A terse engineer and a warm editor are just two different souls.
+  behaves.
 - **Your own keys or subscriptions, your own models.** Bring your own provider
-  API keys, sign in with your ChatGPT plan, or run Wisps on Claude Code with
-  your Claude plan. Pick the model per Wisp — a strong reasoning model for the
-  researcher, a fast cheap one for the inbox triager — or let a Wisp inherit
-  your default.
-- **Its own memory, skills, tools, and workspace.** Each Wisp has its own memory
-  beside what all your Wisps know about you, reusable skills, the plugins and
-  MCP servers you grant it, and a private workspace folder, so one Wisp never
-  sees another's files or access.
+  API keys, sign in with your ChatGPT plan, or run on Claude Code with your
+  Claude plan. Configure a default model in **Settings → AI Model** or override
+  it in **Wisp settings → Model**.
+- **Memory, skills, tools, and workspace.** Your Wisp keeps its own memory
+  beside what it knows about you, reusable skills, the plugins and MCP servers
+  you grant it, a managed workspace folder, and optional on-demand access to
+  project folders you approve.
 
 The project is inspired by Grok Bot, built from scratch, and is not affiliated
 with it. Everything runs on hardware you control — your own machine or your own
@@ -95,23 +94,19 @@ backups, and the browser app.
 
 ## Highlights
 
-### Team and collaboration
+### One unified assistant
 
-- **A team of specialized Wisps** — create as many as you need, each with its
-  own name, role, appearance, and soul written in Markdown. Onboarding starts
-  with **Chief**, a Wisp that helps you design and manage your team (with
-  approval for every change). For a rounded, softly lit look, choose
-  **Appearance → More options → Finish → Soft 3D** in the Wisp editor, or
-  **Plush** for a matte, short-haired plush toy.
-  Try **Cloud** with **Trail → None** and **Eyes → Oval**.
-- **Templates** — create a Wisp ready for a job in one click from a built-in or
-  saved template (soul, skills, model, and workspace), save any Wisp as a
-  template, and share templates as files; access a template asks for is only
-  granted when you turn it on.
-- **Circles** — bring several Wisps into one conversation with a shared
-  workspace and address them with `@` mentions, or let a decision model choose
-  who answers. Members can hand work to each other and work in parallel on
-  separate messages. See [circles](docs/circles.md).
+- **Single persistent Wisp** — open the app directly into one unified
+  conversation with your Wisp, with no sidebar or chat switching. Customize its
+  name, role, appearance, and soul in **Wisp settings**, kept separate from
+  **App settings**. For a rounded, softly lit look, choose
+  **Appearance → More options → Finish → Soft 3D**, or **Plush** for a matte,
+  short-haired plush toy. Try **Cloud** with **Trail → None** and **Eyes → Oval**.
+- **Managed workspace and authorized project folders** — your Wisp works in its
+  own managed workspace by default and can request on-demand access to external
+  project folders (approved for the current topic or remembered permanently in
+  **Wisp settings → General → Workspace**). Authorized folders are indexed in
+  `@` file mentions and load root `AGENTS.md` / `CLAUDE.md` instructions.
 
 ### Models, runtimes, and memory
 
@@ -121,9 +116,10 @@ backups, and the browser app.
   events, retries, and compaction.
 - **Flexible models and credentials** — store encrypted provider API keys, sign
   in with a ChatGPT subscription, or use your Claude plan through Claude Code.
-  Use a global default or pick a provider, model, and reasoning level per Wisp,
-  plus automatic **fallback models** across providers and **auxiliary models**
-  for reading images, routing circles, and dreaming. See [AI models](docs/models.md).
+  Use a global default or pick a provider, model, and reasoning level in
+  **Wisp settings → Model**, plus automatic **fallback models** across
+  providers and **auxiliary models** for reading images and dreaming. See
+  [AI models](docs/models.md).
 - **Context and memory** — automatic context renewal, continuity summaries,
   explicit new topics, memory you can inspect and edit entry by entry
   (shared **About you** plus per-Wisp memory), and dreaming, which updates
@@ -141,10 +137,9 @@ backups, and the browser app.
   default, resizable per Wisp up to 100 GiB or unlimited) for the files it
   writes and the files you attach with + or by dropping them on the message
   field. See [security](docs/security.md).
-- **Commands in containers** — allow a Wisp to run commands (git, builds,
-  tests) in its own Docker or Podman container that sees only its workspace,
-  and in a circle that allows it, in a container scoped to the circle's
-  workspace.
+- **Commands** — allow your Wisp to run host commands (git, builds, tests)
+  inside its managed workspace or authorized project folders when explicitly
+  enabled in **Wisp settings → General → Commands & browser**.
 - **Headless browser** — give a Wisp a browser on the server to open pages,
   follow links, fill in forms, take screenshots, and report console errors;
   it asks before sending forms or typing passwords. See
@@ -191,13 +186,12 @@ backups, and the browser app.
 | [MCP servers](docs/mcp-servers.md) | Remote MCP integrations, access, and revocation |
 | [Browser](docs/browser.md) | The Wisp browser: setup, screenshots, console errors, and permissions |
 | [Context and memory](docs/context-and-memory.md) | Context renewal, summaries, new topics, memory, skills |
-| [Circles](docs/circles.md) | Conversations with several Wisps, mentions, handoffs, and parallel work |
-| [Scheduled jobs](docs/jobs.md) | Tasks Wisps run on a schedule and how runs report back |
+| [Scheduled jobs](docs/jobs.md) | Tasks your Wisp runs on a schedule and how runs report back |
 | [Automations](docs/automations.md) | Plugin polling triggers, webhooks, and isolated event runs |
-| [Queued and scheduled messages](docs/scheduled-messages.md) | Messages sent while a Wisp works, and messages sent later |
+| [Queued and scheduled messages](docs/scheduled-messages.md) | Messages sent while your Wisp works, and messages sent later |
 | [Token usage](docs/token-usage.md) | Session reports, runtime events, and the usage dashboard |
 | [Mobile layout](docs/mobile-layout.md) | Responsive single-screen layout on phones and below 760px |
-| [Application settings](docs/application-settings.md) | App settings, voice input, permissions, templates, storage, notifications, updates |
+| [Application settings](docs/application-settings.md) | App settings, voice input, permissions, storage, notifications, updates |
 | [Headless server](docs/remote-server.md) | Running a Wisp server, remote access, backups, the browser app, and the HTTP API |
 | [Installing on macOS](docs/installing-on-macos.md) | Running unsigned builds under Gatekeeper |
 | [Installing on Linux](docs/installing-on-linux.md) | `.deb` and AppImage installation, keyring requirement |
