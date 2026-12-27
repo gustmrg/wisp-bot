@@ -95,11 +95,16 @@ in the desktop panels gets them too:
 
 ## On the desktop
 
-The desktop opens directly on the single conversation column without a sidebar.
-The header shows your Wisp's avatar, name, and live state, an environment
-selector when multiple environments are configured, and action buttons for
-**Search**, **New topic**, **Voice call**, **Wisp settings**, and **App
-settings**. Opening **Wisp settings** reveals a side panel with General, Model,
+The desktop opens directly on the single conversation column beside a slim left
+quick-access rail for **New topic**, **Search**, **Voice call** (when
+configured), direct shortcuts into **App settings** sections (**AI Model**,
+**Plugins**, **MCP servers**, **Jobs**, **Automations**, **Token usage**, and
+**Connections** when multiple environments are configured), and **App
+settings** at the bottom. There is no top header bar: before the first message,
+your Wisp introduces itself centered with starter suggestions; once messages
+exist, your Wisp floats inside a circular orb centered at the top of the
+conversation with its live state ring. The top-right corner keeps only the
+**Wisp settings** button, which opens the side panel with General, Model,
 Access, and Usage tabs; **App settings** remains a separate dialog. Approvals
 are answered directly in the conversation.
 

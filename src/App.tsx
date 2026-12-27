@@ -274,7 +274,6 @@ function Workspace({ userProfile }: { userProfile: UserProfileController }) {
   }, []);
 
   const openSearch = useCallback(() => showSearch(true), [showSearch]);
-  const openGeneralSettings = useCallback(() => showSettings("general"), [showSettings]);
   const openModelSettings = useCallback(() => showSettings("model"), [showSettings]);
   const openProvidersSettings = useCallback(() => showSettings("providers"), [showSettings]);
   const openVoiceSettings = useCallback(() => showSettings("voice"), [showSettings]);
@@ -354,7 +353,7 @@ function Workspace({ userProfile }: { userProfile: UserProfileController }) {
                 onLoadNewer={workspace.loadNewerMessages}
                 onShowLatest={workspace.showLatestMessages}
                 onOpenDetails={openChatDetails}
-                onOpenAppSettings={openGeneralSettings}
+                onOpenSettings={showSettings}
                 onOpenSearch={openSearch}
                 onConfigure={openModelSettings}
                 onOpenProviders={openProvidersSettings}

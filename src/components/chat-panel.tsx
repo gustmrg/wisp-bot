@@ -1,13 +1,4 @@
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   ArrowDownIcon,
   MessageSquarePlusIcon,
@@ -19,6 +10,7 @@ import {
 } from "lucide-react";
 
 import type { Message, WispChatView } from "@/chat-data";
+import type { SettingsEntrySection } from "@/components/app-settings-dialog";
 import type { ManagedConversationStatus, SingleWispMigrationNotice } from "../../shared/conversations";
 import type { QueuedMessage } from "../../shared/message-queue";
 import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../shared/tool-policy";
@@ -30,11 +22,10 @@ import { isAttached, type MessageWindow } from "@/lib/message-windows";
 import { mainPanel } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { isNeutralColor, wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
-import { ActiveConnectionContext } from "@/features/connections/active-connection";
-import { EnvironmentSelect } from "@/components/settings/settings-environment-selector";
 import { ChatAvatar, WispAvatar } from "@/components/chat-avatar";
 import { CallPill } from "@/components/call-pill";
 import { ChatComposer, type VoiceInputSettings } from "@/components/chat-composer";
+import { QuickSidebar } from "@/components/quick-sidebar";
 import { Button } from "@/components/ui/button";
 import { MessageView } from "@/components/message-view";
 import { processStatesOf, type ProcessStates } from "@/components/message-steps";
@@ -214,7 +205,7 @@ interface ChatPanelProps {
   onLoadNewer: () => void;
   onShowLatest: () => void;
   onOpenDetails: () => void;
-  onOpenAppSettings?: () => void;
+  onOpenSettings?: (section: SettingsEntrySection) => void;
   onOpenSearch?: () => void;
   onConfigure?: () => void;
   onOpenProviders?: () => void;
@@ -253,7 +244,7 @@ function ChatPanel({
   onLoadNewer,
   onShowLatest,
   onOpenDetails,
-  onOpenAppSettings,
+  onOpenSettings,
   onOpenSearch,
   onConfigure,
   onOpenProviders,
@@ -279,9 +270,7 @@ function ChatPanel({
   const [away, setAway] = useState(false);
   // Something new arrived at the end while the person was reading further up.
   const [unseen, setUnseen] = useState(false);
-  const titleRef = useRef<HTMLHeadingElement>(null);
   const shown = useRef<TranscriptView | null>(null);
-  const connectionsView = useContext(ActiveConnectionContext);
   const callsAvailable = useCallsAvailable();
   const voiceCall = useVoiceCall({ deviceId: voice?.deviceId ?? "default", language: voice?.language ?? "auto" });
   const onCall = voiceCall.call?.conversationId === chat.id ? voiceCall.call : null;
@@ -378,9 +367,6 @@ function ChatPanel({
   const [startingTopic, setStartingTopic] = useState(false);
   const [actionFailure, setActionFailure] = useState<{ chatId: string; message: string } | null>(null);
   const canRestore = Boolean(restorable) && status === "idle" && !acknowledging && !restoring;
-  const showEnvironmentPicker = Boolean(
-    connectionsView && connectionsView.canManage !== false && connectionsView.profiles.length > 1,
-  );
 
   async function restore(): Promise<void> {
     if (!onRestoreContext || !restorable || !canRestore) return;
@@ -530,312 +516,330 @@ function ChatPanel({
     return () => observer.disconnect();
   }, []);
 
-  const headerButton =
-    "size-9 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] dark:hover:bg-foreground/[0.1]";
+  const floatingButton =
+    "size-9 rounded-full border border-black/[0.06] bg-background/80 shadow-xs backdrop-blur-md hover:bg-background dark:border-white/[0.08] dark:bg-background/75 dark:hover:bg-background";
 
   return (
-    <main
-      hidden={hidden}
-      className={cn(mainPanel, "chat-panel relative", hidden && "hidden")}
-      style={chatAccentStyle(chat)}
-      data-accent=""
-      data-neutral-accent={isNeutralColor(wispColor(chat.wisp.name, chat.wisp.color)) || undefined}
-    >
-      <div className="chat-ambient" data-tone={subline.tone} aria-hidden="true" />
-      <header className="chat-header relative flex h-[52px] flex-none items-center justify-between gap-2 border-b border-black/[0.035] px-3.5 dark:border-white/[0.035]">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="chat-heading inline-flex min-w-0 items-center gap-2 rounded-lg p-1">
-            <span className="wisp-halo" data-state={avatarState}>
-              <ChatAvatar chat={chat} state={avatarState === "working" ? "idle" : avatarState} />
-            </span>
-            <div className="min-w-0">
-              <h1 ref={titleRef} tabIndex={-1} className="block truncate font-semibold leading-tight outline-none">
-                {name}
-              </h1>
-              {subline.text ? (
-                <p className="chat-subline flex min-w-0 items-center gap-1.5 text-xs" data-tone={subline.tone}>
+    <div hidden={hidden} className={cn("flex min-h-0 min-w-0 flex-1 overflow-hidden", hidden && "hidden")}>
+      {!mobile ? (
+        <QuickSidebar
+          wispName={name}
+          canStartTopic={Boolean(handleNewTopic) && !working && !acknowledging && !startingTopic}
+          onNewTopic={handleNewTopic ? () => void startTopicFromHeader() : undefined}
+          onOpenSearch={onOpenSearch}
+          canStartCall={callsAvailable && !onCall}
+          onStartCall={() => void voiceCall.start(chat.id)}
+          onOpenSettings={onOpenSettings}
+        />
+      ) : null}
+      <main
+        className={cn(mainPanel, "chat-panel relative")}
+        style={chatAccentStyle(chat)}
+        data-accent=""
+        data-neutral-accent={isNeutralColor(wispColor(chat.wisp.name, chat.wisp.color)) || undefined}
+      >
+        <h1 className="sr-only">{name}</h1>
+        <div className="chat-ambient" data-tone={subline.tone} aria-hidden="true" />
+
+        {migrationNotice && onDismissMigrationNotice ? (
+          <div className="relative z-30 flex-none">
+            <MigrationNoticeBanner
+              notice={migrationNotice}
+              onOpenDetails={onOpenDetails}
+              onDismiss={onDismissMigrationNotice}
+            />
+          </div>
+        ) : null}
+
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {mobile ? (
+            <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-1.5">
+              {onOpenSearch ? (
+                <Button
+                  className={cn(floatingButton, "pointer-events-auto")}
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
+                  aria-label="Search messages"
+                  title="Search messages"
+                  onClick={onOpenSearch}
+                >
+                  <SearchIcon aria-hidden="true" />
+                </Button>
+              ) : null}
+              {handleNewTopic ? (
+                <Button
+                  className={cn(floatingButton, "pointer-events-auto")}
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
+                  disabled={working || acknowledging || startingTopic}
+                  aria-label="New topic"
+                  title="New topic"
+                  onClick={() => void startTopicFromHeader()}
+                >
+                  <MessageSquarePlusIcon aria-hidden="true" />
+                </Button>
+              ) : null}
+              {callsAvailable && !onCall ? (
+                <Button
+                  className={cn(floatingButton, "pointer-events-auto")}
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
+                  aria-label={`Call ${name}`}
+                  title={`Call ${name}`}
+                  onClick={() => void voiceCall.start(chat.id)}
+                >
+                  <PhoneIcon aria-hidden="true" />
+                </Button>
+              ) : null}
+              {onOpenSettings ? (
+                <Button
+                  className={cn(floatingButton, "pointer-events-auto")}
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
+                  aria-label="Open app settings"
+                  title="App settings"
+                  onClick={() => onOpenSettings("general")}
+                >
+                  <SettingsIcon aria-hidden="true" />
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!introducing ? (
+            <div className="chat-floating-wisp pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-center gap-1.5">
+              <div
+                className="chat-floating-wisp-orb pointer-events-auto relative flex size-12 items-center justify-center rounded-full border border-black/[0.06] bg-background/80 shadow-sm backdrop-blur-md dark:border-white/[0.08] dark:bg-background/75"
+                title={subline.text ? `${name} — ${subline.text}` : name}
+              >
+                <span className="wisp-halo chat-floating-wisp-halo" data-state={avatarState}>
+                  <ChatAvatar chat={chat} state={avatarState === "working" ? "idle" : avatarState} />
+                </span>
+              </div>
+              {subline.tone ? (
+                <p
+                  className="chat-subline chat-floating-status pointer-events-auto flex max-w-[260px] items-center gap-1.5 rounded-full border border-black/[0.06] bg-background/85 px-2.5 py-0.5 text-xs shadow-xs backdrop-blur-md dark:border-white/[0.08] dark:bg-background/80"
+                  data-tone={subline.tone}
+                >
                   {subline.tone === "working" ? <span className="chat-subline-pulse" aria-hidden="true" /> : null}
                   <span className="truncate">{subline.text}</span>
                 </p>
               ) : null}
             </div>
-          </div>
-          {showEnvironmentPicker && connectionsView ? (
-            <EnvironmentSelect
-              view={connectionsView}
-              value={connectionsView.activeId}
-              onChange={(environmentId) => void window.wisp.activateConnection({ id: environmentId })}
-              className="max-w-[180px]"
-            />
           ) : null}
-        </div>
-        <div className="flex flex-none items-center gap-1.5">
-          {chat.wisp.memoryOff ? (
-            <button
+
+          <div className="pointer-events-none absolute top-3 right-3.5 z-20 flex items-center gap-1.5">
+            {chat.wisp.memoryOff ? (
+              <button
+                type="button"
+                className="pointer-events-auto rounded-full border border-black/[0.06] bg-background/80 px-2.5 py-1 text-xs text-muted-foreground shadow-xs backdrop-blur-md hover:bg-background dark:border-white/[0.08] dark:bg-background/75"
+                title="This Wisp doesn't read or save memory. Turn it on in its Memory settings."
+                onClick={onOpenDetails}
+              >
+                Memory off
+              </button>
+            ) : null}
+            <Button
+              className={cn(floatingButton, "pointer-events-auto")}
+              variant="ghost"
+              size="icon-sm"
               type="button"
-              className="rounded-full bg-foreground/[0.06] px-2.5 py-1 text-xs text-muted-foreground hover:bg-foreground/[0.1]"
-              title="This Wisp doesn't read or save memory. Turn it on in its Memory settings."
+              aria-label="Open Wisp settings"
+              title="Wisp settings"
               onClick={onOpenDetails}
             >
-              Memory off
-            </button>
-          ) : null}
-          {onOpenSearch ? (
-            <Button
-              className={headerButton}
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              aria-label="Search messages"
-              title="Search messages"
-              onClick={onOpenSearch}
-            >
-              <SearchIcon aria-hidden="true" />
+              <SlidersHorizontalIcon aria-hidden="true" />
             </Button>
-          ) : null}
-          {handleNewTopic ? (
-            <Button
-              className={headerButton}
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              disabled={working || acknowledging || startingTopic}
-              aria-label="New topic"
-              title="New topic"
-              onClick={() => void startTopicFromHeader()}
-            >
-              <MessageSquarePlusIcon aria-hidden="true" />
-            </Button>
-          ) : null}
-          {callsAvailable && !onCall ? (
-            <Button
-              className={headerButton}
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              aria-label={`Call ${name}`}
-              title={`Call ${name}`}
-              onClick={() => void voiceCall.start(chat.id)}
-            >
-              <PhoneIcon aria-hidden="true" />
-            </Button>
-          ) : null}
-          <Button
-            className={headerButton}
-            variant="ghost"
-            size="icon-sm"
-            type="button"
-            aria-label="Open Wisp settings"
-            title="Wisp settings"
-            onClick={onOpenDetails}
-          >
-            <SlidersHorizontalIcon aria-hidden="true" />
-          </Button>
-          {onOpenAppSettings ? (
-            <Button
-              className={headerButton}
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              aria-label="Open app settings"
-              title="App settings"
-              onClick={onOpenAppSettings}
-            >
-              <SettingsIcon aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
-      </header>
+          </div>
 
-      {migrationNotice && onDismissMigrationNotice ? (
-        <MigrationNoticeBanner
-          notice={migrationNotice}
-          onOpenDetails={onOpenDetails}
-          onDismiss={onDismissMigrationNotice}
-        />
-      ) : null}
-
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          className="chat-transcript relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none [overflow-anchor:none]"
-          ref={transcriptRef}
-          tabIndex={0}
-          aria-label={`${name} conversation`}
-          onScroll={handleScroll}
-          onWheel={noteScrollIntent}
-          onKeyDown={noteScrollIntent}
-          onTouchStart={() => {
-            scrollIntent.current.holding = true;
-            noteScrollIntent();
-          }}
-          onTouchEnd={() => {
-            scrollIntent.current.holding = false;
-            noteScrollIntent();
-          }}
-          onTouchCancel={() => {
-            scrollIntent.current.holding = false;
-            noteScrollIntent();
-          }}
-          onPointerDown={(event) => {
-            if (event.target === event.currentTarget && event.pointerType === "mouse") holdScroll();
-          }}
-        >
           <div
-            ref={messagesRef}
-            className="chat-messages mx-auto flex w-full max-w-[1400px] flex-col px-3.5 pt-1.5 pb-[22px]"
-            role="log"
-            aria-live="polite"
-            aria-busy={transcript?.loading ?? true}
+            className="chat-transcript relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none [overflow-anchor:none]"
+            ref={transcriptRef}
+            tabIndex={0}
+            aria-label={`${name} conversation`}
+            onScroll={handleScroll}
+            onWheel={noteScrollIntent}
+            onKeyDown={noteScrollIntent}
+            onTouchStart={() => {
+              scrollIntent.current.holding = true;
+              noteScrollIntent();
+            }}
+            onTouchEnd={() => {
+              scrollIntent.current.holding = false;
+              noteScrollIntent();
+            }}
+            onTouchCancel={() => {
+              scrollIntent.current.holding = false;
+              noteScrollIntent();
+            }}
+            onPointerDown={(event) => {
+              if (event.target === event.currentTarget && event.pointerType === "mouse") holdScroll();
+            }}
           >
-            {introducing ? (
-              <section className="chat-intro" aria-label={`About ${name}`}>
-                <span className="chat-intro-wisp">
-                  <WispAvatar wisp={chat.wisp} size="xl" />
-                </span>
-                <h2>{`Hi, I'm ${name}`}</h2>
-                {chat.wisp.role ? <p className="chat-intro-role">{chat.wisp.role}</p> : null}
-                <ChatStarters starters={conversationStarters()} disabled={!startersReady} onSend={onSend} />
-              </section>
-            ) : null}
-            {(introducing ? [] : transcriptMessages).map((message, index) => {
-              const previous = transcriptMessages[index - 1];
-              return (
-                <div
-                  key={message.id ?? `${chat.id}-${message.type}-${index}`}
-                  className={messageRow}
-                  data-message-id={message.id}
-                  data-highlighted={(message.id !== undefined && message.id === targetMessageId) || undefined}
-                >
-                  <MessageView
-                    message={message}
-                    dense={message.type === "outgoing" && previous?.type === "outgoing"}
-                    fileMentions
-                    onAnswer={answerPrompt}
-                    onRetry={retry}
-                    onRestoreContext={
-                      canRestore && message.id !== undefined && message.id === restorable?.messageId
-                        ? restoreContext
-                        : undefined
-                    }
-                    processStates={processStates}
-                    conversationId={chat.id}
-                  />
-                </div>
-              );
-            })}
-            {!attached ? null : mobile ? (
-              <ApprovalSummaries
-                requests={approvals}
-                chatOf={() => chat}
-                wisps={{ [chat.wisp.id]: chat.wisp }}
-                onResolve={onResolveApproval}
-              />
-            ) : (
-              approvals.map((request) => (
-                <ToolApprovalCard
-                  key={request.approvalId}
-                  request={request}
-                  wispName={name}
-                  onResolve={(answer) => onResolveApproval(request, answer)}
+            <div
+              ref={messagesRef}
+              className={cn(
+                "chat-messages mx-auto flex w-full max-w-[1400px] flex-col px-3.5 pb-[22px]",
+                introducing ? "pt-4" : "pt-[76px]",
+              )}
+              role="log"
+              aria-live="polite"
+              aria-busy={transcript?.loading ?? true}
+            >
+              {introducing ? (
+                <section className="chat-intro" aria-label={`About ${name}`}>
+                  <span className="chat-intro-wisp">
+                    <WispAvatar wisp={chat.wisp} size="xl" />
+                  </span>
+                  <h2>{`Hi, I'm ${name}`}</h2>
+                  {chat.wisp.role ? <p className="chat-intro-role">{chat.wisp.role}</p> : null}
+                  <ChatStarters starters={conversationStarters()} disabled={!startersReady} onSend={onSend} />
+                </section>
+              ) : null}
+              {(introducing ? [] : transcriptMessages).map((message, index) => {
+                const previous = transcriptMessages[index - 1];
+                return (
+                  <div
+                    key={message.id ?? `${chat.id}-${message.type}-${index}`}
+                    className={messageRow}
+                    data-message-id={message.id}
+                    data-highlighted={(message.id !== undefined && message.id === targetMessageId) || undefined}
+                  >
+                    <MessageView
+                      message={message}
+                      dense={message.type === "outgoing" && previous?.type === "outgoing"}
+                      fileMentions
+                      onAnswer={answerPrompt}
+                      onRetry={retry}
+                      onRestoreContext={
+                        canRestore && message.id !== undefined && message.id === restorable?.messageId
+                          ? restoreContext
+                          : undefined
+                      }
+                      processStates={processStates}
+                      conversationId={chat.id}
+                    />
+                  </div>
+                );
+              })}
+              {!attached ? null : mobile ? (
+                <ApprovalSummaries
+                  requests={approvals}
+                  chatOf={() => chat}
+                  wisps={{ [chat.wisp.id]: chat.wisp }}
+                  onResolve={onResolveApproval}
                 />
-              ))
-            )}
-            {showActivity ? (
-              <div role="status" className="chat-activity mt-3 flex flex-col items-start gap-3 text-dim text-sm">
-                <ActivityBubble />
-                <span className="sr-only">{activity ?? `${name} is working…`}</span>
-              </div>
-            ) : reportActivity ? (
-              <div role="status" className="sr-only">
-                {subline.text}
-              </div>
-            ) : null}
+              ) : (
+                approvals.map((request) => (
+                  <ToolApprovalCard
+                    key={request.approvalId}
+                    request={request}
+                    wispName={name}
+                    onResolve={(answer) => onResolveApproval(request, answer)}
+                  />
+                ))
+              )}
+              {showActivity ? (
+                <div role="status" className="chat-activity mt-3 flex flex-col items-start gap-3 text-dim text-sm">
+                  <ActivityBubble />
+                  <span className="sr-only">{activity ?? `${name} is working…`}</span>
+                </div>
+              ) : reportActivity ? (
+                <div role="status" className="sr-only">
+                  {subline.text}
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
-        {attached && !away && !unseen ? null : (
-          <Button
-            className="chat-jump absolute bottom-3 left-1/2 size-9 -translate-x-1/2 rounded-full bg-background shadow-md dark:bg-popover dark:hover:bg-muted"
-            variant="outline"
-            size="icon"
-            type="button"
-            aria-label={unseen ? "Jump to latest, new messages below" : "Jump to latest"}
-            title="Jump to latest"
-            data-unseen={unseen || undefined}
-            onClick={showLatest}
-          >
-            <ArrowDownIcon aria-hidden="true" />
-          </Button>
-        )}
-      </div>
-
-      {attached ? (
-        <div className="chat-pending flex-none px-3">
-          <AllowAllApprovals requests={approvals} onAllow={(request) => onResolveApproval(request, "allow_once")} />
-        </div>
-      ) : null}
-      {scheduledMessages?.available || messageQueue?.available ? (
-        <div className="chat-pending flex-none px-3">
-          <PendingMessagesBar
-            queued={
-              messageQueue?.available
-                ? messageQueue.messages.filter(({ conversationId }) => conversationId === chat.id)
-                : []
-            }
-            scheduled={
-              scheduledMessages?.available
-                ? scheduledMessages.messages.filter(({ conversationId }) => conversationId === chat.id)
-                : []
-            }
-            queue={messageQueue ?? NO_QUEUE}
-            schedule={scheduledMessages ?? NO_SCHEDULE}
-          />
-        </div>
-      ) : null}
-      {voiceCall.error ? (
-        <div className="chat-composer flex-none px-3">
-          <div
-            role="alert"
-            className="mb-2 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive"
-          >
-            <span className="min-w-0 flex-1">{voiceCall.error}</span>
-            <Button variant="ghost" size="sm" type="button" onClick={voiceCall.dismissError}>
-              Dismiss
+          {attached && !away && !unseen ? null : (
+            <Button
+              className="chat-jump absolute bottom-3 left-1/2 size-9 -translate-x-1/2 rounded-full bg-background shadow-md dark:bg-popover dark:hover:bg-muted"
+              variant="outline"
+              size="icon"
+              type="button"
+              aria-label={unseen ? "Jump to latest, new messages below" : "Jump to latest"}
+              title="Jump to latest"
+              data-unseen={unseen || undefined}
+              onClick={showLatest}
+            >
+              <ArrowDownIcon aria-hidden="true" />
             </Button>
-          </div>
+          )}
         </div>
-      ) : null}
-      {onCall ? (
-        <CallPill
-          call={onCall}
-          wispName={name}
-          level={voiceCall.level}
-          onInterrupt={voiceCall.interrupt}
-          onToggleMute={voiceCall.toggleMute}
-          onEnd={voiceCall.end}
-        />
-      ) : (
-        <ChatComposer
-          key={chat.id}
-          chat={chat}
-          status={status}
-          error={(actionFailure?.chatId === chat.id ? actionFailure.message : undefined) ?? error}
-          acknowledging={acknowledging}
-          onConfigure={onConfigure}
-          onOpenProviders={onOpenProviders}
-          voice={voice}
-          voiceShortcutEnabled={!hidden}
-          onConfigureVoice={onConfigureVoice}
-          onAbort={onAbort}
-          onSend={send}
-          onSchedule={handleSchedule}
-          onNewTopic={handleNewTopic}
-          onUndoNewTopic={canRestore && !restorable?.messageId ? restoreContext : undefined}
-          autoFocus={!mobile && !hidden}
-          enterToSend={!mobile}
-          mobile={mobile}
-        />
-      )}
-    </main>
+
+        {attached ? (
+          <div className="chat-pending flex-none px-3">
+            <AllowAllApprovals requests={approvals} onAllow={(request) => onResolveApproval(request, "allow_once")} />
+          </div>
+        ) : null}
+        {scheduledMessages?.available || messageQueue?.available ? (
+          <div className="chat-pending flex-none px-3">
+            <PendingMessagesBar
+              queued={
+                messageQueue?.available
+                  ? messageQueue.messages.filter(({ conversationId }) => conversationId === chat.id)
+                  : []
+              }
+              scheduled={
+                scheduledMessages?.available
+                  ? scheduledMessages.messages.filter(({ conversationId }) => conversationId === chat.id)
+                  : []
+              }
+              queue={messageQueue ?? NO_QUEUE}
+              schedule={scheduledMessages ?? NO_SCHEDULE}
+            />
+          </div>
+        ) : null}
+        {voiceCall.error ? (
+          <div className="chat-composer flex-none px-3">
+            <div
+              role="alert"
+              className="mb-2 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive"
+            >
+              <span className="min-w-0 flex-1">{voiceCall.error}</span>
+              <Button variant="ghost" size="sm" type="button" onClick={voiceCall.dismissError}>
+                Dismiss
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {onCall ? (
+          <CallPill
+            call={onCall}
+            wispName={name}
+            level={voiceCall.level}
+            onInterrupt={voiceCall.interrupt}
+            onToggleMute={voiceCall.toggleMute}
+            onEnd={voiceCall.end}
+          />
+        ) : (
+          <ChatComposer
+            key={chat.id}
+            chat={chat}
+            status={status}
+            error={(actionFailure?.chatId === chat.id ? actionFailure.message : undefined) ?? error}
+            acknowledging={acknowledging}
+            onConfigure={onConfigure}
+            onOpenProviders={onOpenProviders}
+            voice={voice}
+            voiceShortcutEnabled={!hidden}
+            onConfigureVoice={onConfigureVoice}
+            onAbort={onAbort}
+            onSend={send}
+            onSchedule={handleSchedule}
+            onNewTopic={handleNewTopic}
+            onUndoNewTopic={canRestore && !restorable?.messageId ? restoreContext : undefined}
+            autoFocus={!mobile && !hidden}
+            enterToSend={!mobile}
+            mobile={mobile}
+          />
+        )}
+      </main>
+    </div>
   );
 }
 

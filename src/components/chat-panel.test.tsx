@@ -433,10 +433,22 @@ describe("ChatPanel approvals", () => {
 });
 
 describe("ChatPanel identity", () => {
-  it("takes on the Wisp's color and says what it does under its name", () => {
-    renderPanel(transcript(messages(0, 1)));
+  it("takes on the Wisp's color and floats the circular Wisp avatar once messages exist", async () => {
+    const user = userEvent.setup();
+    const onOpenSettings = vi.fn();
+    const { show } = renderPanel(transcript([]), { onOpenSettings });
     expect(document.querySelector("main")?.style.getPropertyValue("--wisp")).toMatch(/#[0-9a-f]{6}/i);
     expect(screen.getByText("Research")).toBeInTheDocument();
+    expect(document.querySelector(".chat-floating-wisp-orb")).not.toBeInTheDocument();
+
+    show(transcript(messages(0, 1)), { onOpenSettings });
+    expect(document.querySelector(".chat-floating-wisp-orb")).toBeInTheDocument();
+
+    const rail = screen.getByRole("complementary", { name: "Quick navigation" });
+    await user.click(within(rail).getByRole("button", { name: "AI Model" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("model");
+    await user.click(within(rail).getByRole("button", { name: "Open app settings" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("general");
   });
 
   it("says in the header when the Wisp runs without memory, and opens its settings from there (SWE-228)", async () => {

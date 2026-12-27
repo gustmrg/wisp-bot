@@ -411,7 +411,8 @@
     overscroll-behavior: contain;
   }
   .chat-messages {
-    padding: 14px 16px 18px;
+    padding-inline: 16px;
+    padding-bottom: 18px;
     font-size: 14px;
   }
   .message-row {

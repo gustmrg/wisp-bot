@@ -144,21 +144,21 @@
 .chat-panel {
   isolation: isolate;
 }
-/* The Wisp's light, spilling from the top of its conversation. */
+/* The Wisp's light, spilling from the top center of its conversation. */
 .chat-ambient {
   position: absolute;
   inset: 0 0 auto;
   height: 420px;
   pointer-events: none;
   background: radial-gradient(
-    760px 440px at 15% -140px,
+    760px 440px at 50% -140px,
     color-mix(in srgb, var(--wisp, transparent) 20%, transparent),
     transparent 72%
   );
 }
 .dark .chat-ambient {
   background: radial-gradient(
-    760px 460px at 15% -140px,
+    760px 460px at 50% -140px,
     color-mix(in srgb, var(--wisp, transparent) 32%, transparent),
     transparent 72%
   );
@@ -166,10 +166,37 @@
 .chat-ambient[data-tone="error"],
 .dark .chat-ambient[data-tone="error"] {
   background: radial-gradient(
-    760px 440px at 15% -140px,
+    760px 440px at 50% -140px,
     color-mix(in srgb, var(--destructive) 16%, transparent),
     transparent 72%
   );
+}
+.chat-floating-wisp-orb {
+  animation: wisp-orb-float 4.2s ease-in-out infinite;
+}
+.chat-floating-wisp-halo {
+  width: 42px;
+  height: 42px;
+}
+.chat-floating-wisp-halo > svg,
+.chat-floating-wisp-halo > img,
+.chat-floating-wisp-halo > span {
+  width: 30px;
+  height: 30px;
+}
+@keyframes wisp-orb-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-floating-wisp-orb {
+    animation: none;
+  }
 }
 .chat-heading .wisp-halo {
   width: 34px;
