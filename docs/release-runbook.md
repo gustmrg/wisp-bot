@@ -26,7 +26,7 @@ The Windows installer is not code-signed. SmartScreen warns on its first launch,
    While a beta is out, a release must sort above it, or beta installs would never update to it. With `0.19.0-beta.2` out, `patch` (`0.18.1`) fails and names `0.19.0` instead, so release `minor`.
 3. The workflow:
    1. resolves the version on top of `main`, and fails if its tag already exists or if any install already runs a higher version;
-   2. runs lint, formatting, typecheck, tests, build, the production audit, and the SBOM against the bumped tree, while it builds and smoke-tests both Linux server archives and packages Linux (on `ubuntu-latest`) and Windows (on `windows-latest`);
+   2. runs lint, formatting, typecheck, tests, build, the production audit, and the SBOM against the bumped tree, while it builds both Linux server archives, then smoke-tests them as it packages Linux (on `ubuntu-latest`) and Windows (on `windows-latest`);
    3. commits `chore(release): prepare vX.Y.Z` to `main` and pushes it with the `vX.Y.Z` tag in one atomic push;
    4. creates the GitHub release as a draft, uploads every Linux and Windows artifact, update feed, server archive, SBOM, and `SHA256SUMS.txt`, and publishes it immediately so installs never see a partial release;
    5. starts the separate **macOS release** workflow, which adds the macOS app to the release (see [The macOS app](#the-macos-app)).
@@ -77,8 +77,8 @@ processor and glibc, and Node.js 22 LTS, whose download is checked against the
 Node.js release's checksums. The script fails when a native module was built
 for another processor or C library.
 
-Before anything is released, the job runs `scripts/smoke-server-archive.sh`
-in clean containers without Node.js, from Debian 10 (glibc 2.28) to Ubuntu
+Before anything is released, the **server-smoke** job runs
+`scripts/smoke-server-archive.sh` in clean containers without Node.js, from Debian 10 (glibc 2.28) to Ubuntu
 24.04: the runtime check, `setup --no-service`, the server with fake agents,
 its health check, the browser app, `wispctl status` and `wispctl pair`.
 
