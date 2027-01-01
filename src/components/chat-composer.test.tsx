@@ -436,7 +436,7 @@ describe("ChatComposer", () => {
           })),
           getConversationModel: vi.fn(async () => ({
             ok: true,
-            value: { override: null, effective: selection, applied: selection, pending: null, status: "idle" },
+            value: { effective: selection, applied: selection, pending: null, status: "idle" },
           })),
           getAiSettings: vi.fn(async () => ({
             ok: true,

@@ -303,7 +303,7 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
             ) : directory ? (
               <>
                 {wispName} wants to read and work in {request.scope.display}. Allow for this topic only, or save it in
-                Wisp settings → Workspace to keep access across topics.
+                Settings → Storage to keep access across topics.
               </>
             ) : trigger && !trigger.interval ? (
               <>
@@ -328,15 +328,11 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
                 </>
               )
             ) : memory ? (
-              <>
-                Memory is part of every request
-                {request.scope.display.startsWith("About you") ? ", and every Wisp sees what is about you" : ""}. You
-                can edit or remove entries in Wisp settings → Memory.
-              </>
+              <>Memory is part of every request. You can edit or remove entries in Settings → Profile &amp; memory.</>
             ) : skill ? (
               <>
                 {wispName} wants to save the skill {request.scope.display}. Once saved, it guides this Wisp's future
-                replies; you can delete it in Wisp settings.
+                replies; you can delete it in Settings → Profile &amp; memory.
               </>
             ) : (
               <>
@@ -400,20 +396,20 @@ function ToolApprovalCard({ request, wispName, onResolve }: ToolApprovalCardProp
       </div>
       {fileCategory ? (
         <p className="m-0 mt-2 text-right text-xs text-faint">
-          Always allow and Always block apply to {wispName} only. Change them in Wisp settings → Access.
+          Always allow and Always block apply to {wispName} only. Change them in Settings → Permissions.
         </p>
       ) : null}
       {alwaysAllowSite ? (
         <p className="m-0 mt-2 text-right text-xs text-faint">
           Applies to {wispName} only, for forms on this site. Purchases and sign-ins still stop for you. Remove it in
-          Wisp settings → Access.
+          Settings → Permissions.
         </p>
       ) : null}
       {alwaysAllowTool || alwaysAllowIntegration ? (
         <p className="m-0 mt-2 text-right text-xs text-faint">
           Always allow applies to {wispName} only
-          {request.category === "integration_call" ? "; a single tool asks again if it changes" : ""}. Remove it in Wisp
-          settings → Access.
+          {request.category === "integration_call" ? "; a single tool asks again if it changes" : ""}. Remove it in
+          Settings → Permissions.
         </p>
       ) : null}
     </section>

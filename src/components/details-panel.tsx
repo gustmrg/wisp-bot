@@ -1,33 +1,23 @@
 import { ChevronLeftIcon, XIcon } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
 
-import type { ChatChanges, WispChanges, WispChatView } from "@/chat-data";
+import type { WispChanges, WispChatView } from "@/chat-data";
 import { Button } from "@/components/ui/button";
-import { WispDetails, type WispSettingsTab } from "@/components/wisp-details";
-import {
-  type WispSettingsSection,
-  WispSettingsSectionContent,
-  wispSettingsSectionLabel,
-} from "@/components/wisp-settings";
+import { WispDetails } from "@/components/wisp-details";
+import { type WispSettingsSection, WispSettingsSectionContent } from "@/components/wisp-settings";
 import { detailsLayoutStyle } from "@/lib/layout";
 import type { IntegrationSettingsTarget } from "@/lib/plugin-access";
 import { panelResizer } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
-import type { VoiceLanguage } from "../../shared/voice";
 
 interface DetailsPanelProps {
   mobile?: boolean;
   chat: WispChatView;
   /** On a phone, the page of the Wisp's settings shown. */
   section?: WispSettingsSection;
-  /** On the desktop, the settings tab the panel opens first. */
-  initialTab?: WispSettingsTab;
   /** On a phone, names where the back button goes. */
   backLabel?: string;
-  /** This device's call language, which picks the language of voice samples. */
-  voiceLanguage: VoiceLanguage;
   width: number;
-  onChange: (changes: ChatChanges) => Promise<boolean> | void;
   onChangeWisp: (wispId: string, changes: WispChanges) => Promise<boolean> | void;
   onOpenSettings?: (target: IntegrationSettingsTarget) => void;
   onClose: () => void;
@@ -36,16 +26,13 @@ interface DetailsPanelProps {
 
 function DetailsPanel({
   chat,
-  voiceLanguage,
   width,
-  onChange,
   onChangeWisp,
   onOpenSettings,
   onClose,
   onResizeStart,
   mobile = false,
   section = "profile",
-  initialTab,
   backLabel = "Back to conversation",
 }: DetailsPanelProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -55,7 +42,7 @@ function DetailsPanel({
   }, [focusChatId]);
 
   const name = chat.wisp.name;
-  const pageTitle = section === "profile" ? "Edit" : wispSettingsSectionLabel(section);
+  const pageTitle = section === "profile" ? "Edit" : "Context & usage";
   const title = mobile ? pageTitle : "Wisp settings";
 
   return (
@@ -101,7 +88,6 @@ function DetailsPanel({
           key={`${chat.id}:${section}`}
           chat={chat}
           section={section}
-          voiceLanguage={voiceLanguage}
           onChangeWisp={(changes) => onChangeWisp(chat.wispId, changes)}
           onOpenSettings={onOpenSettings}
         />
@@ -109,10 +95,7 @@ function DetailsPanel({
         <WispDetails
           key={chat.id}
           chat={chat}
-          initialTab={initialTab ?? "general"}
-          voiceLanguage={voiceLanguage}
           onChangeWisp={(changes) => onChangeWisp(chat.wispId, changes)}
-          onChangeNotifications={(notifyOnUpdatesEnabled) => onChange({ kind: "wisp", notifyOnUpdatesEnabled })}
           onOpenSettings={onOpenSettings}
         />
       )}

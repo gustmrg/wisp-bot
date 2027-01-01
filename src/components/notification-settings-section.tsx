@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { PlayIcon } from "lucide-react";
 
 import { ConnectionNoticeSetting } from "@/components/connection-notice-setting";
@@ -12,7 +13,9 @@ import {
 } from "@/components/settings/settings-primitives";
 import { SettingsPanelTitle } from "@/components/settings/settings-scope";
 import { Button } from "@/components/ui/button";
+import { FormStatus } from "@/components/ui/form-status";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import type { PersistenceStatus } from "@/features/persistence/storage-policy";
 import type { AppPreferences } from "@/lib/app-preferences";
 import { NOTIFICATION_SOUNDS, isNotificationSoundId, playNotificationSound } from "@/lib/notification-sounds";
@@ -22,21 +25,21 @@ const EVENTS = [
     key: "notifyOnCompletion",
     systemKey: "systemNotifyOnCompletion",
     label: "Response completed",
-    description: "When a Wisp finishes its turn.",
+    description: "When your Wisp finishes its turn.",
     sound: "finished",
   },
   {
     key: "notifyOnApproval",
     systemKey: "systemNotifyOnApproval",
     label: "Approval needed",
-    description: "When a Wisp needs permission to use a tool.",
+    description: "When your Wisp needs permission to use a tool.",
     sound: "needs-input",
   },
   {
     key: "notifyOnError",
     systemKey: "systemNotifyOnError",
     label: "Execution error",
-    description: "When a Wisp encounters an error.",
+    description: "When your Wisp encounters an error.",
     sound: "error",
   },
 ] as const;
@@ -53,6 +56,10 @@ const SOUND_OPTIONS = [
 ];
 
 interface Props {
+  /** Whether the active environment's Wisp notifies at all; undefined without a Wisp. */
+  wispNotifications?: boolean;
+  /** Saves it, for every device on that environment; false when it could not be saved. */
+  onChangeWispNotifications?: (enabled: boolean) => Promise<boolean>;
   preferences: AppPreferences;
   onPreferencesChange: (preferences: AppPreferences) => void;
   persistenceStatus: PersistenceStatus;
@@ -60,6 +67,8 @@ interface Props {
 }
 
 export function NotificationSettingsSection({
+  wispNotifications,
+  onChangeWispNotifications,
   preferences,
   onPreferencesChange,
   persistenceStatus,
@@ -67,6 +76,17 @@ export function NotificationSettingsSection({
 }: Props) {
   // Only the desktop app has native notifications.
   const systemNotifications = window.wisp?.systemNotifications;
+  const [wispSaving, setWispSaving] = useState(false);
+  const [wispError, setWispError] = useState("");
+
+  async function changeWispNotifications(enabled: boolean) {
+    setWispSaving(true);
+    setWispError("");
+    const saved = await onChangeWispNotifications?.(enabled).catch(() => false);
+    if (!saved) setWispError("Could not change notifications. Please try again.");
+    setWispSaving(false);
+  }
+
   return (
     <section
       id="notification-settings-panel"
@@ -77,6 +97,27 @@ export function NotificationSettingsSection({
         Notifications
       </SettingsPanelTitle>
       <div className="animate-panel-in">
+        {wispNotifications === undefined ? null : (
+          <SettingsGroup label="Your Wisp" note="Shared by every device on this environment">
+            <SettingsCard>
+              <SettingsRow>
+                <SettingsRowCopy>
+                  <SettingsRowTitle>Wisp notifications</SettingsRowTitle>
+                  <SettingsRowDescription>
+                    When off, no sound or alert plays when it finishes or needs you.
+                  </SettingsRowDescription>
+                </SettingsRowCopy>
+                <ToggleSwitch
+                  label="Wisp notifications"
+                  checked={wispNotifications}
+                  disabled={wispSaving}
+                  onChange={() => void changeWispNotifications(!wispNotifications)}
+                />
+              </SettingsRow>
+            </SettingsCard>
+            <FormStatus className="mx-0.5 mt-1.5" error={wispError} />
+          </SettingsGroup>
+        )}
         <SettingsGroup label="Channels">
           <SettingsCard variant="stacked">
             {systemNotifications ? (
@@ -235,10 +276,11 @@ export function NotificationSettingsSection({
               />
             </SettingsRow>
           </SettingsCard>
-          <p className="mx-0.5 mt-[7px] text-dim text-xs leading-[1.45]">
-            When notifications are off in Wisp settings, sounds and alerts stay silent.
-            {systemNotifications ? " If none show up, check your system's settings." : null}
-          </p>
+          {systemNotifications ? (
+            <p className="mx-0.5 mt-[7px] text-dim text-xs leading-[1.45]">
+              If no notifications show up, check your system's settings.
+            </p>
+          ) : null}
         </SettingsGroup>
         <SettingsGroup label="App notices">
           <SettingsCard>

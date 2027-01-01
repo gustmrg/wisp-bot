@@ -392,7 +392,6 @@ describe("ToolApprovalCard", () => {
     expect(screen.getByLabelText("Memory changes")).toHaveTextContent(
       "Add to About you: Prefers short answers. Remove from This Wisp: Old note.",
     );
-    expect(screen.getByText(/every Wisp sees what is about you/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /block/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Always allow/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Allow once" }));
@@ -446,7 +445,7 @@ describe("ToolApprovalCard", () => {
 
       screen.getByRole("button", { name: "Always allow editing files" }).click();
       expect(onResolve).toHaveBeenCalledWith("allow_always");
-      expect(screen.getByText(/apply to Atlas only\. Change them in Wisp settings → Access/)).toBeVisible();
+      expect(screen.getByText(/apply to Atlas only\. Change them in Settings → Permissions/)).toBeVisible();
     } finally {
       vi.useRealTimers();
     }

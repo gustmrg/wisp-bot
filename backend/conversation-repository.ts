@@ -12,9 +12,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 
-import type { ModelSelection, WispFallback } from "../shared/contracts.js";
 import type { CircleExecutionTarget } from "./execution-service.js";
-import { normalizeSelection, normalizeWispFallback } from "./ai-settings-store.js";
+import { normalizeSelection, normalizeWispFallback, type WispFallback } from "./ai-settings-store.js";
 import type {
   ChatChanges,
   ChatSummary,
@@ -753,8 +752,6 @@ export class ConversationRepository {
       conversationId,
       wispId: wisp.id,
       sessionId: session.sessionId,
-      modelOverride: wispRecord.modelOverride,
-      fallback: wispRecord.fallback ?? null,
       name: wisp.name,
       role: wisp.role,
       soul: wisp.soul,
@@ -913,18 +910,11 @@ export class ConversationRepository {
   }
 
   /** Creates a Wisp and its own conversation, which shares its ID. */
-  async createWisp(
-    wispValue: unknown,
-    options: { notifyOnUpdatesEnabled: boolean; modelOverride?: ModelSelection | null },
-  ): Promise<void> {
+  async createWisp(wispValue: unknown, options: { notifyOnUpdatesEnabled: boolean }): Promise<void> {
     await this.enqueue(async () => {
       const wisp = normalizeWisp(wispValue);
-      const modelOverride = normalizeSelection(options.modelOverride);
-      if (options.modelOverride && !modelOverride) {
-        throw new WispBackendError("invalid_request", "The model selection is invalid.");
-      }
       const timestamp = this.now().toISOString();
-      const wispRecord = this.newWispRecord(wisp, modelOverride, timestamp);
+      const wispRecord = this.newWispRecord(wisp, timestamp);
       const conversation = this.newConversationRecord(
         normalizeChatSummary({
           id: wisp.id,
@@ -1205,30 +1195,22 @@ export class ConversationRepository {
     });
   }
 
-  /** Sets the model of the Wisp whose own conversation this is. */
-  async setModelOverride(conversationId: string, model: ModelSelection | null): Promise<void> {
-    await this.enqueue(async () => {
-      const { wispRecord } = this.requireWispConversation(conversationId);
-      const normalized = normalizeSelection(model);
-      if (model !== null && !normalized)
-        throw new WispBackendError("invalid_request", "The model selection is invalid.");
-      const record: WispRecord = { ...wispRecord, modelOverride: normalized, updatedAt: this.now().toISOString() };
-      await this.commit({ ...this.state, wisps: { ...this.state.wisps, [record.wisp.id]: record } }, (store) =>
-        store.putWisp(record),
-      );
-    });
+  /** The Wisp's own model and fallback, which only databases from before **AI Model** set them for it still hold. */
+  readWispModel(): Pick<WispRecord, "modelOverride" | "fallback"> | undefined {
+    const record = Object.values(this.state.wisps).find(({ modelOverride, fallback }) => modelOverride || fallback);
+    return record && { modelOverride: record.modelOverride, ...withFallback(record.fallback) };
   }
 
-  /** Sets the fallback choice of the Wisp whose own conversation this is. */
-  async setFallback(conversationId: string, fallback: WispFallback): Promise<void> {
+  async clearWispModel(): Promise<void> {
     await this.enqueue(async () => {
-      const { wispRecord } = this.requireWispConversation(conversationId);
-      const normalized = normalizeWispFallback(fallback);
-      if (!normalized) throw new WispBackendError("invalid_request", "The fallback selection is invalid.");
-      const record: WispRecord = { ...wispRecord, fallback: normalized, updatedAt: this.now().toISOString() };
-      await this.commit({ ...this.state, wisps: { ...this.state.wisps, [record.wisp.id]: record } }, (store) =>
-        store.putWisp(record),
-      );
+      const cleared = Object.values(this.state.wisps).map(({ fallback: _fallback, ...record }) => ({
+        ...record,
+        modelOverride: null,
+      }));
+      const wisps = Object.fromEntries(cleared.map((record) => [record.wisp.id, record]));
+      await this.commit({ ...this.state, wisps }, (store) => {
+        for (const record of cleared) store.putWisp(record);
+      });
     });
   }
 
@@ -1863,11 +1845,11 @@ export class ConversationRepository {
     });
   }
 
-  private newWispRecord(wisp: Wisp, modelOverride: ModelSelection | null, timestamp: string): WispRecord {
+  private newWispRecord(wisp: Wisp, timestamp: string): WispRecord {
     return {
       wisp,
       storageId: normalizeConversationId(this.createId()),
-      modelOverride,
+      modelOverride: null,
       createdAt: timestamp,
       updatedAt: timestamp,
     };

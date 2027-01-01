@@ -8,8 +8,6 @@ export const RUNTIME_OPERATIONS = [
   "startConversation",
   "sendMessage",
   "abortConversation",
-  "applyModel",
-  "applyFallbackModel",
   "getConversationModel",
   "manageContext",
   "disposeConversation",

@@ -167,7 +167,7 @@ export const PLUGIN_CATALOG: ReadonlyArray<PluginCatalogEntry> = [
     capabilities: [],
     signIn: {
       clientHelp:
-        "Gmail signs in with an OAuth client you create in your own Google Cloud project: a Desktop app client, with the Gmail API turned on. Wisps can write drafts but never send email.",
+        "Gmail signs in with an OAuth client you create in your own Google Cloud project: a Desktop app client, with the Gmail API turned on. Your Wisp can write drafts but never send email.",
       setupUrl: GOOGLE_SETUP_URL,
     },
   },
@@ -182,7 +182,7 @@ export const PLUGIN_CATALOG: ReadonlyArray<PluginCatalogEntry> = [
     capabilities: [],
     signIn: {
       clientHelp:
-        "Google Drive signs in with an OAuth client you create in your own Google Cloud project: a Desktop app client, with the Google Drive API turned on. Wisps can read your files but change only the ones they create.",
+        "Google Drive signs in with an OAuth client you create in your own Google Cloud project: a Desktop app client, with the Google Drive API turned on. Your Wisp can read your files but change only the ones it creates.",
       setupUrl: GOOGLE_SETUP_URL,
     },
   },

@@ -945,7 +945,7 @@ export class ConnectionManager {
   ): void {
     const { store, localServer } = this.options;
     const local = profile.kind === "local";
-    const initialMessage = local ? "Starting Wisps on this computer…" : `Connecting to ${profile.name}…`;
+    const initialMessage = local ? "Starting your Wisp on this computer…" : `Connecting to ${profile.name}…`;
     // After a setup, its last step stands for the whole connection.
     const steps = (): ConnectionProgress =>
       options.setup

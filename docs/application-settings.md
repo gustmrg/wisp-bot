@@ -5,7 +5,7 @@ environment-scoped settings into two groups, the same way on the desktop and on
 a phone:
 
 - **App**: **General**, **Notifications**, **Shortcuts**, **Connections**, **Remote access**
-- **Environment**: **AI Model**, **Providers**, **Voice input**, **Profile & memory**, **Plugins**, **MCP servers**, **Jobs**, **Automations**, **Token usage**, **Storage**
+- **Environment**: **AI Model**, **Providers**, **Voice input**, **Profile & memory**, **Permissions**, **Plugins**, **MCP servers**, **Jobs**, **Automations**, **Token usage**, **Storage**
 
 Within each group, related sections sit next to each other, and the ones used
 most come first. **About** is informational, so it comes last, outside both
@@ -42,6 +42,7 @@ environment, or in the browser app, no selector is shown.
 | **General** | **Timezone** | Device, and reported to the active environment |
 | **General** | **Launch at login** | This computer's system |
 | **Notifications** | Sounds, **Volume**, **System notifications**, **Mute while app is focused**, **Server connection notice** | Device |
+| **Notifications** | **Wisp notifications** | Environment |
 | **Shortcuts** | **Voice input** shortcut | Device |
 | **Connections** | Saved servers and their pairing | Device |
 | **Remote access** | **Remote access**, **Address**, **Paired devices** | This computer |
@@ -49,30 +50,31 @@ environment, or in the browser app, no selector is shown.
 | **Providers** | API keys, subscription sign-in, Claude Code's status | Environment |
 | **Voice input** | **Microphone** (device-local), **Send automatically**, **Provider**, **Model**, **Language**, **Fallback model** | Device |
 | **Voice input** | API key, **Calls** ElevenLabs API key and **Voice** | Environment |
-| **Profile & memory** | **Name**, **About you** | Environment |
-| **Plugins** | Connections and their keys, **Default web providers**, Wisp access | Environment |
+| **Profile & memory** | **Name**, **About you**, your Wisp's memory and skills | Environment |
+| **Permissions** | **Commands & browser**, file permissions, **Allow everything**, and access to plugins and MCP servers | Environment |
+| **Plugins** | Connections and their keys, **Default web providers**, Wisp access, **WhatsApp** | Environment |
 | **MCP servers** | Servers, their credentials, Wisp access | Environment |
 | **Jobs** | Scheduled jobs | Environment |
 | **Automations** | Plugin triggers and webhooks | Environment |
 | **Token usage** | Nothing to set; shows the environment's usage (by model by default) | Environment |
-| **Storage** | Managed workspace inspection and removing files and archives | Environment |
+| **Storage** | Managed workspace inspection, **Authorized project folders**, and removing files and archives | Environment |
 | **About** | Nothing to set; checks for updates | Device |
 
-**App settings** and **Wisp settings** stay separate: open **Wisp settings**
-from the header sliders button (or the profile screen on mobile) to edit your
-Wisp's identity, soul, model override, workspace & authorized project folders,
-tool access, jobs, and usage. A few things can be reached from both places on
-purpose, and both change the same value:
+**App settings** holds how your Wisp works. **Wisp settings**, opened from the
+sliders button beside the conversation (or the profile screen on a phone),
+holds only who it is and the current conversation:
+
+- **Profile**: its appearance, name, role, and soul. The pencil over the
+  Wisp opens **Customize Wisp**.
+- **Conversation**: its [context](context-and-memory.md) and its
+  [usage](token-usage.md).
+
+Two things can be reached from two panels on purpose, and both change the same
+value:
 
 - Whether your Wisp can use a plugin or an MCP server, in **Plugins** or **MCP
-  servers** and in **Wisp settings → Access**.
-- Scheduled jobs, in **Jobs** and in **Wisp settings → General → Jobs**.
+  servers** and in **Permissions**.
 - A provider's API key, in **Providers** and in **Voice input**.
-
-**Wisp settings** holds what applies to your Wisp, and some of it overrides a
-default here: **Wisp settings → Model** overrides **AI Model**, while **Wisp
-settings → Access** controls file permissions, autonomous mode
-(**Allow everything**), and integration access.
 
 ## First-run setup
 
@@ -99,20 +101,22 @@ checks again.
 
 ## Profile & memory
 
-- **You** — your **Name**, which your Wisps call you by and send to their AI
+- **You** — your **Name**, which your Wisp calls you by and sends to its AI
   provider when you chat. It also supplies the sidebar name and initials. It is
   required, saved in the selected environment's `user-profile.json`, and saved
-  when you leave the field or press Enter. Busy Wisps pick up a new name after
-  their current turn. Below it, **About you** lists what every Wisp in that
+  when you leave the field or press Enter. A busy Wisp picks up a new name after
+  its current turn. Below it, **About you** lists what your Wisp in that
   environment knows about you: add, edit, remove, or export it as `USER.md`.
   See [memory](context-and-memory.md#memory).
+- **Your Wisp's memory** and **Skills** — what your Wisp remembers, whether it uses memory
+  and dreams, and the [skills](context-and-memory.md#skills) it saved.
 
 **Timezone** defaults to auto-detect, which follows this device. Every date
 and time in the app is shown in it: message times, day dividers, the
 conversation list, search results, scheduled messages and reports. Times are
 stored in UTC, so changing it never alters history. The app also reports the
 zone to the server it is connected to, which saves it in
-`user-time-zone.json`. Wisps then see the user's local date and time with
+`user-time-zone.json`. The Wisp then sees the user's local date and time with
 each message, and daily context renewal and new scheduled messages use the
 same zone. Until the app reports a zone, a server uses its own.
 
@@ -179,19 +183,14 @@ Wisp answers with its usual model, tools, and memory.
 
 Once the key is saved, **Voice** under **Calls** lists the voices in that
 ElevenLabs account that have a recorded sample: the default voices and any you
-added or made there. The chosen voice speaks for every Wisp without a voice of
-its own, on every device connected to the environment. Press the play button on a voice in the list, or
+added or made there. Your Wisp speaks with the chosen voice on every device
+connected to the environment. Press the play button on a voice in the list, or
 beside the picker, to hear its sample before you choose. The sample is in the
 **Language** set on this device when ElevenLabs has one in it; otherwise it is
 the voice's usual sample, most often in English. Playing samples spends no ElevenLabs credit. **Automatic** picks a
 voice that sounds native in the call's **Language**. If the chosen voice
 leaves the account, the picker marks it unavailable, and a call says so
 instead of speaking.
-
-To pick a specific voice for your Wisp, open **Wisp settings → General → Calls**
-(on a phone, the profile's **Calls** row) and choose it under **Voice**. The
-list and its samples are the same as in **Settings → Voice input**. **Default**
-uses the voice chosen there. Your Wisp keeps its voice on every device.
 
 During a call, a collapsible **Live transcript** panel and a call pill take the
 composer's place. The live transcript streams both what you say and the Wisp's

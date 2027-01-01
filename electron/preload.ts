@@ -14,8 +14,6 @@ const WISP_IPC_CHANNELS = {
   startConversation: "wisp:agent:start",
   sendMessage: "wisp:agent:send",
   abortConversation: "wisp:agent:abort",
-  applyModel: "wisp:agent:apply-model",
-  applyFallbackModel: "wisp:agent:apply-fallback",
   getConversationModel: "wisp:agent:get-model",
   manageContext: "wisp:agent:context",
   disposeConversation: "wisp:agent:dispose",
@@ -229,8 +227,6 @@ const wispApi: WispApi = {
   sendMessage: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.sendMessage, request),
   abortConversation: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.abortConversation, request),
   getConversationModel: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.getConversationModel, request),
-  applyModel: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.applyModel, request),
-  applyFallbackModel: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.applyFallbackModel, request),
   disposeConversation: (request) => ipcRenderer.invoke(WISP_IPC_CHANNELS.disposeConversation, request),
   subscribeToAgentEvents: (listener) => {
     const handleEvent = (_event: Electron.IpcRendererEvent, agentEvent: SequencedConversationAgentEvent): void => {

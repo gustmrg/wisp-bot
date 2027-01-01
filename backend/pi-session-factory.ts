@@ -60,7 +60,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
   private readonly modelRuntime: ModelRuntimeLike;
   private readonly toolSource?: IntegrationToolSource;
   private readonly getImageModel?: () => Promise<ModelSelection | null>;
-  private readonly getFallbackModel?: (wispId: string) => Promise<ModelSelection | null>;
+  private readonly getFallbackModel?: () => Promise<ModelSelection | null>;
   private readonly searchHistory?: HistorySearch;
   private readonly builder: WispSessionBuilder;
 
@@ -73,7 +73,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     /** Where the Wisp's jobs live; without it, Wisps have no job tools. */
     jobs?: JobToolHost,
     /** The model a Wisp answers with when its own fails for good, or null when it has none. */
-    getFallbackModel?: (wispId: string) => Promise<ModelSelection | null>,
+    getFallbackModel?: () => Promise<ModelSelection | null>,
     /** Where the Wisp's plugin polling triggers live; without it, Wisps have no trigger tools. */
     triggers?: TriggerToolHost,
     /** `search_history`: the Wisp's transcript, searched; without it, history is unavailable. */
@@ -178,7 +178,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     const fallback = new ModelFallback({
       pi: await import("@earendil-works/pi-ai"),
       resolve: async () => {
-        const choice = await this.getFallbackModel?.(context.wispId);
+        const choice = await this.getFallbackModel?.();
         return choice ? this.resolveModel(choice) : null;
       },
       onFallback: (model) => {

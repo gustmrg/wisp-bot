@@ -76,16 +76,12 @@ function completeBridge(): WispApi {
     getConversationModel: async () => ({
       ok: true as const,
       value: {
-        override: null,
         effective: null,
         applied: null,
         pending: null,
-        fallback: "global" as const,
         status: "configuration_required" as const,
       },
     }),
-    applyModel: async () => ({ ok: true, value: {} }),
-    applyFallbackModel: async () => ({ ok: true, value: {} }),
     disposeConversation: async () => ({ ok: true, value: {} }),
     subscribeToAgentEvents: () => () => undefined,
     getAiSettings: async () => {

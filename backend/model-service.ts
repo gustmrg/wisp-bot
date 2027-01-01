@@ -17,13 +17,12 @@ import {
   type ProviderSignInView,
   type ProviderSummary,
   type SaveAiSettingsRequest,
-  type WispFallback,
-  wispFallbackChoice,
 } from "../shared/contracts.js";
 import { CLAUDE_CODE_PROVIDER, type ClaudeCodeStatusView } from "../shared/claude-code.js";
 import { isVoiceProviderId, type VoiceCredentialSource } from "../shared/voice.js";
 import { WispBackendError } from "./backend-error.js";
 import { AiSettingsStore } from "./ai-settings-store.js";
+import type { WispRecord } from "./workspace-actions.js";
 import { EncryptedCredentialStore, type EncryptionService } from "./encrypted-credential-store.js";
 import type { SignInBrowser } from "./oauth-redirect.js";
 import {
@@ -476,18 +475,27 @@ export class ModelService {
    * needs a saved key; a fallback never takes a key of its own.
    */
   async saveFallback(selection: ModelSelection | null): Promise<AiSettingsView> {
-    if (selection) await this.assertUsableFallback(selection, null);
+    if (selection) await this.assertUsableFallback(selection);
     await this.settings.setFallback(selection);
     return this.getView();
   }
 
   /**
-   * Checks a fallback a person is choosing: a catalog model whose provider has
-   * a saved key, from another provider than the model it stands in for, which
-   * is the global model when `modelOverride` is null.
+   * Takes over the model and fallback the Wisp had of its own, so it keeps
+   * answering with them. They are not checked: one that cannot run now needs
+   * the same setup it needed on the Wisp.
    */
-  async assertUsableFallback(selection: ModelSelection, modelOverride: ModelSelection | null): Promise<void> {
-    const primary = modelOverride ?? (await this.settings.getSelection());
+  async adoptWispModel({ modelOverride, fallback }: Pick<WispRecord, "modelOverride" | "fallback">): Promise<void> {
+    if (modelOverride) await this.settings.setSelection(modelOverride);
+    if (fallback && fallback !== "global") await this.settings.setFallback(fallback === "off" ? null : fallback);
+  }
+
+  /**
+   * Checks a fallback a person is choosing: a catalog model whose provider has
+   * a saved key, from another provider than the model it stands in for.
+   */
+  private async assertUsableFallback(selection: ModelSelection): Promise<void> {
+    const primary = await this.settings.getSelection();
     const reason = this.fallbackUnavailableReason(selection, await this.listCredentialProviders(), primary);
     if (reason) {
       throw new WispBackendError(
@@ -507,15 +515,10 @@ export class ModelService {
    * failed. A fallback saved before fallbacks had to be from another provider
    * is kept, but not used.
    */
-  async getFallbackModel(
-    modelOverride: ModelSelection | null,
-    saved: WispFallback | null,
-  ): Promise<ModelSelection | null> {
-    const choice = wispFallbackChoice(modelOverride, saved);
-    if (choice === "off") return null;
-    const selection = choice === "global" ? await this.settings.getFallback() : choice;
+  async getFallbackModel(): Promise<ModelSelection | null> {
+    const selection = await this.settings.getFallback();
     if (!selection) return null;
-    const primary = modelOverride ?? (await this.settings.getSelection());
+    const primary = await this.settings.getSelection();
     return this.fallbackUnavailableReason(selection, await this.listCredentialProviders(), primary)
       ? null
       : { providerId: selection.providerId, modelId: selection.modelId };
@@ -863,10 +866,8 @@ export class ModelService {
    * undefined when it can or none is chosen. Checking Claude Code may run
    * `claude` again.
    */
-  async unavailableReason(
-    override: ModelSelection | null,
-  ): Promise<{ providerId: string; message: string } | undefined> {
-    const selection = override ?? (await this.settings.getSelection());
+  async unavailableReason(): Promise<{ providerId: string; message: string } | undefined> {
+    const selection = await this.settings.getSelection();
     if (!selection) return undefined;
     try {
       await this.validateConversationSelection(selection);

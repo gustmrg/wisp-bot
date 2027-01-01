@@ -235,11 +235,11 @@ describe("UsageSettingsSection", () => {
     expect(screen.getByText("<$0.01")).toBeVisible();
     expect(screen.getAllByText("12.4M")[0]).toBeVisible();
     expect(screen.getAllByText("12,400,000")[0]).toHaveClass("sr-only");
-    expect(screen.getByText(/1 Wisp has an unknown cost/)).toBeVisible();
+    expect(screen.getByText(/Some usage has an unknown cost/)).toBeVisible();
     // Savings known for two Wisps are a floor for the total.
     expect(screen.getByText("$1.00+")).toBeVisible();
     const names = screen.getAllByRole("rowheader").map((cell) => cell.textContent);
-    expect(names).toEqual(["Busy1 session", "Cheap1 session", "Unpriced1 session", "All Wisps"]);
+    expect(names).toEqual(["Busy1 session", "Cheap1 session", "Unpriced1 session", "Total"]);
   });
 
   it("sets the decision model apart from the Wisps, after them, with the decisions it made", async () => {
@@ -276,7 +276,7 @@ describe("UsageSettingsSection", () => {
     render(<UsageSettingsSection />);
 
     expect(await screen.findByText("Decision model")).toBeVisible();
-    // It cost more than the Wisp, yet comes after it, and the footer no longer calls everything Wisps.
+    // It cost more than the Wisp, yet comes after it.
     const names = screen.getAllByRole("rowheader").map((cell) => cell.textContent);
     expect(names).toEqual(["Research Wisp1 session", "Decision model7 decisions", "Total"]);
   });
@@ -303,7 +303,7 @@ describe("UsageSettingsSection", () => {
     expect(screen.getAllByText("1K")[0]).toBeVisible();
   });
 
-  it("names the decision model apart when its cost is unknown", async () => {
+  it("says the cost is partial when the decision model's is unknown", async () => {
     const getUsageReport = vi.fn(async () => ({
       ok: true,
       value: {
@@ -324,9 +324,7 @@ describe("UsageSettingsSection", () => {
     Object.defineProperty(window, "wisp", { configurable: true, value: { getUsageReport } });
     render(<UsageSettingsSection />);
 
-    expect(
-      await screen.findByText("Cost covers priced usage only. The decision model has an unknown cost."),
-    ).toBeVisible();
+    expect(await screen.findByText("Cost covers priced usage only. Some usage has an unknown cost.")).toBeVisible();
     // A server that does not split usage by model still says what the row is for.
     expect(screen.getByText("Chooses who answers")).toBeVisible();
   });

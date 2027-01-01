@@ -49,7 +49,7 @@ describe("describeProviderError", () => {
       ),
     ).toEqual({
       message:
-        "This Wisp has more tools than the model accepts. Remove access to an MCP server in the Access tab or choose a different model.",
+        "This Wisp has more tools than the model accepts. Remove access to an MCP server in Settings → Permissions or choose a different model.",
       retryable: false,
     });
     expect(

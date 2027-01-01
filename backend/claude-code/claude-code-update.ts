@@ -136,7 +136,7 @@ export class ClaudeCodeUpdateService {
   async start(): Promise<void> {
     if (this.running) throw new WispBackendError("invalid_request", "Claude Code is already being updated.");
     if (this.options.activity.busy) {
-      throw new WispBackendError("invalid_request", "Wait for Wisps on Claude Code to finish before updating it.");
+      throw new WispBackendError("invalid_request", "Wait for your Wisp to finish before updating Claude Code.");
     }
     const before = await this.options.status.refresh(true);
     const executable = this.options.status.executable();

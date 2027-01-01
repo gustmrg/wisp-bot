@@ -211,9 +211,7 @@ export function UsageReportPanel({ wisps = [], conversationId, active = true }: 
 
 function UsageSummary({ report, model }: { report: UsageReport; model?: ModelUsageRow }) {
   const { totals } = report;
-  const unpriced = countWisps(report.wisps.filter((wisp) => wisp.totals.costUsd === null));
-  const decisionsUnpriced = report.wisps.some((wisp) => wisp.decisionModel && wisp.totals.costUsd === null);
-  // With a Wisp missing prices the total is unknown; the priced part is still a floor worth showing.
+  // With prices missing the total is unknown; the priced part is still a floor worth showing.
   const pricedCost = report.wisps.reduce((sum, wisp) => sum + (wisp.totals.costUsd ?? 0), 0);
   const pricedSavings = report.wisps.reduce((sum, wisp) => sum + (wisp.totals.cacheSavingsUsd ?? 0), 0);
   const sessions = report.wisps.reduce((sum, wisp) => sum + wisp.sessions, 0);
@@ -241,25 +239,12 @@ function UsageSummary({ report, model }: { report: UsageReport; model?: ModelUsa
         </div>
         <TokenMix totals={totals} />
         <CacheStats totals={totals} pricedSavings={pricedSavings} />
-        {totals.costUsd === null && (unpriced > 0 || decisionsUnpriced) && pricedCost > 0 ? (
-          <p className="m-0 text-xs text-dim">{unknownCostNote(unpriced, decisionsUnpriced)}</p>
+        {totals.costUsd === null && pricedCost > 0 ? (
+          <p className="m-0 text-xs text-dim">Cost covers priced usage only. Some usage has an unknown cost.</p>
         ) : null}
       </SettingsCard>
     </SettingsGroup>
   );
-}
-
-/** How many Wisps the rows belong to: one with a row for its background tasks counts once, the decision model never. */
-function countWisps(rows: ReadonlyArray<WispUsageRow>): number {
-  return new Set(rows.filter((row) => !row.decisionModel).map((row) => row.tasksOf ?? row.conversationId)).size;
-}
-
-/** Who has usage without a price, the decision model named apart from the Wisps. */
-function unknownCostNote(wisps: number, decisionModel: boolean): string {
-  const subject =
-    wisps === 0 ? "The decision model" : `${plural(wisps, "Wisp")}${decisionModel ? " and the decision model" : ""}`;
-  const verb = wisps > 1 || (wisps > 0 && decisionModel) ? "have" : "has";
-  return `Cost covers priced usage only. ${subject} ${verb} an unknown cost.`;
 }
 
 function UsageTable({
@@ -280,7 +265,6 @@ function UsageTable({
       b.totals.totalTokens - a.totals.totalTokens,
   );
   const topCost = Math.max(0, ...rows.map((row) => row.totals.costUsd ?? 0));
-  const decides = rows.some((row) => row.decisionModel);
   return (
     <SettingsCard className="overflow-x-auto">
       {/* Below 35rem the rows stack into labelled cells; see .usage-table in styles.css. */}
@@ -346,7 +330,7 @@ function UsageTable({
           <tfoot className="font-semibold">
             <tr className="[&>*]:border-t [&>*]:border-border">
               <th scope="row" className="px-3 py-2.5 text-left text-sm">
-                {decides ? "Total" : "All Wisps"}
+                Total
               </th>
               <UsageCells totals={report.totals} />
             </tr>

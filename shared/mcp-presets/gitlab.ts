@@ -11,7 +11,7 @@ export const GITLAB_MCP_PRESET: McpPreset = {
     header: { name: "Authorization", valuePrefix: "Bearer " },
     label: "Personal access token",
     helpUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
-    help: "A fine-grained token with the Execute permission on the MCP server, limited to the projects your Wisps need. Legacy tokens are refused. The top-level group's owner, or your instance's administrator, must allow access to the MCP server.",
+    help: "A fine-grained token with the Execute permission on the MCP server, limited to the projects your Wisp needs. Legacy tokens are refused. The top-level group's owner, or your instance's administrator, must allow access to the MCP server.",
   },
   toolsets: {
     header: "X-Gitlab-Enabled-Mcp-Server-Toolsets",

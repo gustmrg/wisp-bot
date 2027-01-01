@@ -41,6 +41,7 @@ import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
+import { WispWhatsAppSettings } from "@/components/wisp-whatsapp-settings";
 import { useWispApi } from "@/lib/environment-api";
 import { isPluginAvailable, type SettingsPluginId, type WispOption } from "@/lib/plugin-access";
 
@@ -88,10 +89,13 @@ function PluginTags({ tags }: { tags: ReadonlyArray<string> }) {
 
 export function PluginSettingsSection({
   wisps = NO_WISPS,
+  wispConversationId,
   initialPluginId,
   onOpenMcpSettings,
 }: {
   wisps?: ReadonlyArray<WispOption>;
+  /** The Wisp that answers on WhatsApp; undefined while it loads. */
+  wispConversationId?: string;
   initialPluginId?: SettingsPluginId;
   onOpenMcpSettings?: () => void;
 }) {
@@ -213,7 +217,7 @@ export function PluginSettingsSection({
         Plugins
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        Connect services, then choose which Wisps can use them. Connecting gives no Wisp access.
+        Connect services, then choose what your Wisp can do with them. Connecting alone gives it no access.
       </p>
       {view ? (
         <div className="animate-panel-in">
@@ -240,7 +244,7 @@ export function PluginSettingsSection({
                 // A sign-in plugin is connected only once its sign-in completes; the form says so then.
                 justConnected === editingPreset.id && editingPreset.auth.mode === "header"
                   ? wisps.length
-                    ? `Connected to ${editingPreset.name}. Choose which Wisps can use it.`
+                    ? `Connected to ${editingPreset.name}. Choose your Wisp's access.`
                     : `Connected to ${editingPreset.name}.`
                   : ""
               }
@@ -267,7 +271,7 @@ export function PluginSettingsSection({
                 initialMessage={
                   justConnected === editingPlugin.id
                     ? wisps.length
-                      ? `Connected to ${editingPlugin.name}. Choose which Wisps can use it.`
+                      ? `Connected to ${editingPlugin.name}. Choose your Wisp's access.`
                       : `Connected to ${editingPlugin.name}.`
                     : ""
                 }
@@ -354,6 +358,12 @@ export function PluginSettingsSection({
                 </section>
               ) : null}
               <DefaultProviders view={view} onSaved={setView} />
+              {wispConversationId ? (
+                <section aria-label="WhatsApp" className="mb-6">
+                  <h3 className="mb-3 mt-7 border-b border-border pb-3 text-md font-medium">WhatsApp</h3>
+                  <WispWhatsAppSettings conversationId={wispConversationId} />
+                </section>
+              ) : null}
               {view.plugins.some((plugin) => !connected(plugin)) || availablePresets.length ? (
                 <section aria-label="Available" className="mb-6">
                   <h3 className="mb-3 mt-7 border-b border-border pb-3 text-md font-medium">Available</h3>
@@ -478,7 +488,7 @@ function ConnectedPluginCard({
           <span className="mt-1 flex items-center gap-1.5 text-xs text-dim">
             <StatusDot tone={status.tone} />
             {status.label}
-            {wispCount !== undefined ? ` · ${wispCount === 1 ? "1 Wisp" : `${wispCount} Wisps`} with access` : ""}
+            {wispCount !== undefined ? ` · ${wispCount ? "Wisp has access" : "no Wisp access"}` : ""}
           </span>
           <PluginTags tags={tags} />
         </span>
@@ -534,7 +544,7 @@ function DefaultProviders({
                 <SettingsRowTitle>{capability.name}</SettingsRowTitle>
               </label>
               <SettingsRowDescription>
-                Suggested first in each Wisp's Access tab. Wisps keep the provider they already use.
+                Suggested first in Permissions. Your Wisp keeps the provider it already uses.
               </SettingsRowDescription>
             </SettingsRowCopy>
             <Select
@@ -725,7 +735,7 @@ function PluginConnectForm({
             }}
           />
           <FieldDescription>
-            <KeyLink pluginId={plugin.id} /> · Keys are encrypted on this device and never shown to Wisps.
+            <KeyLink pluginId={plugin.id} /> · Keys are encrypted on this device and never shown to your Wisp.
           </FieldDescription>
         </Field>
         {error ? (
@@ -808,9 +818,9 @@ function PluginManageView({
       if (action === "replace") {
         setApiKey("");
         setReplacing(false);
-        setMessage("Key replaced. Choose which Wisps can use the new key.");
+        setMessage("Key replaced. Choose your Wisp's access again.");
       }
-      // Replacing or removing a key revokes Wisp access, so refresh the per-Wisp choices.
+      // Replacing or removing a key revokes Wisp access, so refresh the access choice.
       if (action !== "toggle") index.reload();
       onSaved(result.value);
     } catch {
@@ -842,7 +852,7 @@ function PluginManageView({
             <SettingsRowCopy>
               <SettingsRowTitle>Enabled</SettingsRowTitle>
               <SettingsRowDescription>
-                Disabling blocks this plugin for every Wisp but keeps their access choices.
+                Disabling blocks this plugin but keeps your Wisp's access choices.
               </SettingsRowDescription>
             </SettingsRowCopy>
             <ToggleSwitch
@@ -915,7 +925,7 @@ function PluginManageView({
                 </Field>
                 {key && plugin.configured ? (
                   <p className="text-warning">
-                    Replacing the key removes {plugin.name} from every Wisp, because the new key may belong to a
+                    Replacing the key removes your Wisp's access to {plugin.name}, because the new key may belong to a
                     different account.
                   </p>
                 ) : null}
@@ -964,8 +974,8 @@ function PluginManageView({
               disabled={busy}
               description={
                 signIn
-                  ? `Signs ${plugin.name} out on this device and removes every Wisp's access to it.`
-                  : `Removes the saved ${plugin.name} key and every Wisp's access to it.`
+                  ? `Signs ${plugin.name} out on this device and removes your Wisp's access to it.`
+                  : `Removes the saved ${plugin.name} key and your Wisp's access to it.`
               }
               onConfirm={() => void run("remove")}
             />
@@ -1025,7 +1035,7 @@ function PluginAccount({
         {message ? <p role="status">{message}</p> : null}
         {replacingClient ? (
           <p className="m-0 text-warning">
-            Signing in with another client or account removes {plugin.name} from every Wisp.
+            Signing in with another client or account removes your Wisp's access to {plugin.name}.
           </p>
         ) : null}
         <PluginSignIn
@@ -1193,7 +1203,7 @@ function PluginSignIn({
                   Open {entry.credentialLabel}
                   <ExternalLinkIcon className="size-3" aria-hidden="true" />
                 </a>{" "}
-                · Encrypted on this device and never shown to Wisps.
+                · Encrypted on this device and never shown to your Wisp.
               </FieldDescription>
             </Field>
           </>

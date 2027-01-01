@@ -82,8 +82,6 @@ export function registerRuntimeHandlers(
       router,
       runtime.registry,
       authorizeSender,
-      (id, model) => runtime.applyConversationModel(id, model),
-      (id, fallback) => runtime.applyConversationFallback(id, fallback),
       (id) => runtime.abortConversation(id),
       (id) => runtime.getConversationModel(id),
     ),

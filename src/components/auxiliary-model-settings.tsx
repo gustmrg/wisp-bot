@@ -4,7 +4,6 @@ import type { AiSettingsView, AuxiliaryModelView, AuxiliaryTask } from "../../sh
 import { SearchableCombobox } from "@/components/searchable-combobox";
 import { useWispApi } from "@/lib/environment-api";
 import { modelOptions, modelOptionValue, parseModelOptionValue, unavailableModelOption } from "@/lib/model-choice";
-import { modelLabLogo } from "@/lib/model-lab";
 import {
   SettingsCard,
   SettingsGroup,
@@ -34,33 +33,15 @@ function imageUnavailableText(slot: AuxiliaryModelView, providerName: string): s
   }
 }
 
-function decisionUnavailableText(slot: AuxiliaryModelView, providerName: string): string | null {
-  switch (slot.unavailable) {
-    case "missing_key":
-      return `Add an API key for ${providerName} to use this model. Until then, circles answer with their lead.`;
-    case "model_unavailable":
-      return "This model is no longer in the catalog, so circles answer with their lead. Choose another model.";
-    default:
-      return null;
-  }
-}
-
 function dreamingUnavailableText(slot: AuxiliaryModelView, providerName: string): string | null {
   switch (slot.unavailable) {
     case "missing_key":
-      return `Add an API key for ${providerName} to use this model. Until then, Wisps don't dream.`;
+      return `Add an API key for ${providerName} to use this model. Until then, your Wisp doesn't dream.`;
     case "model_unavailable":
-      return "This model is no longer in the catalog, so Wisps don't dream. Choose another model.";
+      return "This model is no longer in the catalog, so your Wisp doesn't dream. Choose another model.";
     default:
       return null;
   }
-}
-
-interface ModelOption {
-  value: string;
-  label: string;
-  description: string;
-  iconSrc: string | undefined;
 }
 
 /** One auxiliary task's picker. Saves on change. */
@@ -85,7 +66,7 @@ function AuxiliaryModelRow({
   description: ReactNode;
   slot: AuxiliaryModelView;
   /** Off first, then the models, then a saved model no longer offered. */
-  options: ReadonlyArray<ModelOption | { value: string; label: string; description: string }>;
+  options: ReadonlyArray<{ value: string; label: string; description: string; iconSrc?: string | undefined }>;
   unavailable: string | null;
   searchLabel: string;
   emptyText: string;
@@ -152,51 +133,25 @@ function AuxiliaryModelRow({
 }
 
 /**
- * Chooses the models for auxiliary tasks: the one that reads images for Wisps
- * whose own model cannot, the one that decides who answers in a circle, and
- * the one that updates Wisps' memory while they are idle.
+ * Chooses the models for auxiliary tasks: the one that reads images when the
+ * Wisp's model cannot, and the one that updates its memory while it is idle.
  */
 function AuxiliaryModelSettings({ view, onViewChange }: AuxiliaryModelSettingsProps) {
   const [saved, setSaved] = useState<string | null>(null);
-  const decisionProviders = view.decisionProviders ?? [];
-  const providerName = (providerId: string) =>
-    view.providers.find(({ id }) => id === providerId)?.name ??
-    decisionProviders.find(({ id }) => id === providerId)?.name ??
-    providerId;
+  const providerName = (providerId: string) => view.providers.find(({ id }) => id === providerId)?.name ?? providerId;
 
   const image = view.auxiliary.imageUnderstanding;
   const imageOptions = [
-    { value: OFF, label: "Off", description: "Wisps on text-only models cannot read images" },
+    { value: OFF, label: "Off", description: "Your Wisp cannot read images on a text-only model" },
     ...modelOptions(view, ({ input }) => input.includes("image"), { claudeCode: false }),
   ];
   if (image.selection && !imageOptions.some(({ value }) => value === modelOptionValue(image.selection!))) {
     imageOptions.push(unavailableModelOption(view, image.selection));
   }
 
-  const decision = view.auxiliary.decision;
-  const decisionOptions: ModelOption[] = [
-    { value: OFF, label: "Off", description: "Circles answer with their lead", iconSrc: undefined },
-    ...decisionProviders
-      .filter(({ credentialConfigured }) => credentialConfigured)
-      .flatMap((provider) =>
-        provider.models.map(({ id, name }) => ({
-          value: modelOptionValue({ providerId: provider.id, modelId: id }),
-          label: name,
-          description: `${provider.name} · ${id}`,
-          iconSrc: modelLabLogo({ providerId: provider.id, modelId: id }),
-        })),
-      ),
-  ];
-  if (decision?.selection && !decisionOptions.some(({ value }) => value === modelOptionValue(decision.selection!))) {
-    decisionOptions.push({
-      ...unavailableModelOption(view, decision.selection),
-      description: providerName(decision.selection.providerId),
-    });
-  }
-
   const dreaming = view.auxiliary.dreaming;
   const dreamingOptions = [
-    { value: OFF, label: "Off", description: "Wisps save memory only when you ask" },
+    { value: OFF, label: "Off", description: "Your Wisp saves memory only when you ask" },
     ...modelOptions(view, () => true, { claudeCode: false }),
   ];
   if (dreaming?.selection && !dreamingOptions.some(({ value }) => value === modelOptionValue(dreaming.selection!))) {
@@ -210,7 +165,7 @@ function AuxiliaryModelSettings({ view, onViewChange }: AuxiliaryModelSettingsPr
           task="imageUnderstanding"
           id="ai-auxiliary-image-model"
           title="Reading images"
-          description="Reads images and scanned PDFs for Wisps whose model can't, sending those files to the chosen provider."
+          description="Reads images and scanned PDFs when your Wisp's model can't, sending those files to the chosen provider."
           slot={image}
           options={imageOptions}
           unavailable={image.selection ? imageUnavailableText(image, providerName(image.selection.providerId)) : null}
@@ -221,31 +176,12 @@ function AuxiliaryModelSettings({ view, onViewChange }: AuxiliaryModelSettingsPr
           onViewChange={onViewChange}
           onSaved={setSaved}
         />
-        {decision ? (
-          <AuxiliaryModelRow
-            task="decision"
-            id="ai-auxiliary-decision-model"
-            title="Decision model"
-            description="Picks who answers when a circle message mentions no one. Sends recent messages and Wisp descriptions to the chosen provider."
-            slot={decision}
-            options={decisionOptions}
-            unavailable={
-              decision.selection ? decisionUnavailableText(decision, providerName(decision.selection.providerId)) : null
-            }
-            searchLabel="Search decision models"
-            emptyText="No decision models. Connect a provider that offers them."
-            savedMessage="Decision model saved."
-            saveFailedMessage="Could not save the decision model."
-            onViewChange={onViewChange}
-            onSaved={setSaved}
-          />
-        ) : null}
         {dreaming ? (
           <AuxiliaryModelRow
             task="dreaming"
             id="ai-auxiliary-dreaming-model"
             title="Dreaming"
-            description="While a Wisp is idle, reviews what you said since its last review and updates its memory. Sends those messages and the Wisp's memory to the chosen provider."
+            description="While your Wisp is idle, reviews what you said since its last review and updates its memory. Sends those messages and its memory to the chosen provider."
             slot={dreaming}
             options={dreamingOptions}
             unavailable={

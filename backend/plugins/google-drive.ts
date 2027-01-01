@@ -33,9 +33,9 @@ export const GOOGLE_DRIVE_SCOPES = [
   "https://www.googleapis.com/auth/drive.file",
 ] as const;
 const WRITE_HINT =
-  "Wisps can change only files and folders they created in Google Drive; create a new file instead. Otherwise, sign in again if access was revoked.";
+  "Only files and folders created by the Wisp in Google Drive can be changed; create a new file instead. Otherwise, sign in again if access was revoked.";
 const FOLDER_HINT =
-  "Wisps can add files only to folders they created in Google Drive; leave the folder out to use My Drive. Otherwise, check that the Google Drive API is enabled and sign in again if access was revoked.";
+  "Files can be added only to folders created by the Wisp in Google Drive; leave the folder out to use My Drive. Otherwise, check that the Google Drive API is enabled and sign in again if access was revoked.";
 const ID = /^[A-Za-z0-9_-]{1,200}$/u;
 const FILE_FIELDS =
   "id,name,mimeType,modifiedTime,size,webViewLink,parents,owners(displayName,emailAddress),shortcutDetails(targetId,targetMimeType)";

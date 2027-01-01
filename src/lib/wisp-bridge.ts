@@ -26,8 +26,6 @@ const REQUIRED_WISP_METHODS = [
   "startConversation",
   "sendMessage",
   "abortConversation",
-  "applyModel",
-  "applyFallbackModel",
   "getConversationModel",
   "manageContext",
   "disposeConversation",

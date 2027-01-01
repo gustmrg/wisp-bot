@@ -129,8 +129,6 @@ export const WISP_IPC_CHANNELS = {
   startConversation: "wisp:agent:start",
   sendMessage: "wisp:agent:send",
   abortConversation: "wisp:agent:abort",
-  applyModel: "wisp:agent:apply-model",
-  applyFallbackModel: "wisp:agent:apply-fallback",
   getConversationModel: "wisp:agent:get-model",
   manageContext: "wisp:agent:context",
   disposeConversation: "wisp:agent:dispose",
@@ -412,22 +410,6 @@ export interface FallbackModelView {
   unavailable: FallbackModelUnavailableReason | null;
 }
 
-/**
- * What a Wisp answers with when its model fails for good, such as when the
- * provider is out of credits: nothing, the global fallback model, or a model
- * of its own. A fallback names a provider and model only.
- */
-export type WispFallback = "off" | "global" | ModelSelection;
-
-/**
- * A Wisp's fallback choice. One that never chose follows its model: a Wisp on
- * the global model uses the global fallback, and one with its own model has
- * none until the person turns it on.
- */
-export function wispFallbackChoice(modelOverride: ModelSelection | null, saved: WispFallback | null): WispFallback {
-  return saved ?? (modelOverride ? "off" : "global");
-}
-
 /** A model that can only decide, not write text, so it never appears in a provider's `models`. */
 export interface DecisionModelSummary {
   id: string;
@@ -509,21 +491,10 @@ export interface FinishProviderSignInRequest {
   redirectUrl: string;
 }
 
-export interface ApplyModelRequest extends ConversationRequest {
-  model: ModelSelection | null;
-}
-
-export interface ApplyFallbackModelRequest extends ConversationRequest {
-  fallback: WispFallback;
-}
-
 export interface ConversationModelView {
-  override: ModelSelection | null;
   effective: ModelSelection | null;
   applied: ModelSelection | null;
   pending: ModelSelection | null;
-  /** The Wisp's fallback choice; a Wisp that never chose has the default for its model. */
-  fallback: WispFallback;
   status: ConversationStatus;
   /** Why the Wisp cannot answer while it needs configuration, when its chosen model cannot run now. */
   unavailable?: string;
@@ -990,8 +961,6 @@ export interface WispApi {
   startConversation(request: ConversationRequest): Promise<EmptyResult>;
   sendMessage(request: SendMessageRequest): Promise<EmptyResult>;
   abortConversation(request: ConversationRequest): Promise<BackendResult<AbortConversationView>>;
-  applyModel(request: ApplyModelRequest): Promise<EmptyResult>;
-  applyFallbackModel(request: ApplyFallbackModelRequest): Promise<EmptyResult>;
   getConversationModel(request: ConversationRequest): Promise<BackendResult<ConversationModelView>>;
   disposeConversation(request: ConversationRequest): Promise<EmptyResult>;
   subscribeToAgentEvents(listener: (event: SequencedConversationAgentEvent) => void): () => void;

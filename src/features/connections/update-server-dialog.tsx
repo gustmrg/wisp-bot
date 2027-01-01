@@ -64,11 +64,11 @@ export function UpdateServerDialog({
               reconnects.
             </li>
             <li>
-              <strong className="font-medium">Kept:</strong> Wisps, conversations and the master key in{" "}
+              <strong className="font-medium">Kept:</strong> your Wisp, its conversation and the master key in{" "}
               <code>~/.config/wisp</code>.
             </li>
             <li>
-              <strong className="font-medium">Interrupted:</strong> anything a Wisp is doing on the server right now.
+              <strong className="font-medium">Interrupted:</strong> anything your Wisp is doing on the server right now.
             </li>
           </ul>
         </div>

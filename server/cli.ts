@@ -61,7 +61,7 @@ Commands:
   backup --output FILE --key-file KEY [--wait SECONDS]
                            Write an encrypted backup of the data directory. A running
                            server writes it itself; with --wait, wait up to SECONDS
-                           (max 600) for working Wisps to finish first.
+                           (max 600) for a working Wisp to finish first.
   restore --input FILE --key-file KEY --target DIR
                            Restore a backup into a new, empty directory
   verify --input FILE --key-file KEY
@@ -72,7 +72,7 @@ Options:
   --json                   Print compact JSON. pair, devices, status, doctor, config, and
                            service commands print JSON whenever stdout is not a terminal.
   --lines N                Number of log lines to read with logs (1-1000, default 50)
-  --wait SECONDS           Wait up to SECONDS (0-600) for working Wisps to finish before backup
+  --wait SECONDS           Wait up to SECONDS (0-600) for a working Wisp to finish before backup
 
 Options of setup:
   --port PORT              Port the server listens on (default 8787)

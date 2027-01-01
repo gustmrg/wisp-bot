@@ -104,6 +104,7 @@ function renderPanel(held: MessageWindow | undefined, overrides: Partial<ChatPan
     onLoadNewer: vi.fn(),
     onShowLatest: vi.fn(),
     onOpenDetails: vi.fn(),
+    onOpenSettings: vi.fn(),
     onRetry: vi.fn(),
     onResolveApproval: vi.fn(),
     onSend: vi.fn(),
@@ -458,7 +459,7 @@ describe("ChatPanel identity", () => {
       chat: wispChatView("atlas", { wisp: { name: "Atlas", memoryOff: true } }),
     });
     await userEvent.setup().click(screen.getByRole("button", { name: "Memory off" }));
-    expect(props.onOpenDetails).toHaveBeenCalled();
+    expect(props.onOpenSettings).toHaveBeenCalledWith("profile");
   });
 
   it("keeps the default composer button for a gray Wisp", () => {
@@ -613,7 +614,7 @@ describe("ChatPanel identity", () => {
   it("renders a dismissible migration notice banner when present", async () => {
     const user = userEvent.setup();
     const onDismissMigrationNotice = vi.fn();
-    const onOpenDetails = vi.fn();
+    const onOpenSettings = vi.fn();
     renderPanel(transcript(messages(0, 1)), {
       migrationNotice: {
         migratedAt: "2026-12-27T00:00:00.000Z",
@@ -626,12 +627,12 @@ describe("ChatPanel identity", () => {
         exportDirectory: "migrated-wisps",
       },
       onDismissMigrationNotice,
-      onOpenDetails,
+      onOpenSettings,
     });
     expect(screen.getByText("Wisp now uses one unified conversation.")).toBeVisible();
     expect(screen.getByText(/3 previous Wisps exported to migrated-wisps\//)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Review settings" }));
-    expect(onOpenDetails).toHaveBeenCalledOnce();
+    expect(onOpenSettings).toHaveBeenCalledWith("jobs");
     await user.click(screen.getByRole("button", { name: "Dismiss migration notice" }));
     expect(onDismissMigrationNotice).toHaveBeenCalledOnce();
   });

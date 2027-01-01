@@ -118,7 +118,7 @@ describe("PluginSettingsSection plugins that sign in through the browser", () =>
     expect(screen.getByRole("button", { name: "Cancel sign-in" })).toBeEnabled();
 
     api.settle([docsServer({ state: "connected" })]);
-    expect(await screen.findByRole("status")).toHaveTextContent("Connected to Docs. Choose which Wisps can use it.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Connected to Docs. Choose your Wisp's access.");
     expect(screen.getByRole("button", { name: "Sign in again" })).toBeEnabled();
     expect(api.startMcpSignIn).toHaveBeenCalledTimes(1);
   });

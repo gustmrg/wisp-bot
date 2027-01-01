@@ -641,38 +641,9 @@ describe("ConversationService", () => {
   });
 });
 
-it("persists a Wisp override across restart without changing the global model", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-model-override-"));
-  const global = { providerId: "provider-a", modelId: "default" };
-  const override = { providerId: "provider-b", modelId: "custom", maxOutputTokens: 512 };
-  let repository = new ConversationRepository({ dataDirectory: directory });
-  const makeService = () => {
-    repository = new ConversationRepository({ dataDirectory: directory });
-    const registry = new AgentRegistry(new FakeConversationAgentFactory(), () => undefined);
-    return new ConversationService(repository, registry);
-  };
-  const first = makeService();
-  await first.start(global);
-  await seedConversations(repository, { one: chat("one") }).then(() => first.initialize());
-  await first.applyConversationModel("one", override);
-  expect(first.getConversationModel("one")).toMatchObject({ override, applied: override });
-  await first.dispose();
-  const restarted = makeService();
-  await restarted.start(global);
-  expect(restarted.getConversationModel("one")).toMatchObject({ override, applied: override });
-  await restarted.applyConversationModel("one", null);
-  expect(restarted.getConversationModel("one")).toMatchObject({ override: null, applied: global });
-  await restarted.dispose();
-  const inherited = makeService();
-  await inherited.start(global);
-  expect(inherited.getConversationModel("one").override).toBeNull();
-  await inherited.dispose();
-});
-
-it("persists a Wisp's fallback choice across restart, and the fallback badge on the replies it wrote", async () => {
+it("persists the fallback badge on the replies a fallback model wrote", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-fallback-"));
   const global = { providerId: "provider-a", modelId: "default" };
-  const backup = { providerId: "provider-b", modelId: "backup" };
   let repository = new ConversationRepository({ dataDirectory: directory });
   const makeService = () => {
     repository = new ConversationRepository({ dataDirectory: directory });
@@ -682,9 +653,6 @@ it("persists a Wisp's fallback choice across restart, and the fallback badge on 
   const first = makeService();
   await first.start(global);
   await seedConversations(repository, { one: chat("one"), two: chat("two") }).then(() => first.initialize());
-  await first.applyConversationFallback("one", backup);
-  expect(first.getConversationModel("one").fallback).toEqual(backup);
-  expect(first.getConversationModel("two").fallback).toBe("global");
 
   let sequence = 0;
   const handle = (event: Omit<SequencedConversationAgentEvent, "sequence">) =>
@@ -719,7 +687,6 @@ it("persists a Wisp's fallback choice across restart, and the fallback badge on 
 
   const restarted = makeService();
   await restarted.start(global);
-  expect(restarted.getConversationModel("one").fallback).toEqual(backup);
   expect((await restarted.getMessagePage({ conversationId: "one", page: "latest" })).messages).toContainEqual(
     expect.objectContaining({ id: "request-1:assistant", fallbackModel: "Backup" }),
   );

@@ -46,6 +46,18 @@ function renderSettings(initial: AiSettingsView) {
 }
 
 describe("AuxiliaryModelSettings", () => {
+  it("offers only reading images on a server that does not dream, even one that still reports a decision model", () => {
+    renderSettings({
+      ...view(),
+      auxiliary: {
+        imageUnderstanding: { selection: null, unavailable: null },
+        decision: { selection: null, unavailable: null },
+      },
+    });
+
+    expect(screen.getAllByRole("combobox")).toEqual([screen.getByRole("combobox", { name: "Reading images" })]);
+  });
+
   it("lists only image models from providers with a saved key and saves the choice", async () => {
     const user = userEvent.setup();
     const { saveAuxiliaryModel, onViewChange, saved } = renderSettings(view());
@@ -62,79 +74,6 @@ describe("AuxiliaryModelSettings", () => {
       selection: { providerId: "openai", modelId: "vision" },
     });
     expect(onViewChange).toHaveBeenCalledWith(saved);
-  });
-
-  describe("decision model", () => {
-    const decisionView = (
-      slot: AuxiliaryModelView = { selection: null, unavailable: null },
-      typesafeKey = false,
-    ): AiSettingsView => ({
-      ...view(),
-      auxiliary: { imageUnderstanding: { selection: null, unavailable: null }, decision: slot },
-      decisionProviders: [
-        {
-          id: "openai",
-          name: "OpenAI",
-          credentialConfigured: true,
-          models: [{ id: "decider", name: "DECIDER" }],
-        },
-        {
-          id: "google",
-          name: "Google",
-          credentialConfigured: false,
-          models: [{ id: "unkeyed", name: "UNKEYED" }],
-        },
-        {
-          id: "typesafe",
-          name: "TypeSafe",
-          credentialConfigured: typesafeKey,
-          models: [{ id: "jev-latest", name: "JEV" }],
-        },
-      ],
-    });
-
-    it("is not offered by a server without decision models", () => {
-      renderSettings(view());
-
-      expect(screen.queryByRole("combobox", { name: "Decision model" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("combobox", { name: "Dreaming" })).not.toBeInTheDocument();
-      expect(screen.queryByLabelText("TypeSafe API key")).not.toBeInTheDocument();
-    });
-
-    it("lists only decision models from providers with a saved key and saves the choice", async () => {
-      const user = userEvent.setup();
-      const { saveAuxiliaryModel } = renderSettings(decisionView());
-
-      await user.click(screen.getByRole("combobox", { name: "Decision model" }));
-
-      expect(await screen.findByRole("option", { name: /Off/ })).toBeInTheDocument();
-      expect(screen.queryByRole("option", { name: /VISION/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("option", { name: /UNKEYED/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("option", { name: /JEV/ })).not.toBeInTheDocument();
-      await user.click(screen.getByRole("option", { name: /DECIDER/ }));
-
-      expect(saveAuxiliaryModel).toHaveBeenCalledWith({
-        task: "decision",
-        selection: { providerId: "openai", modelId: "decider" },
-      });
-    });
-
-    it("leaves provider keys to Providers", () => {
-      renderSettings(decisionView());
-
-      expect(screen.queryByLabelText("TypeSafe API key")).not.toBeInTheDocument();
-    });
-
-    it("says circles answer with their lead while the saved model cannot be used", () => {
-      renderSettings(
-        decisionView({ selection: { providerId: "typesafe", modelId: "jev-latest" }, unavailable: "missing_key" }),
-      );
-
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "Add an API key for TypeSafe to use this model. Until then, circles answer with their lead.",
-      );
-      expect(screen.getByRole("combobox", { name: "Decision model" })).toHaveTextContent("jev-latest (unavailable)");
-    });
   });
 
   it("offers any keyed text model for dreaming, only on a server that dreams (SWE-154)", async () => {

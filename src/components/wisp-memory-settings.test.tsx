@@ -75,22 +75,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("lists the Wisp's own memory with its use, origin and history, and points to About you", async () => {
-  const user = userEvent.setup();
+it("lists the Wisp's own memory with its use, origin and history", async () => {
   mockWisp();
-  const onOpenAboutYou = vi.fn();
-  render(<WispMemorySettings {...props} onOpenAboutYou={onOpenAboutYou} />);
+  render(<WispMemorySettings {...props} />);
 
   const wisp = await screen.findByRole("region", { name: "This Wisp" });
   expect(within(wisp).getByText("Works on Wisp Bot.")).toBeInTheDocument();
   expect(within(wisp).getByText("18 / 4,000 characters")).toBeInTheDocument();
   expect(within(wisp).getByText(/^Wisp · /)).toBeInTheDocument();
   expect(within(wisp).getByText("Removed and replaced (1)")).toBeInTheDocument();
-  // What every Wisp knows about the person is kept in Settings → General.
+  // What it knows about the person is listed apart.
   expect(screen.queryByRole("region", { name: "About you" })).not.toBeInTheDocument();
   expect(screen.queryByText("Prefers short answers.")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Open About you" }));
-  expect(onOpenAboutYou).toHaveBeenCalled();
 });
 
 it("lists what every Wisp knows about the person without a Wisp", async () => {

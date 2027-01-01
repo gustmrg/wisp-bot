@@ -39,7 +39,7 @@ export function useWispAccessIndex(wisps: ReadonlyArray<WispOption>): WispAccess
         const next: Record<string, WispPluginAccessView> = {};
         for (const result of results) if (result.ok) next[result.value.conversationId] = result.value;
         setViews(next);
-        setError(results.some((result) => !result.ok) ? "Could not load access for some Wisps." : "");
+        setError(results.some((result) => !result.ok) ? "Could not load Wisp access." : "");
       })
       .catch(() => {
         if (!cancelled) setError("Could not load Wisp access.");
@@ -61,7 +61,7 @@ export function countWispsWithAccess(index: WispAccessIndex, pluginId: PluginId)
   return Object.values(index.views).filter((view) => pluginChoice(view, pluginId) !== "none").length;
 }
 
-/** Lets the user give Wisps access right after connecting a plugin, without visiting each Wisp. */
+/** Lets the user give their Wisp access right after connecting a plugin, without opening Permissions. */
 export function PluginWispAccessPanel({
   plugin,
   plugins,

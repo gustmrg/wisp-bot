@@ -2,7 +2,8 @@ import { environmentPhase, isEnvironmentConnected } from "@/features/environment
 import { LaunchAtLoginSetting } from "@/components/launch-at-login-setting";
 import { isBrowserApp } from "@/lib/platform";
 import { UserProfileSettings } from "@/components/user-profile-settings";
-import { UserMemorySettings } from "@/components/wisp-memory-settings";
+import { UserMemorySettings, WispMemorySettings } from "@/components/wisp-memory-settings";
+import { WispSkillSettings } from "@/components/wisp-skill-settings";
 import type { UserProfileController } from "@/hooks/use-user-profile";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -26,6 +27,7 @@ import {
   RefreshCwIcon,
   ServerIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   SmartphoneIcon,
   UserIcon,
   ZapIcon,
@@ -40,6 +42,7 @@ import { JobsSettingsSection } from "@/components/jobs-settings-section";
 import { AutomationsSettingsSection } from "@/components/automations-settings-section";
 import { ModelSettingsSection } from "@/components/model-settings-section";
 import { ProviderSettingsSection } from "@/components/provider-settings-section";
+import { PermissionsSettingsSection } from "@/components/permissions-settings-section";
 import { PluginSettingsSection } from "@/components/plugin-settings-section";
 import { McpSettingsSection } from "@/components/mcp-settings-section";
 import { ShortcutSettingsSection } from "@/components/shortcut-settings-section";
@@ -78,7 +81,7 @@ import { cn } from "@/lib/utils";
 import { WISP_RELEASES_URL, WISP_REPOSITORY_URL, type UpdateState } from "../../shared/contracts";
 import type { SettingsPluginId } from "@/lib/plugin-access";
 import type { WispOption } from "@/lib/plugin-access";
-import type { ChatView } from "@/chat-data";
+import type { ChatChanges, ChatView, WispChanges } from "@/chat-data";
 
 type SettingsSection =
   | "general"
@@ -91,6 +94,7 @@ type SettingsSection =
   | "model"
   | "providers"
   | "voice"
+  | "permissions"
   | "plugins"
   | "mcp"
   | "jobs"
@@ -108,7 +112,6 @@ export type SettingsEntrySection =
   | "voice"
   | "plugins"
   | "mcp"
-  | "storage"
   | "jobs"
   | "automations"
   | "usage";
@@ -173,21 +176,28 @@ const NAV_ITEMS: ReadonlyArray<
     section: "voice",
     panelId: "voice-settings-panel",
     label: "Voice input",
-    description: "Dictate messages and transcribe them",
+    description: "Dictation, transcription, and calls",
     icon: MicIcon,
   },
   {
     section: "profile",
     panelId: "profile-settings-panel",
     label: "Profile & memory",
-    description: "Your name and what your Wisp knows about you",
+    description: "Your name, what your Wisp remembers, and its skills",
     icon: UserIcon,
+  },
+  {
+    section: "permissions",
+    panelId: "permissions-settings-panel",
+    label: "Permissions",
+    description: "What your Wisp can use and do without asking",
+    icon: ShieldCheckIcon,
   },
   {
     section: "plugins",
     panelId: "plugin-settings-panel",
     label: "Plugins",
-    description: "Extra tools and access for your Wisp",
+    description: "Connect services and WhatsApp",
     icon: PlugIcon,
   },
   {
@@ -222,7 +232,7 @@ const NAV_ITEMS: ReadonlyArray<
     section: "storage",
     panelId: "storage-settings-panel",
     label: "Storage",
-    description: "See the space used and clean up Wisp files",
+    description: "Project folders, space used, and cleanup",
     icon: HardDriveIcon,
   },
   {
@@ -242,7 +252,19 @@ const NAV_GROUPS: ReadonlyArray<{ label?: string; sections: ReadonlyArray<Settin
   { label: "App", sections: ["general", "notifications", "shortcuts", "connections", "remote-access"] },
   {
     label: "Environment",
-    sections: ["model", "providers", "voice", "profile", "plugins", "mcp", "jobs", "automations", "usage", "storage"],
+    sections: [
+      "model",
+      "providers",
+      "voice",
+      "profile",
+      "permissions",
+      "plugins",
+      "mcp",
+      "jobs",
+      "automations",
+      "usage",
+      "storage",
+    ],
   },
   { sections: ["about"] },
 ];
@@ -291,17 +313,21 @@ interface AppSettingsDialogProps {
   initialEnvironmentId?: string;
   /** Plugin to open directly when the dialog starts at Plugins. */
   initialPluginId?: SettingsPluginId;
-  /** Workspace to show when the dialog starts at Storage. */
-  initialStorageConversationId?: string;
   /** Wisps that Plugins can give access to. */
   wisps?: ReadonlyArray<WispOption>;
   /** Conversations whose pictures Storage shows beside their workspaces. */
   conversations?: ReadonlyArray<ChatView>;
+  /** Saves a change to the active environment's conversation; false when it could not be saved. */
+  onUpdateConversation?: (changes: ChatChanges) => Promise<boolean>;
   preferences: AppPreferences;
   persistenceStatus: PersistenceStatus;
   persistenceError: string | null;
   onOpenChange: (open: boolean) => void;
   onPreferencesChange: (preferences: AppPreferences) => void;
+}
+
+function wispChatOf(conversations: ReadonlyArray<ChatView> | undefined) {
+  return conversations?.find((chat) => chat.kind === "wisp");
 }
 
 const navButton =
@@ -312,9 +338,9 @@ function AppSettingsDialog({
   initialSection = "general",
   initialEnvironmentId,
   initialPluginId,
-  initialStorageConversationId,
   wisps,
   conversations,
+  onUpdateConversation,
   mobile = false,
   onOpenConversations,
   navigationCounts,
@@ -330,6 +356,8 @@ function AppSettingsDialog({
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [mobileSectionOpen, setMobileSectionOpen] = useState(initialSection !== "general");
   const [chosenEnvId, setChosenEnvId] = useState<string | null>(null);
+  // The plugin a link in Permissions leads to.
+  const [linkedPluginId, setLinkedPluginId] = useState<SettingsPluginId | undefined>();
   const connectionsView = useContext(ActiveConnectionContext);
   const activeId = connectionsView?.activeId ?? "";
 
@@ -339,6 +367,7 @@ function AppSettingsDialog({
       return;
     }
     setSection(initialSection);
+    setLinkedPluginId(undefined);
     setMobileSectionOpen(initialSection !== "general");
     setChosenEnvId(initialEnvironmentId ?? null);
   }, [open, initialSection, initialEnvironmentId]);
@@ -398,6 +427,14 @@ function AppSettingsDialog({
     activeConversations: conversations,
     activeUserProfile: userProfile,
   });
+  const wispChat = wispChatOf(envData.conversations);
+  const activeWispChat = wispChatOf(conversations);
+
+  /** Saves the Wisp of the selected environment, whose push updates the views that show it. */
+  async function changeWisp(changes: WispChanges): Promise<boolean> {
+    if (!wispChat) return false;
+    return (await selectedEnvApi.updateWisp({ wispId: wispChat.wispId, changes })).ok;
+  }
 
   const showOverview = mobile && !mobileSectionOpen;
   const mobileHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -417,6 +454,7 @@ function AppSettingsDialog({
     model: "AI Model",
     providers: "Providers",
     voice: "Voice input",
+    permissions: "Permissions",
     plugins: "Plugins",
     mcp: "MCP servers",
     jobs: "Jobs",
@@ -449,7 +487,10 @@ function AppSettingsDialog({
         aria-describedby={descriptionId}
         aria-current={section === item.section ? "page" : undefined}
         aria-controls={item.panelId}
-        onClick={() => openSection(item.section)}
+        onClick={() => {
+          setLinkedPluginId(undefined);
+          openSection(item.section);
+        }}
       >
         <item.icon aria-hidden="true" />
         {copy}
@@ -612,6 +653,22 @@ function AppSettingsDialog({
                         <UserMemorySettings />
                       </UserProfileSettings>
                     )}
+                    {wispChat ? (
+                      <>
+                        <SettingsGroup label="Your Wisp's memory" className="mt-6">
+                          <WispMemorySettings
+                            conversationId={wispChat.id}
+                            memoryOff={wispChat.wisp.memoryOff === true}
+                            onChangeMemoryOff={(memoryOff) => changeWisp({ memoryOff })}
+                            dreamingOff={wispChat.wisp.dreamingOff === true}
+                            onChangeDreamingOff={(dreamingOff) => changeWisp({ dreamingOff })}
+                          />
+                        </SettingsGroup>
+                        <SettingsGroup label="Skills" className="mt-6">
+                          <WispSkillSettings conversationId={wispChat.id} />
+                        </SettingsGroup>
+                      </>
+                    ) : null}
                   </div>
                 </section>,
               )
@@ -645,10 +702,20 @@ function AppSettingsDialog({
                 "storage-settings-panel",
                 "storage-settings-title",
                 "Storage",
-                <StorageSettingsSection
-                  key={`${envKey}:${isActiveEnvironment ? (initialStorageConversationId ?? "all") : "all"}`}
-                  initialConversationId={isActiveEnvironment ? initialStorageConversationId : undefined}
-                  conversations={envData.conversations}
+                <StorageSettingsSection conversations={envData.conversations} wispConversationId={wispChat?.id} />,
+              )
+            : null}
+          {section === "permissions" && open && !showOverview
+            ? renderEnvironmentPanel(
+                "permissions-settings-panel",
+                "permissions-settings-title",
+                "Permissions",
+                <PermissionsSettingsSection
+                  conversationId={wispChat?.id}
+                  onOpenSettings={(target) => {
+                    setLinkedPluginId(target.section === "plugins" ? target.pluginId : undefined);
+                    openSection(target.section);
+                  }}
                 />,
               )
             : null}
@@ -659,7 +726,8 @@ function AppSettingsDialog({
                 "Plugins",
                 <PluginSettingsSection
                   wisps={envData.wisps}
-                  initialPluginId={isActiveEnvironment ? initialPluginId : undefined}
+                  wispConversationId={wispChat?.id}
+                  initialPluginId={linkedPluginId ?? (isActiveEnvironment ? initialPluginId : undefined)}
                   onOpenMcpSettings={() => openSection("mcp")}
                 />,
               )
@@ -677,7 +745,10 @@ function AppSettingsDialog({
                 "model-settings-panel",
                 "model-settings-title",
                 "AI Model",
-                <ModelSettingsSection onOpenProviders={() => openSection("providers")} />,
+                <ModelSettingsSection
+                  wispConversationId={wispChat?.id}
+                  onOpenProviders={() => openSection("providers")}
+                />,
               )
             : null}
           {section === "providers" && open && !showOverview
@@ -698,6 +769,8 @@ function AppSettingsDialog({
                   preferences={preferences}
                   onPreferencesChange={onPreferencesChange}
                   onOpenProviders={() => openSection("providers")}
+                  wispCallVoice={wispChat?.wisp.callVoice}
+                  onClearWispCallVoice={() => changeWisp({ callVoice: null })}
                 />,
               )
             : null}
@@ -789,6 +862,10 @@ function AppSettingsDialog({
         </section>
         {section === "notifications" && open && !showOverview ? (
           <NotificationSettingsSection
+            wispNotifications={activeWispChat?.notifyOnUpdatesEnabled}
+            onChangeWispNotifications={(notifyOnUpdatesEnabled) =>
+              onUpdateConversation?.({ kind: "wisp", notifyOnUpdatesEnabled }) ?? Promise.resolve(false)
+            }
             preferences={preferences}
             onPreferencesChange={onPreferencesChange}
             persistenceStatus={persistenceStatus}

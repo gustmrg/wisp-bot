@@ -133,13 +133,15 @@ function ActivityBubble() {
 
 function MigrationNoticeBanner({
   notice,
-  onOpenDetails,
+  onOpenSettings,
   onDismiss,
 }: {
   notice: SingleWispMigrationNotice;
-  onOpenDetails: () => void;
+  onOpenSettings?: (section: SettingsEntrySection) => void;
   onDismiss: () => void;
 }) {
+  // What was paused needs a decision first; otherwise the kept skills are there to look at.
+  const section = notice.pausedJobCount > 0 ? "jobs" : notice.pausedTriggerCount > 0 ? "automations" : "profile";
   const details: string[] = [];
   if (notice.previousWispCount > 0) {
     const count = notice.previousWispCount;
@@ -174,7 +176,7 @@ function MigrationNoticeBanner({
         {details.length > 0 ? <p className="m-0 text-dim">{details.join(" · ")}.</p> : null}
       </div>
       <div className="flex flex-none items-center gap-1.5">
-        <Button type="button" variant="outline" size="xs" onClick={onOpenDetails}>
+        <Button type="button" variant="outline" size="xs" onClick={() => onOpenSettings?.(section)}>
           Review settings
         </Button>
         <Button type="button" variant="ghost" size="icon-xs" aria-label="Dismiss migration notice" onClick={onDismiss}>
@@ -545,7 +547,7 @@ function ChatPanel({
           <div className="relative z-30 flex-none">
             <MigrationNoticeBanner
               notice={migrationNotice}
-              onOpenDetails={onOpenDetails}
+              onOpenSettings={onOpenSettings}
               onDismiss={onDismissMigrationNotice}
             />
           </div>
@@ -637,8 +639,8 @@ function ChatPanel({
               <button
                 type="button"
                 className="pointer-events-auto rounded-full border border-black/[0.06] bg-background/80 px-2.5 py-1 text-xs text-muted-foreground shadow-xs backdrop-blur-md hover:bg-background dark:border-white/[0.08] dark:bg-background/75"
-                title="This Wisp doesn't read or save memory. Turn it on in its Memory settings."
-                onClick={onOpenDetails}
+                title="Your Wisp doesn't read or save memory. Turn it on in Settings → Profile & memory."
+                onClick={() => onOpenSettings?.("profile")}
               >
                 Memory off
               </button>

@@ -57,7 +57,7 @@ export function canUseThisComputer(view: ConnectionsView): boolean {
 export function addressOf(profile: ConnectionProfileView): string {
   if (profile.kind === "ssh") return `${profile.user ? `${profile.user}@` : ""}${profile.host}`;
   if (profile.kind === "url") return hostOf(profile.url);
-  return "Wisps run on this computer";
+  return "Your Wisp runs on this computer";
 }
 
 const KIND_TAGS: Record<ConnectionProfileView["kind"], string> = { local: "This computer", ssh: "SSH", url: "HTTPS" };
@@ -529,7 +529,7 @@ export function ConnectionScreen({
     tone = "info";
     icon = <EnvironmentIcon profile={profile ?? { kind: "ssh" }} className="size-5" />;
     showProgress = true;
-    title = profile?.kind === "local" ? "Starting Wisps on this computer" : `Connecting to ${name}`;
+    title = profile?.kind === "local" ? "Starting your Wisp on this computer" : `Connecting to ${name}`;
     text = "This usually takes a few seconds.";
     body = steps;
     actions = (

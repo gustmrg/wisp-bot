@@ -151,3 +151,21 @@ it("brings the server connection notice back after Don't show again", async () =
   expect(window.localStorage.getItem("wisp-bot-connection-notices-off")).toBe("1");
   window.localStorage.clear();
 });
+
+it("turns the Wisp's own notifications off, and says when it could not", async () => {
+  const user = userEvent.setup();
+  const onChangeWispNotifications = vi.fn(async () => false);
+  render(
+    <NotificationSettingsSection
+      wispNotifications
+      onChangeWispNotifications={onChangeWispNotifications}
+      preferences={DEFAULT_PREFERENCES}
+      onPreferencesChange={vi.fn()}
+      persistenceStatus="saved"
+      persistenceError={null}
+    />,
+  );
+  await user.click(screen.getByRole("switch", { name: "Wisp notifications" }));
+  expect(onChangeWispNotifications).toHaveBeenCalledWith(false);
+  expect(await screen.findByText("Could not change notifications. Please try again.")).toBeVisible();
+});

@@ -276,9 +276,9 @@ describe("PluginSettingsSection", () => {
     await user.click(linear.getByRole("button", { name: "Replace key" }));
     const key = linear.getByLabelText("New Linear personal API key");
     expect(key).toHaveValue("");
-    expect(linear.queryByText(/removes Linear from every Wisp/)).not.toBeInTheDocument();
+    expect(linear.queryByText(/removes your Wisp's access to Linear/)).not.toBeInTheDocument();
     await user.type(key, "other-account");
-    expect(linear.getByText(/removes Linear from every Wisp/)).toBeVisible();
+    expect(linear.getByText(/removes your Wisp's access to Linear/)).toBeVisible();
     await user.click(linear.getByRole("button", { name: "Test and replace key" }));
     expect(api.testPluginConnection).toHaveBeenLastCalledWith({ pluginId: "linear", apiKey: "other-account" });
     expect(api.savePluginSettings).toHaveBeenLastCalledWith({
@@ -354,7 +354,7 @@ describe("PluginSettingsSection", () => {
     expect(api.savePluginDefaults).toHaveBeenCalledWith({ defaultProviders: { search: "tavily", read: null } });
   });
 
-  it("gives Wisps access from the plugin, replacing their current provider, and counts them", async () => {
+  it("gives the Wisp access from the plugin, replacing its current provider, and shows it", async () => {
     const api = setup({
       configured: ["web-search", "tavily"],
       access: {
@@ -366,8 +366,8 @@ describe("PluginSettingsSection", () => {
     });
     const user = userEvent.setup();
     render(<PluginSettingsSection wisps={WISPS} />);
-    expect(await screen.findByRole("button", { name: "Manage Brave Search" })).toHaveTextContent("1 Wisp with access");
-    expect(screen.getByRole("button", { name: "Manage Tavily" })).toHaveTextContent("0 Wisps with access");
+    expect(await screen.findByRole("button", { name: "Manage Brave Search" })).toHaveTextContent("Wisp has access");
+    expect(screen.getByRole("button", { name: "Manage Tavily" })).toHaveTextContent("no Wisp access");
     const tavily = await openPlugin("Tavily");
     const researcher = await tavily.findByRole("combobox", { name: "Researcher access" });
     expect(researcher).toHaveTextContent("No access");
@@ -385,8 +385,8 @@ describe("PluginSettingsSection", () => {
     });
     expect(await tavily.findByText("Wisp access saved.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to plugins" }));
-    expect(await screen.findByRole("button", { name: "Manage Tavily" })).toHaveTextContent("1 Wisp with access");
-    expect(screen.getByRole("button", { name: "Manage Brave Search" })).toHaveTextContent("0 Wisps with access");
+    expect(await screen.findByRole("button", { name: "Manage Tavily" })).toHaveTextContent("Wisp has access");
+    expect(screen.getByRole("button", { name: "Manage Brave Search" })).toHaveTextContent("no Wisp access");
   });
 });
 
@@ -447,11 +447,11 @@ describe("PluginSettingsSection GitHub", () => {
       preset: "github",
       enabled: true,
     });
-    expect(await screen.findByText("Connected to GitHub. Choose which Wisps can use it.")).toBeVisible();
+    expect(await screen.findByText("Connected to GitHub. Choose your Wisp's access.")).toBeVisible();
     expect(screen.getByRole("heading", { name: "GitHub" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to plugins" }));
     const connected = within(await screen.findByRole("region", { name: "Connected" }));
-    expect(connected.getByRole("button", { name: "Manage GitHub" })).toHaveTextContent("0 Wisps with access");
+    expect(connected.getByRole("button", { name: "Manage GitHub" })).toHaveTextContent("no Wisp access");
     expect(screen.queryByRole("button", { name: "Connect GitHub" })).not.toBeInTheDocument();
   });
 

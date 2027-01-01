@@ -129,7 +129,7 @@ describe("PluginSettingsSection plugins that sign in with the user's OAuth clien
     // The connect form gives way to the plugin's page.
     expect(await screen.findByText("Signed in as me@example.com.")).toBeVisible();
     const manage = within(screen.getByRole("region", { name: "Linear" }));
-    expect(manage.getByText("Connected to Linear. Choose which Wisps can use it.")).toBeVisible();
+    expect(manage.getByText("Connected to Linear. Choose your Wisp's access.")).toBeVisible();
     expect(manage.getByRole("button", { name: "Sign in again" })).toBeEnabled();
   });
 
@@ -165,7 +165,7 @@ describe("PluginSettingsSection plugins that sign in with the user's OAuth clien
     render(<PluginSettingsSection initialPluginId="linear" />);
 
     await user.click(await screen.findByRole("button", { name: "Use another OAuth client" }));
-    expect(screen.getByText(/removes Linear from every Wisp/)).toBeVisible();
+    expect(screen.getByText(/removes your Wisp's access to Linear/)).toBeVisible();
     await user.type(screen.getByLabelText("Client ID"), "client-2");
     await user.type(screen.getByLabelText("Client secret"), "secret-2");
     await user.click(screen.getByRole("button", { name: "Connect" }));

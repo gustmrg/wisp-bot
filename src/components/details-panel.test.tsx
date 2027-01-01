@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DetailsPanel } from "@/components/details-panel";
 import { wispChatView } from "@/test/chat-fixtures";
+import { DEFAULT_CONTEXT_POLICY } from "../../shared/context-policy";
 
 const chat = wispChatView("atlas", {
   wisp: { name: "Atlas", role: "Research", soul: "Finds relevant information" },
@@ -15,31 +16,22 @@ describe("DetailsPanel on the desktop", () => {
     Object.defineProperty(window, "wisp", {
       configurable: true,
       value: {
-        getAiSettings: vi.fn(async () => ({ ok: false, error: { message: "No settings yet" } })),
+        getSessionReport: vi.fn(async () => ({ ok: true, value: null })),
+        getRuntimeEvents: vi.fn(async () => ({ ok: false, error: { message: "No events yet" } })),
         getConversationModel: vi.fn(async () => ({ ok: false, error: { message: "No model yet" } })),
-        manageContext: vi.fn(async () => ({ ok: true, value: { tokens: 0 } })),
+        manageContext: vi.fn(async () => ({ ok: true, value: { tokens: 0, policy: DEFAULT_CONTEXT_POLICY } })),
         subscribeToAgentEvents: vi.fn(() => () => undefined),
       },
     });
-    render(
-      <DetailsPanel
-        chat={chat}
-        voiceLanguage="auto"
-        width={318}
-        onChange={vi.fn()}
-        onChangeWisp={vi.fn()}
-        onClose={vi.fn()}
-        onResizeStart={vi.fn()}
-      />,
-    );
+    render(<DetailsPanel chat={chat} width={318} onChangeWisp={vi.fn()} onClose={vi.fn()} onResizeStart={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "Wisp settings" })).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Atlas");
     expect(screen.queryByRole("button", { name: "Back to profile" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Model" }));
-    expect(screen.getByRole("tab", { name: "Model" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("tab", { name: "Conversation" }));
+    expect(screen.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("heading", { name: "Wisp settings" })).toBeVisible();
-    await user.click(screen.getByRole("tab", { name: "General" }));
+    await user.click(screen.getByRole("tab", { name: "Profile" }));
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Atlas");
   });
 });

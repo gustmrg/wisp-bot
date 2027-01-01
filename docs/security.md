@@ -59,13 +59,13 @@ an `X-Wisp-Request` header. See [headless server](remote-server.md).
 
 Read-only workspace tools and workspace file creation and modification are
 allowed by default; a Wisp can still be set to **Ask** or **Block** for
-creating or editing workspace files in its **Access** tab. Unknown actions are
+creating or editing workspace files in **Settings → Permissions**. Unknown actions are
 blocked. File mutations are limited to 1 MB of input and tool output to 64 KB.
 
 Your Wisp defaults to a managed workspace folder under the backend data
 directory. To work in external repositories or directories on the server, you
-can add **Authorized project folders** in **Wisp settings → General →
-Workspace**, or approve an on-demand `request_directory_access` card from the
+can add **Authorized project folders** in **Settings →
+Storage**, or approve an on-demand `request_directory_access` card from the
 Wisp (**Deny**, **Allow for this topic**, or **Always allow folder**).
 Permanent folder grants are stored in the `conversation_projects` SQLite table;
 topic-scoped grants live only until you start a new topic or restart the
@@ -97,9 +97,9 @@ remaining time. While a card waits, the request's 10-minute deadline without pro
 When a Wisp is configured to ask before workspace file changes, the card offers
 **Always allow creating files** or **Always allow editing files**, and **Always
 block**. They apply to that Wisp and that category only, are kept in the Wisp's
-config directory, and can be changed in the Wisp's **Access** tab.
+config directory, and can be changed in **Settings → Permissions**.
 
-**Allow everything** (autonomous mode) in a Wisp's **Access** tab lets that
+**Allow everything** (autonomous mode) in **Settings → Permissions** lets the
 Wisp create and edit files, write to plugins, call MCP tools (except calls
 that send workspace files), send forms in its browser, save entries to its own
 memory (**This Wisp**), and save skills (except skills referenced by active
@@ -111,11 +111,11 @@ of file change still wins. Each action it allows is logged as
 event payloads as untrusted data separate from the user-approved instructions,
 and polling runs strictly inside the backend plugin credential boundary.
 
-**Save memory: Allow** in the same tab lets a Wisp add and change its own
+**Save memory: Allow** in the same panel lets a Wisp add and change its own
 memory entries (**This Wisp**) without asking. Changes to **About you** (which
-every Wisp reads) and any change that removes an entry always ask for approval,
+your Wisp reads) and any change that removes an entry always ask for approval,
 so text planted in a web page or file cannot silently alter cross-Wisp user
-context. Review saved entries in **Wisp settings → General → Memory** and
+context. Review saved entries in **Settings → Profile & memory** and
 restore or remove them there.
 
 [Dreaming](context-and-memory.md#dreaming) writes memory without asking, once a
@@ -218,8 +218,8 @@ the person.
 
 ## Commands
 
-Your Wisp runs commands only when **Run commands** is turned on in **Wisp
-settings → General → Commands & browser**.
+Your Wisp runs commands only when **Run commands** is turned on in
+**Settings → Permissions → Commands & browser**.
 Commands are off by default.
 
 When enabled, its `run_command` and `process` tools run commands directly on
@@ -269,7 +269,7 @@ other than a GET search asks first (`browser_submit`), unless **Allow
 everything** is on for that Wisp, or the person chose **Always allow on
 {site}** on a card for that exact host. Allowed hosts are kept per Wisp in
 its `tool-policy.json`, with at most 100. Only that card adds one, and saving
-**Access** only removes the ones the person names, so a site allowed while
+**Permissions** only removes the ones the person names, so a site allowed while
 the settings are open is kept. Allowed sites never cover
 `browser_purchase` or `browser_credential`, and job runs follow the tools
 approved with the job instead. When **Keep browser profile** is enabled,
@@ -318,8 +318,8 @@ tools cannot read raw browser storage.
 
 ## WhatsApp channel
 
-A Wisp connects to WhatsApp only when paired in **Wisp settings → General →
-WhatsApp** (or **WhatsApp** in the phone settings list). Each Wisp uses its own
+A Wisp connects to WhatsApp only when paired in **Settings → Plugins →
+WhatsApp**. Each Wisp uses its own
 dedicated bot phone number; personal-account `self-chat` mode is not supported.
 
 - **Encrypted session storage.** Baileys multi-device credentials and Signal

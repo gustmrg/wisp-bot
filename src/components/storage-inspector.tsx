@@ -4,10 +4,9 @@ import { ArrowLeftIcon, FolderOpenIcon } from "lucide-react";
 import { formatMeasuredAt } from "@/lib/storage-format";
 import { useWispApi } from "@/lib/environment-api";
 import { ConfirmAction, SettingsCard } from "@/components/settings/settings-primitives";
-import { useSettingsEnvironment } from "@/components/settings/settings-environment-selector";
+import { useSettingsScreenActions } from "@/components/settings/settings-environment-selector";
 import { UsageBar } from "@/components/storage-overview";
 import { Button } from "@/components/ui/button";
-import { useScreenActions } from "@/features/connections/active-connection";
 import type { StorageCleanupPreview, StorageEntry, StorageWorkspace } from "../../shared/storage";
 import { WORKSPACE_INBOX_DIRECTORY, formatBytes, workspaceUsage } from "../../shared/workspace";
 
@@ -33,12 +32,8 @@ export function StorageInspector({
   onChanged: () => void;
 }) {
   const api = useWispApi();
-  const settingsEnv = useSettingsEnvironment();
   const { conversationId } = workspace;
-  const activeScreenActions = useScreenActions();
-  const screenActions = settingsEnv
-    ? settingsEnv.selectedProfile?.kind === "local" && settingsEnv.connectionsView.canManage !== false
-    : activeScreenActions;
+  const screenActions = useSettingsScreenActions();
   const [folder, setFolder] = useState(initialPath);
   const [listing, setListing] = useState<Listing | null>(null);
   const [loading, setLoading] = useState(true);

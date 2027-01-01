@@ -24,20 +24,14 @@ export interface WispOption {
   color?: string;
 }
 
-/** Where the Access tab sends the user to connect or fix a service. */
 /** A plugin in Settings → Plugins: a bundled plugin or one that runs over an MCP connection. */
 export type SettingsPluginId = PluginId | McpPresetId;
 
+/** A place in Settings that another screen sends the person to. */
 export type IntegrationSettingsTarget =
   | { section: "plugins"; pluginId?: SettingsPluginId }
   | { section: "mcp" }
-  | { section: "storage"; conversationId: string }
-  | { section: "jobs" }
-  | { section: "automations" }
-  | { section: "usage" }
-  | { section: "profile" }
-  | { section: "voice" }
-  | { section: "general" };
+  | { section: "usage" };
 
 export function isPluginAvailable(plugin: PluginSummary | undefined): boolean {
   // A sign-in plugin whose access expired cannot be granted until it signs in again.

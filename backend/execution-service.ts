@@ -479,7 +479,7 @@ const PROCESS_DESCRIPTION = [
   "Run long-running commands in the background on the server, such as dev servers, watchers, and long builds, and check on them.",
   "action=start runs `command` from the working directory in its own process and returns an id with its first output; action=list shows every process with its state;",
   "action=log returns the last `lines` lines of a process's output; action=wait waits up to `timeout` seconds for it to end and returns its state and output; action=kill stops it and everything it started.",
-  `At most ${MAX_BACKGROUND_PROCESSES} processes run at once per Wisp or circle. Servers started here are reachable on localhost from run_command, other circle members, and the host network.`,
+  `At most ${MAX_BACKGROUND_PROCESSES} processes run at once per Wisp. Servers started here are reachable on localhost from run_command and the host network.`,
 ].join(" ");
 
 type ProcessAction = "start" | "list" | "log" | "wait" | "kill";

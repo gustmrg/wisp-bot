@@ -248,29 +248,12 @@ describe("ConversationRepository", () => {
     ]);
   });
 
-  it("persists a creation-time model override with the new Wisp and restores it", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-create-override-"));
-    const repository = new ConversationRepository({ dataDirectory: directory });
-    await repository.load();
-    await repository.createWisp(newWisp("plain"), { notifyOnUpdatesEnabled: true, modelOverride: null });
-    const override = { providerId: "anthropic", modelId: "claude-sonnet-4-5", maxOutputTokens: 2048 };
-    await repository.createWisp(newWisp("custom"), { notifyOnUpdatesEnabled: true, modelOverride: override });
-
-    expect(repository.getAgentContext("plain").modelOverride).toBeNull();
-    expect(repository.getAgentContext("custom").modelOverride).toEqual(override);
-
-    const restored = new ConversationRepository({ dataDirectory: directory });
-    await restored.load();
-    expect(restored.getAgentContext("custom").modelOverride).toEqual(override);
-    expect(restored.getAgentContext("plain").modelOverride).toBeNull();
-  });
-
   it("gives each conversation its creation time, which survives a restart and later changes", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-created-at-"));
     let now = new Date("2026-10-01T10:00:00.000Z");
     const repository = new ConversationRepository({ dataDirectory: directory, now: () => now });
     await repository.load();
-    await repository.createWisp(newWisp("first"), { notifyOnUpdatesEnabled: true, modelOverride: null });
+    await repository.createWisp(newWisp("first"), { notifyOnUpdatesEnabled: true });
     now = new Date("2026-10-02T10:00:00.000Z");
     await repository.create({ ...circle("team", ["first"]), createdAt: "2020-01-01T00:00:00.000Z" });
     now = new Date("2026-10-03T10:00:00.000Z");
@@ -285,17 +268,11 @@ describe("ConversationRepository", () => {
     expect(restored.getChats().team?.createdAt).toBe("2026-10-02T10:00:00.000Z");
   });
 
-  it("rejects invalid model overrides and a Wisp's conversation created without its Wisp", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-create-override-invalid-"));
+  it("rejects a Wisp's conversation created without its Wisp", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-create-orphan-"));
     const repository = new ConversationRepository({ dataDirectory: directory });
     await repository.load();
 
-    await expect(
-      repository.createWisp(newWisp("bad"), {
-        notifyOnUpdatesEnabled: true,
-        modelOverride: { providerId: "", modelId: "claude-sonnet-4-5" },
-      }),
-    ).rejects.toMatchObject({ code: "invalid_request" });
     await expect(
       repository.create({
         id: "orphan",
@@ -645,10 +622,7 @@ describe("ConversationRepository", () => {
     await expect(
       repository.appendMessage("first", { id: "reply", type: "incoming", text: "Not saved" }),
     ).rejects.toBeDefined();
-    await expect(
-      repository.setModelOverride("first", { providerId: "anthropic", modelId: "claude-sonnet-5" }),
-    ).rejects.toBeDefined();
-    await expect(repository.setFallback("first", "off")).rejects.toBeDefined();
+    await expect(repository.clearWispModel()).rejects.toBeDefined();
     await expect(
       repository.savePiSessionIdentity("first", {
         sessionId: "pi-new",
@@ -660,8 +634,6 @@ describe("ConversationRepository", () => {
 
     expect(repository.list()).toEqual(before);
     expect(repository.readWisps()).toEqual(wispsBefore);
-    expect(repository.getAgentContext("first").modelOverride).toBeNull();
-    expect(repository.getAgentContext("first").fallback).toBeNull();
     // Nothing partial reached the disk either.
     const restored = await reload(directory);
     expect(restored.list()).toEqual(before);
@@ -686,8 +658,6 @@ describe("ConversationRepository", () => {
     await repository.updateWisp("first", { name: "Renamed" });
     await repository.update("first", { kind: "wisp", unread: true });
     await repository.markRead("first");
-    await repository.setModelOverride("first", { providerId: "openrouter", modelId: "openai/gpt-oss-120b" });
-    await repository.setFallback("first", { providerId: "anthropic", modelId: "claude-sonnet-5" });
     const { sessionDirectory } = repository.getAgentContext("first");
     await repository.savePiSessionIdentity("first", {
       sessionId: "pi-first",
@@ -701,14 +671,6 @@ describe("ConversationRepository", () => {
     expect(restarted.list()).toEqual(repository.list());
     expect(restarted.readWisps()).toEqual(repository.readWisps());
     expect(restarted.readWisps().first?.name).toBe("Renamed");
-    expect(restarted.getAgentContext("first").modelOverride).toEqual({
-      providerId: "openrouter",
-      modelId: "openai/gpt-oss-120b",
-    });
-    expect(restarted.getAgentContext("first").fallback).toEqual({
-      providerId: "anthropic",
-      modelId: "claude-sonnet-5",
-    });
     expect(restarted.getChats().circle).toMatchObject({ memberIds: ["first"] });
     const { messages } = await restarted.getMessagePage({ conversationId: "first", page: "latest" });
     expect(messages.map(({ id }) => id)).toEqual(["first:message:0", "reply", "question"]);
@@ -1208,11 +1170,13 @@ describe("ConversationRepository upgrades", () => {
     // One ID named all of the Wisp's folders, so it still does.
     expect(upgraded.getAgentContext("first")).toMatchObject({
       sessionId: "first-session",
-      modelOverride: { providerId: "anthropic", modelId: "claude-sonnet-5" },
       piSessionId: "pi-first",
       piSessionFile: sessionFile,
       configDirectory: path.join(directory, "wisp-config", "first-session"),
       sessionDirectory: path.join(directory, "wisp-sessions", "first-session"),
+    });
+    expect(upgraded.readWispModel()).toEqual({
+      modelOverride: { providerId: "anthropic", modelId: "claude-sonnet-5" },
     });
     // The records were rewritten as columns, and the pending messages kept.
     expect(storedRows(directory, "SELECT * FROM conversations WHERE id = ?", "first")).toEqual([

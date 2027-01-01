@@ -32,7 +32,7 @@ look like credentials (containing `auth`, `token`, `key`, `secret`,
 `password`, `session`, or `cookie`) are refused and belong in the
 authentication header, and headers the transport sets itself (`Host`,
 `Content-Type`, `Mcp-Session-Id`, and the like) cannot be configured.
-Changing them keeps every Wisp's access, reconnects, and discovers the tools
+Changing them keeps your Wisp's access, reconnects, and discovers the tools
 again.
 
 Local stdio servers are rejected at every boundary, along with resources,
@@ -48,21 +48,21 @@ Discovery accepts at most 128 tools per server and fails clearly beyond that.
 That is a per-server bound, not a per-Wisp one: a Wisp's built-in, plugin, and
 granted MCP tools are all sent to the model together, and some models accept
 fewer (OpenAI models reject more than 128). When a model refuses the request
-for that reason, the chat says so and points to the Access tab.
+for that reason, the chat says so and points to **Settings → Permissions**.
 
 ## Plugins that run over MCP
 
 Some plugins in **Settings → Plugins**, starting with
 [GitHub](plugins.md#github), are MCP connections with the endpoint and
 headers filled in. They are listed under Plugins, not here, and appear with the
-apps in each Wisp's **Access** tab, but access, approvals, and **Always allow
+apps in **Settings → Permissions**, but access, approvals, and **Always allow
 this tool** work as described below.
 
 ## Per-Wisp access
 
-Adding a server never grants any Wisp access. Grants are per-Wisp, at two
-levels: **Use with approval** and **Use without asking**. They can be chosen in each
-Wisp's **Access** tab, or for every Wisp at once in the server's **Wisp access**
+Adding a server never grants your Wisp access. Grants are per-Wisp, at two
+levels: **Use with approval** and **Use without asking**. They can be chosen in
+**Settings → Permissions**, or in the server's **Wisp access**
 section under **Settings → MCP servers**, which opens right after a server is
 added. Both edit the same grants. Granting requires an enabled connection, and
 a completed sign-in for OAuth. With approval, every
@@ -79,7 +79,7 @@ tool, for that one Wisp, and to the definition (name, description, and input
 schema) the card was shown for: when the server changes the tool, it asks
 again. Removing the Wisp's access, changing the connection's endpoint,
 mechanism, or credential, and removing the server drop the permission too. A
-**Block all integration calls** rule still wins. The Wisp's **Access** tab
+**Block all integration calls** rule still wins. **Settings → Permissions**
 lists always-allowed tools under each server; removing one there makes the
 tool ask again. Forms can only remove always-allowed tools, never add them.
 The card's **Always allow all of {server}** switches the Wisp to **Use without
@@ -147,9 +147,9 @@ card, and the session history only ever hold the reference.
 Connections are established lazily with bounded deadlines. A failed server
 never prevents a Wisp from using its built-in tools. Disabling a server blocks
 execution while retaining grants. Changing the endpoint, authentication
-mechanism, or credential revokes every Wisp's grants, cancels pending calls,
+mechanism, or credential revokes your Wisp's grants, cancels pending calls,
 and closes live clients; removal also deletes stored secrets. Corrupt
-configuration recovers with every server disabled and every Wisp denied.
+configuration recovers with every server disabled and your Wisp denied.
 
 When a call cannot reach the server, the Wisp gets the cause instead of a
 generic failure: a connection that timed out (often a firewall, VPN, or

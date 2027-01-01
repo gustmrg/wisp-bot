@@ -249,7 +249,7 @@ describe("Google Drive plugin", () => {
     const write = await tool("google_drive_update_file")
       .execute(TOKEN, { fileId: "theirs", name: "x" })
       .catch((error: Error) => error);
-    expect(String(write)).toMatch(/only files and folders they created/);
+    expect(String(write)).toMatch(/Only files and folders created by the Wisp/);
     expect(String(write)).not.toContain(TOKEN);
     const read = await tool("google_drive_get_file")
       .execute(TOKEN, { fileId: "f1" })

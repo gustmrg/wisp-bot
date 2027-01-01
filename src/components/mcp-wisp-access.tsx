@@ -43,7 +43,7 @@ export function useMcpAccessIndex(wisps: ReadonlyArray<WispOption>, serversKey: 
         const next: Record<string, WispMcpAccessView> = {};
         for (const result of results) if (result.ok) next[result.value.conversationId] = result.value;
         setViews(next);
-        setError(results.some((result) => !result.ok) ? "Could not load access for some Wisps." : "");
+        setError(results.some((result) => !result.ok) ? "Could not load Wisp access." : "");
       })
       .catch(() => {
         if (!cancelled) setError("Could not load Wisp access.");
@@ -93,7 +93,7 @@ export function applyMcpChoice(view: WispMcpAccessView, serverId: string, access
   };
 }
 
-/** Lets the user choose which Wisps can use a server, without visiting each Wisp. */
+/** Lets the user choose their Wisp's access to a server, without opening Permissions. */
 export function McpWispAccessPanel({
   server,
   wisps,

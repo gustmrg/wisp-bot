@@ -5,7 +5,6 @@ import type {
   ModelSelection,
   SequencedConversationAgentEvent,
   TurnItem,
-  WispFallback,
 } from "../shared/contracts.js";
 import { randomUUID } from "node:crypto";
 
@@ -403,7 +402,7 @@ export class ConversationService {
       appearance: { ...DEFAULT_WISP.appearance },
       ...(DEFAULT_WISP.color ? { color: DEFAULT_WISP.color } : {}),
     };
-    await this.repository.createWisp(wisp, { notifyOnUpdatesEnabled: true, modelOverride: null });
+    await this.repository.createWisp(wisp, { notifyOnUpdatesEnabled: true });
     return wisp;
   }
 
@@ -702,16 +701,6 @@ export class ConversationService {
   getConversationModel(conversationId: string): ConversationModelView {
     this.repository.getAgentContext(conversationId);
     return this.registry.getModelView(conversationId);
-  }
-
-  async applyConversationModel(conversationId: string, model: ModelSelection | null): Promise<void> {
-    await this.repository.setModelOverride(conversationId, model);
-    await this.registry.applyConversationModel(conversationId, model);
-  }
-
-  async applyConversationFallback(conversationId: string, fallback: WispFallback): Promise<void> {
-    await this.repository.setFallback(conversationId, fallback);
-    this.registry.applyConversationFallback(conversationId, fallback);
   }
 
   async applyModel(model: ModelSelection | null): Promise<void> {

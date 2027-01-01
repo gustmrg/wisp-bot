@@ -120,7 +120,7 @@ export class RemoteAccessService {
       await this.options.localServer.setExposure(exposure);
       return { ...view, devices: devices.filter(({ local }) => !local).map(({ local: _local, ...device }) => device) };
     } catch (error) {
-      return { ...view, error: error instanceof Error ? error.message : "Wisps on this computer are unavailable." };
+      return { ...view, error: error instanceof Error ? error.message : "Your Wisp on this computer is unavailable." };
     }
   }
 
@@ -206,7 +206,7 @@ export class RemoteAccessService {
       await this.options.localServer.setExposure({ port, publicOrigin });
       serverId = ((await this.options.localServer.admin({ command: "status" })) as { serverId?: unknown }).serverId;
     } catch (error) {
-      return error instanceof Error && error.message ? error.message : "Wisps on this computer could not start.";
+      return error instanceof Error && error.message ? error.message : "Your Wisp on this computer could not start.";
     }
     let response: Response;
     try {
@@ -234,7 +234,7 @@ export class RemoteAccessService {
       expiresAt?: unknown;
     };
     if (typeof pairing?.code !== "string" || typeof pairing.expiresAt !== "string") {
-      throw new WispBackendError("internal_error", "Wisps on this computer did not create a pairing code.");
+      throw new WispBackendError("internal_error", "Your Wisp on this computer did not create a pairing code.");
     }
     return { code: pairing.code, expiresAt: pairing.expiresAt, link: pairingLink(exposure.publicOrigin, pairing.code) };
   }

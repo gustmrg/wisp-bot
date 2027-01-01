@@ -8,40 +8,39 @@ import {
   type NewWisp,
   type WispChanges,
 } from "../../shared/conversations";
-import { AvatarEditor } from "@/components/avatar-editor";
 import { MarkdownView } from "@/components/markdown-view";
-import {
-  SettingsCard,
-  SettingsField,
-  SettingsRow,
-  SettingsRowCopy,
-  SettingsRowDescription,
-  SettingsRowTitle,
-} from "@/components/settings/settings-primitives";
+import { SettingsField } from "@/components/settings/settings-primitives";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
-import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { WispAppearanceButton } from "@/components/wisp-appearance-dialog";
 import { suggestWispName } from "@/lib/wisp-name-suggestions";
 
-/** A Wisp as its settings form edits it, with its conversation's notification setting. */
-export type WispSettingsDraft = NewWisp & { notifyOnUpdatesEnabled: boolean };
-export type WispSettingsChanges = Omit<WispChanges, "callVoice"> & { notifyOnUpdatesEnabled?: boolean };
+/** A Wisp as its settings form edits it. Its appearance saves on its own. */
+export type WispSettingsDraft = Pick<NewWisp, "name" | "role" | "soul">;
 
 interface WispSettingsFieldsProps {
   settings: WispSettingsDraft;
-  onChange: (changes: WispSettingsChanges) => void;
+  onChange: (changes: Partial<WispSettingsDraft>) => void;
 }
 
 /** Appearance, name, and role: how the Wisp shows up in the app. */
-function WispIdentityFields({ settings, onChange }: WispSettingsFieldsProps) {
+function WispIdentityFields({
+  wisp,
+  settings,
+  onChange,
+  onChangeWisp,
+}: WispSettingsFieldsProps & {
+  wisp: Pick<NewWisp, "name" | "appearance" | "color">;
+  onChangeWisp: (changes: WispChanges) => Promise<boolean> | void;
+}) {
   const nameId = useId();
   return (
     <>
-      <AvatarEditor wisp={settings} onChange={onChange} />
+      <WispAppearanceButton wisp={wisp} onChangeWisp={onChangeWisp} />
       {/* The suggest button sits outside the label, so the input stays named "Name". */}
       <Field className="mb-3">
         <FieldLabel htmlFor={nameId}>Name</FieldLabel>
@@ -135,30 +134,4 @@ function WispSoulField({
   );
 }
 
-/** Soul and notifications: how the Wisp works. */
-function WispBehaviorFields({
-  settings,
-  onChange,
-  soulOpensOnPreview = false,
-}: WispSettingsFieldsProps & { soulOpensOnPreview?: boolean }) {
-  return (
-    <>
-      <WispSoulField soul={settings.soul} onChange={(soul) => onChange({ soul })} opensOnPreview={soulOpensOnPreview} />
-      <SettingsCard className="mt-[15px]">
-        <SettingsRow className="min-h-0 p-[11px]">
-          <SettingsRowCopy>
-            <SettingsRowTitle>Notifications</SettingsRowTitle>
-            <SettingsRowDescription>Get notified when this Wisp finishes or needs input</SettingsRowDescription>
-          </SettingsRowCopy>
-          <ToggleSwitch
-            checked={settings.notifyOnUpdatesEnabled}
-            label="Notifications"
-            onChange={() => onChange({ notifyOnUpdatesEnabled: !settings.notifyOnUpdatesEnabled })}
-          />
-        </SettingsRow>
-      </SettingsCard>
-    </>
-  );
-}
-
-export { WispBehaviorFields, WispIdentityFields, WispSoulField };
+export { WispIdentityFields, WispSoulField };

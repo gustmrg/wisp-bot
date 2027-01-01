@@ -240,7 +240,7 @@ describe("Wisp server", () => {
       headers: { Authorization: `Bearer ${credentials.accessToken}` },
     });
     const descriptor = ((await response.json()) as { value: ServerDescriptor }).value;
-    expect(descriptor).toMatchObject({ protocolVersion: 2, serverId: harness.server.serverId, version: "1.2.3" });
+    expect(descriptor).toMatchObject({ protocolVersion: 3, serverId: harness.server.serverId, version: "1.2.3" });
     expect(descriptor.operations).toEqual(
       expect.arrayContaining([
         "initializeConversations",

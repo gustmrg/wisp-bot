@@ -85,8 +85,8 @@ describe("ProviderSettingsSection", () => {
 
     const groq = await screen.findByRole("option", { name: /Groq/ });
     expect(groq.querySelector("img")).toHaveAttribute("src", groqLogo);
-    // TypeSafe has no logo, and keeps the space so the names stay aligned.
-    expect(screen.getByRole("option", { name: /TypeSafe/ }).querySelector("img")).toBeNull();
+    // Only circles used decision models, so a provider with nothing else is not offered.
+    expect(screen.queryByRole("option", { name: /TypeSafe/ })).not.toBeInTheDocument();
   });
 
   it("adds a provider's key without touching the default model", async () => {
@@ -105,18 +105,6 @@ describe("ProviderSettingsSection", () => {
     expect(screen.queryByLabelText("Groq API key")).not.toBeInTheDocument();
   });
 
-  it("offers providers that have only decision models", async () => {
-    const user = userEvent.setup();
-    const api = renderSection();
-
-    await user.click(await screen.findByRole("combobox", { name: "Provider" }));
-    await user.click(await screen.findByRole("option", { name: /TypeSafe/ }));
-    await user.type(screen.getByLabelText("TypeSafe API key"), "secret");
-    await user.click(screen.getByRole("button", { name: "Save key" }));
-
-    expect(api.saveProviderKey).toHaveBeenCalledWith({ providerId: "typesafe", apiKey: "secret" });
-  });
-
   it("removes a key after confirmation, saying who loses access", async () => {
     const user = userEvent.setup();
     const api = renderSection();
@@ -124,10 +112,25 @@ describe("ProviderSettingsSection", () => {
     await user.click(await screen.findByRole("button", { name: "Manage OpenRouter" }));
     expect(screen.getByLabelText("OpenRouter API key")).toHaveAttribute("placeholder", "Saved — enter a replacement");
     await user.click(screen.getByRole("button", { name: "Remove key" }));
-    expect(screen.getByText("Wisps using OpenRouter stop working until you enter a new key.")).toBeVisible();
+    expect(screen.getByText("Your Wisp cannot use OpenRouter until you enter a new key.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Remove key" }));
 
     expect(api.removeProviderCredential).toHaveBeenCalledWith({ providerId: "openrouter" });
+  });
+
+  it("keeps a decision-only provider with a saved key listed so the key can be removed", async () => {
+    const user = userEvent.setup();
+    const api = renderSection(
+      aiView({
+        decisionProviders: [{ id: "typesafe", name: "TypeSafe", credentialConfigured: true, models: [] }],
+      }),
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Manage TypeSafe" }));
+    await user.click(screen.getByRole("button", { name: "Remove key" }));
+    await user.click(screen.getByRole("button", { name: "Remove key" }));
+
+    expect(api.removeProviderCredential).toHaveBeenCalledWith({ providerId: "typesafe" });
   });
 
   it("asks to update a server that cannot save a key on its own", async () => {

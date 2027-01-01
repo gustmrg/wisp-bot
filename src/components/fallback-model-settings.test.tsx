@@ -52,7 +52,7 @@ describe("FallbackModelSettings", () => {
     await user.click(screen.getByRole("combobox", { name: "Fallback model" }));
 
     expect(await screen.findByRole("option", { name: /Off/ })).toBeInTheDocument();
-    // OpenAI is the global model's provider, so none of its models is offered, and Google has no key.
+    // OpenAI is the default model's provider, so none of its models is offered, and Google has no key.
     expect(screen.queryByRole("option", { name: /MAIN/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /MINI/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /GEMINI/ })).not.toBeInTheDocument();
@@ -82,16 +82,16 @@ describe("FallbackModelSettings", () => {
     expect(screen.getByRole("combobox", { name: "Fallback model" })).toHaveTextContent("gemini (unavailable)");
   });
 
-  it("says a saved fallback from the global model's provider fails along with it", () => {
+  it("says a saved fallback from the default model's provider fails along with it", () => {
     renderSettings(view({ selection: { providerId: "openai", modelId: "mini" }, unavailable: "same_provider" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "This model is from OpenAI, the global model's provider, so it fails along with it.",
+      "This model is from OpenAI, the default model's provider, so it fails along with it.",
     );
     expect(screen.getByRole("combobox", { name: "Fallback model" })).toHaveTextContent("mini (unavailable)");
   });
 
-  it("warns as soon as the global model moves to the fallback's provider", () => {
+  it("warns as soon as the default model moves to the fallback's provider", () => {
     const fallback = { selection: { providerId: "mistral", modelId: "large" }, unavailable: null };
     const { rerender } = render(<FallbackModelSettings view={view(fallback)} onViewChange={vi.fn()} />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -103,6 +103,6 @@ describe("FallbackModelSettings", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("This model is from Mistral, the global model's provider");
+    expect(screen.getByRole("alert")).toHaveTextContent("This model is from Mistral, the default model's provider");
   });
 });

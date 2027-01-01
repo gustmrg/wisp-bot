@@ -251,18 +251,13 @@ function Workspace({ userProfile }: { userProfile: UserProfileController }) {
   }, [mobile, showDetails]);
 
   const showSettings = useCallback(
-    (
-      section: SettingsEntrySection,
-      pluginId?: SettingsPluginId,
-      storageConversationId?: string,
-      environmentId?: string,
-    ) => {
+    (section: SettingsEntrySection, pluginId?: SettingsPluginId, environmentId?: string) => {
       navigationVersion.current += 1;
       if (settingsDialog.current) {
-        settingsDialog.current.open(section, pluginId, storageConversationId, environmentId);
+        settingsDialog.current.open(section, pluginId, environmentId);
         return;
       }
-      pendingSettingsOpen.current = [section, pluginId, storageConversationId, environmentId];
+      pendingSettingsOpen.current = [section, pluginId, environmentId];
       setSettingsMounted(true);
     },
     [],
@@ -388,9 +383,7 @@ function Workspace({ userProfile }: { userProfile: UserProfileController }) {
                     setProfileOpen(false);
                   }}
                   onOpenSection={(section) => showDetails(true, section)}
-                  onChangeNotifications={(notifyOnUpdatesEnabled) =>
-                    void workspace.updateActiveChat({ kind: "wisp", notifyOnUpdatesEnabled })
-                  }
+                  onOpenSettings={() => showSettings("general")}
                 />
               </Suspense>
             ) : null}
@@ -401,16 +394,10 @@ function Workspace({ userProfile }: { userProfile: UserProfileController }) {
                   section={detailsSection}
                   backLabel={profileOpen ? "Back to profile" : undefined}
                   chat={activeChat}
-                  voiceLanguage={workspace.preferences.voiceLanguage}
                   width={detailsPanel.width}
-                  onChange={workspace.updateActiveChat}
                   onChangeWisp={workspace.updateWisp}
                   onOpenSettings={(target) =>
-                    showSettings(
-                      target.section,
-                      target.section === "plugins" ? target.pluginId : undefined,
-                      target.section === "storage" ? target.conversationId : undefined,
-                    )
+                    showSettings(target.section, target.section === "plugins" ? target.pluginId : undefined)
                   }
                   onClose={() => showDetails(false)}
                   onResizeStart={detailsPanel.onResizeStart}
@@ -439,6 +426,7 @@ function Workspace({ userProfile }: { userProfile: UserProfileController }) {
                 navigationCounts={{ unread: unreadCount, approvals: approvalCount }}
                 wisps={wisps}
                 conversations={conversations}
+                onUpdateConversation={workspace.updateActiveChat}
                 userProfile={userProfile}
                 preferences={workspace.preferences}
                 persistenceStatus={workspace.persistenceStatus}

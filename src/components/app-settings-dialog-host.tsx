@@ -9,22 +9,12 @@ import {
 } from "@/components/app-settings-dialog";
 
 export interface AppSettingsDialogHandle {
-  open(
-    section: SettingsEntrySection,
-    pluginId?: SettingsPluginId,
-    storageConversationId?: string,
-    environmentId?: string,
-  ): void;
+  open(section: SettingsEntrySection, pluginId?: SettingsPluginId, environmentId?: string): void;
 }
 
 type AppSettingsDialogHostProps = Omit<
   AppSettingsDialogProps,
-  | "open"
-  | "initialSection"
-  | "initialEnvironmentId"
-  | "initialPluginId"
-  | "initialStorageConversationId"
-  | "onOpenChange"
+  "open" | "initialSection" | "initialEnvironmentId" | "initialPluginId" | "onOpenChange"
 >;
 
 /**
@@ -35,15 +25,13 @@ export const AppSettingsDialogHost = forwardRef<AppSettingsDialogHandle, AppSett
   function AppSettingsDialogHost({ onOpenConversations, ...dialogProps }, ref) {
     const [section, setSection] = useState<SettingsEntrySection | null>(null);
     const [pluginId, setPluginId] = useState<SettingsPluginId | undefined>();
-    const [storageConversationId, setStorageConversationId] = useState<string | undefined>();
     const [environmentId, setEnvironmentId] = useState<string | undefined>();
     useImperativeHandle(
       ref,
       () => ({
-        open: (next, nextPluginId, nextStorageConversationId, nextEnvironmentId) => {
+        open: (next, nextPluginId, nextEnvironmentId) => {
           setSection(next);
           setPluginId(nextPluginId);
-          setStorageConversationId(nextStorageConversationId);
           setEnvironmentId(nextEnvironmentId);
         },
       }),
@@ -56,11 +44,9 @@ export const AppSettingsDialogHost = forwardRef<AppSettingsDialogHandle, AppSett
         initialSection={section ?? "general"}
         initialEnvironmentId={environmentId}
         initialPluginId={pluginId}
-        initialStorageConversationId={storageConversationId}
         onOpenChange={(nextOpen) => {
           setSection(nextOpen ? "general" : null);
           setPluginId(undefined);
-          setStorageConversationId(undefined);
           setEnvironmentId(undefined);
         }}
         onOpenConversations={() => {

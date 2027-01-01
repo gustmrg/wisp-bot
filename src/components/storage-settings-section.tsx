@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCwIcon, SearchIcon } from "lucide-react";
 
 import { ChatAvatar } from "@/components/chat-avatar";
+import { ProjectFolderSettings } from "@/components/project-folder-settings";
 import { StorageInspector } from "@/components/storage-inspector";
 import { LargestConsumers, StorageOverview, type InspectTarget } from "@/components/storage-overview";
 import {
@@ -26,11 +27,12 @@ import type { StorageArchive, StorageSummary, StorageWorkspace } from "../../sha
 import { formatBytes, workspaceUsage } from "../../shared/workspace";
 
 export function StorageSettingsSection({
-  initialConversationId,
   conversations = [],
+  wispConversationId,
 }: {
-  initialConversationId?: string;
   conversations?: ReadonlyArray<ChatView>;
+  /** The Wisp whose project folders are listed; undefined while it loads. */
+  wispConversationId?: string;
 }) {
   const api = useWispApi();
   const settingsEnv = useSettingsEnvironment();
@@ -42,7 +44,6 @@ export function StorageSettingsSection({
   const [state, setState] = useState<{ summary?: StorageSummary; error?: string; loading: boolean }>({ loading: true });
   const [refreshCount, setRefreshCount] = useState(0);
   const [query, setQuery] = useState("");
-  const [onlyConversation, setOnlyConversation] = useState(initialConversationId ?? null);
   const [inspecting, setInspecting] = useState<InspectTarget | null>(null);
   const first = useRef(true);
 
@@ -73,12 +74,8 @@ export function StorageSettingsSection({
   const { summary } = state;
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return (summary?.workspaces ?? []).filter(
-      (workspace) =>
-        (!onlyConversation || workspace.conversationId === onlyConversation) &&
-        (!needle || workspace.name.toLowerCase().includes(needle)),
-    );
-  }, [summary, query, onlyConversation]);
+    return (summary?.workspaces ?? []).filter((workspace) => !needle || workspace.name.toLowerCase().includes(needle));
+  }, [summary, query]);
   const conversationsById = useMemo(
     () => new Map(conversations.map((conversation) => [conversation.id, conversation])),
     [conversations],
@@ -111,6 +108,13 @@ export function StorageSettingsSection({
         />
       ) : (
         <>
+          {wispConversationId ? (
+            <SettingsGroup label="Project folders" className="mb-5">
+              <SettingsCard className="px-3.5 py-3.5">
+                <ProjectFolderSettings conversationId={wispConversationId} />
+              </SettingsCard>
+            </SettingsGroup>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span role="status" className="text-xs text-dim">
               {state.loading
@@ -139,28 +143,19 @@ export function StorageSettingsSection({
               ) : null}
 
               <SettingsGroup label={summary.workspaces.length > 1 ? "Workspaces" : "Workspace"}>
-                {summary.workspaces.length > 1 || onlyConversation ? (
-                  <div className="mb-2 flex flex-wrap items-center gap-2">
-                    {summary.workspaces.length > 1 ? (
-                      <div className="relative min-w-40 flex-1">
-                        <SearchIcon
-                          aria-hidden="true"
-                          className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-dim"
-                        />
-                        <Input
-                          aria-label="Search workspaces"
-                          placeholder="Search workspaces"
-                          className="pl-8"
-                          value={query}
-                          onChange={(event) => setQuery(event.target.value)}
-                        />
-                      </div>
-                    ) : null}
-                    {onlyConversation ? (
-                      <Button size="sm" variant="outline" onClick={() => setOnlyConversation(null)}>
-                        Show all workspaces
-                      </Button>
-                    ) : null}
+                {summary.workspaces.length > 1 ? (
+                  <div className="relative mb-2">
+                    <SearchIcon
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-dim"
+                    />
+                    <Input
+                      aria-label="Search workspaces"
+                      placeholder="Search workspaces"
+                      className="pl-8"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                    />
                   </div>
                 ) : null}
                 {visible.length === 0 ? (
@@ -250,7 +245,6 @@ function WorkspaceRow({
           ) : null}
         </span>
         <SettingsRowDescription>
-          {workspace.kind === "circle" ? "Circle · " : ""}
           {workspace.fileCount.toLocaleString("en-US")} {workspace.fileCount === 1 ? "file" : "files"} ·{" "}
           {formatBytes(workspace.usedBytes)}
           {workspace.partial ? " · partial" : ""}

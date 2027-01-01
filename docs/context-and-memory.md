@@ -1,7 +1,7 @@
 # Context and memory
 
-Open **Wisp settings → General → Context** (on a phone, the profile's
-**Memory** row) to configure context renewal for a Wisp. By default, the next
+Open **Wisp settings → Conversation** (on a phone, **Usage** in the profile)
+to configure context renewal for your Wisp. By default, the next
 message after 24 hours of inactivity starts a new topic, but only when the
 active context is at least 12,000 tokens. **On renewal** can instead summarize the context and continue, which
 costs a summarization request and keeps the summary in every later request;
@@ -60,11 +60,10 @@ message cannot start with `/new`.
 model request. It survives new topics and restarts; facts are not promoted
 from summaries into permanent memory. It comes in two lists:
 
-- **About you** (`USER.md`): facts and preferences about you, shared by all of
-  your Wisps, up to 1,500 characters. Open **Settings → General** to see it,
-  under your name. It is there even before you create a Wisp.
+- **About you** (`USER.md`): facts and preferences about you, up to 1,500
+  characters. Open **Settings → Profile & memory** to see it, under your name.
 - **This Wisp** (`MEMORY.md`): what only this Wisp remembers, up to 4,000
-  characters. Open **Wisp settings → General → Memory** to see it.
+  characters. Open **Settings → Profile & memory** to see it.
 
 Ask a Wisp to remember something ("remember that I prefer short answers") and
 it calls `save_memory`; an approval card shows the exact change, and nothing is
@@ -75,8 +74,8 @@ facts it infers about you, credentials, or anything from web pages, files, or
 tools. [Dreaming](#dreaming) can save what you said later, while the Wisp is
 idle.
 
-To skip the card, set **Save memory** to **Allow** in the Wisp's **Access**
-tab. The Wisp then adds and changes entries without asking and says what it
+To skip the card, set **Save memory** to **Allow** in **Settings →
+Permissions**. The Wisp then adds and changes entries without asking and says what it
 saved; removing an entry still asks. **Allow everything** skips the card for
 removals too. Each entry shows who wrote it (you or a
 Wisp) and when, and can be edited, removed, or restored later. **Edit as text** edits a list one line per entry and shows
@@ -86,17 +85,17 @@ in the archive.
 
 ### Turn memory off
 
-Turn off **Use memory** at the top of **Wisp settings → General → Memory** to
+Turn off **Use memory** in **Settings → Profile & memory** to
 run a Wisp without memory: for a throwaway conversation, a work Wisp that
 should not pick up personal context, or to try the model without any. From the
 next message, the Wisp reads neither list, has no `save_memory`, and says that
 memory is off when you ask it to remember something. Its jobs run without
 memory too, and it does not dream. The conversation header shows **Memory
-off**, which opens the Wisp's settings.
+off**, which opens these settings.
 
 Nothing is deleted. Both lists stay in settings, where you can still edit
 them, and turning memory back on gives the Wisp the same entries in the same
-order. `USER.md` is shared, so your other Wisps keep using it.
+order.
 
 ### Dreaming
 
@@ -118,8 +117,7 @@ model: choose one in **Settings → AI Model → Background tasks → Dreaming**
   [WhatsApp](security.md#whatsapp-channel), with their
   replies, since anyone allowed there may have written them. It also leaves out
   turns where the Wisp searched or read the web, used its browser, ran
-  commands, used an integration or MCP server, asked another Wisp, or saved
-  memory, and messages from jobs and triggers.
+  commands, used an integration or MCP server, or saved memory, and messages from jobs and triggers.
 - When a dream changes memory, a line such as **Memory updated while idle · 1
   added** appears in the conversation. Entries it writes show the Wisp as
   their author; edit, remove, or restore them like any other.
@@ -127,8 +125,8 @@ model: choose one in **Settings → AI Model → Background tasks → Dreaming**
   an hour, then 6 hours. Dreams share the two background slots of jobs and
   triggers.
 
-To stop one Wisp from dreaming, turn off **Dreaming** in **Wisp settings →
-General → Memory**. It then saves to memory only when you ask.
+To stop one Wisp from dreaming, turn off **Dreaming** in **Settings →
+Profile & memory**. It then saves to memory only when you ask.
 
 ## Skills
 
@@ -136,7 +134,7 @@ Ask a Wisp to save a workflow as a skill and it drafts reusable instructions
 for you to approve; the approval card shows exactly what will be saved. Each
 Wisp sees the names and descriptions of its own skills and loads one when a
 request matches. Attach a SKILL.md and ask the Wisp to save it, and it saves
-the file as written after your approval. **Wisp settings → General → Skills**
+the file as written after your approval. **Settings → Profile & memory → Skills**
 lists, imports, deletes, and opens the folder holding them.
 
 ## History search

@@ -169,7 +169,7 @@ function SessionReportContent({
             className="h-auto self-start p-0"
             onClick={() => onOpenSettings({ section: "usage" })}
           >
-            Compare with other Wisps in Token usage
+            See all usage in Token usage
           </Button>
         ) : null}
       </div>

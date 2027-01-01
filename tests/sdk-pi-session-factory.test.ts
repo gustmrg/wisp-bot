@@ -1578,7 +1578,7 @@ describe("SdkPiSessionFactory", () => {
     const result = await (await wrapped(models["anthropic/claude"] as { provider: string; id: string })).result();
 
     expect(result).toMatchObject({ provider: "openrouter", stopReason: "stop" });
-    expect(getFallbackModel).toHaveBeenCalledWith("one");
+    expect(getFallbackModel).toHaveBeenCalledOnce();
     expect(events).toContainEqual({ type: "model_fallback", model: "Backup" });
     // The fallback's request is shaped for OpenRouter even though the session's model is Anthropic's.
     expect(providerRequests).toEqual([

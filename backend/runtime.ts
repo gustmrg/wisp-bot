@@ -6,7 +6,6 @@ import type {
   ConversationModelView,
   ModelSelection,
   SequencedConversationAgentEvent,
-  WispFallback,
 } from "../shared/contracts.js";
 import type { ConversationDelta, WispsView } from "../shared/conversations.js";
 import type { JobsView } from "../shared/jobs.js";
@@ -159,10 +158,6 @@ export interface BackendRuntime {
   whatsapp: WhatsAppService;
   /** A Wisp's model, and why it cannot answer when its model cannot run now. */
   getConversationModel(conversationId: string): Promise<ConversationModelView>;
-  /** Validates and saves a single Wisp's model override; null clears it. */
-  applyConversationModel(conversationId: string, model: ModelSelection | null): Promise<void>;
-  /** Validates and saves a single Wisp's fallback choice. */
-  applyConversationFallback(conversationId: string, fallback: WispFallback): Promise<void>;
   /** Stops a Wisp's turn and gives back the follow-ups it never read, out of the queue. */
   abortConversation(conversationId: string): Promise<AbortConversationView>;
   /** Re-applies the saved global model, e.g. after a credential change made it usable. */
@@ -412,11 +407,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     ...(options.onWhatsAppChannelChanged ? { onChanged: options.onWhatsAppChannelChanged } : {}),
   });
   const toolSource = new CompositeIntegrationToolSource([pluginService, mcpService, executionService, browserService]);
-  // Read when a model fails, so a changed choice applies without rebuilding the session.
-  const fallbackModel = async (wispId: string) => {
-    const { modelOverride, fallback } = conversationRepository.getAgentContext(wispId);
-    return modelService.getFallbackModel(modelOverride ?? null, fallback ?? null);
-  };
   const speakers = (wispId: string) => ({
     wispId,
     names: new Map(Object.values(conversationRepository.readWisps()).map(({ id, name }) => [id, name])),
@@ -432,7 +422,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     toolSource,
     () => modelService.getAuxiliaryModel("imageUnderstanding"),
     jobHost,
-    fallbackModel,
+    // Read when a model fails, so a changed choice applies without rebuilding the session.
+    () => modelService.getFallbackModel(),
     triggerHost,
     searchConversation,
   );
@@ -454,7 +445,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     webSearch: (wispId) => pluginService.searchesWithClaude(wispId),
     // A Pi session of its own, so the conversation's Pi session and identity stay as they are.
     fallback: async (context) => {
-      const choice = await fallbackModel(context.wispId);
+      const choice = await modelService.getFallbackModel();
       if (!choice) return null;
       const model = piSessionFactory.resolveModel(choice);
       // Each fallback turn starts fresh in a folder of its own, which the session report reads.
@@ -655,7 +646,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     broker: toolAuthorizationBroker,
     fake: options.agentMode === "fake",
     getContext: (id) => conversationRepository.getAgentContext(id),
-    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
+    getSelection: () => modelService.getSelection(),
     save: async (record) => {
       if (storageService?.isCleaning(record.conversationId))
         throw new WispBackendError("unavailable", "The workspace is being cleaned.");
@@ -678,7 +669,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const jobRunner = new JobRunner({
     sessionFactory,
     getContext: (conversationId) => conversationRepository.getAgentContext(conversationId),
-    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
+    getSelection: () => modelService.getSelection(),
     runUnattended: (grant, run) => toolAuthorizationBroker.runUnattended(grant, run),
     getToolFingerprints: (job) => mcpService.getPinnedJobTools(job.id),
   });
@@ -711,7 +702,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const triggerRunner = new TriggerRunner({
     sessionFactory,
     getContext: (conversationId) => conversationRepository.getAgentContext(conversationId),
-    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
+    getSelection: () => modelService.getSelection(),
     runUnattended: (grant, run) => toolAuthorizationBroker.runUnattended(grant, run),
   });
   const triggers = new TriggerScheduler({
@@ -825,6 +816,13 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   });
   let stopCatalogRefresh = (): void => undefined;
   const activate = async (): Promise<void> => {
+    await conversationRepository.load();
+    const ownModel = conversationRepository.readWispModel();
+    if (ownModel) {
+      // Saved before it is cleared, so a start interrupted in between repeats it with the same result.
+      await modelService.adoptWispModel(ownModel);
+      await conversationRepository.clearWispModel();
+    }
     await service.start(await modelService.getSelection());
     if (conversationRepository.didMigrateSingleWispGrants()) {
       await pluginService.load();
@@ -882,24 +880,10 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     getConversationModel: async (conversationId) => {
       const view = service.getConversationModel(conversationId);
       if (view.status !== "configuration_required") return view;
-      const unavailable = await modelService.unavailableReason(view.override);
+      const unavailable = await modelService.unavailableReason();
       return unavailable
         ? { ...view, unavailable: unavailable.message, unavailableProviderId: unavailable.providerId }
         : view;
-    },
-    applyConversationModel: async (conversationId, model) => {
-      if (model) {
-        await modelService.validateConversationSelection(model);
-        modelService.assertSupportedThinkingLevel(model);
-      }
-      await service.applyConversationModel(conversationId, model);
-    },
-    applyConversationFallback: async (conversationId, fallback) => {
-      if (typeof fallback === "object") {
-        const { modelOverride } = conversationRepository.getAgentContext(conversationId);
-        await modelService.assertUsableFallback(fallback, modelOverride ?? null);
-      }
-      await service.applyConversationFallback(conversationId, fallback);
     },
     abortConversation: async (conversationId) => {
       tasks.stop(conversationId);

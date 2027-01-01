@@ -23,17 +23,17 @@ interface FallbackModelSettingsProps {
 function unavailableText(reason: FallbackModelUnavailableReason | null, providerName: string): string | null {
   switch (reason) {
     case "missing_key":
-      return `Add an API key for ${providerName} to use this model. Until then, Wisps have no fallback.`;
+      return `Add an API key for ${providerName} to use this model. Until then, there is no fallback.`;
     case "model_unavailable":
-      return "This model is no longer in the catalog, so Wisps have no fallback. Choose another model.";
+      return "This model is no longer in the catalog, so there is no fallback. Choose another model.";
     case "same_provider":
-      return `This model is from ${providerName}, the global model's provider, so it fails along with it. Choose a model from another provider.`;
+      return `This model is from ${providerName}, the default model's provider, so it fails along with it. Choose a model from another provider.`;
     default:
       return null;
   }
 }
 
-/** Chooses the model that answers when the global model fails for good. Saves on change. */
+/** Chooses the model that answers when the default model fails for good. Saves on change. */
 function FallbackModelSettings({ view, onViewChange }: FallbackModelSettingsProps) {
   const api = useWispApi();
   const [saving, setSaving] = useState(false);
@@ -44,8 +44,8 @@ function FallbackModelSettings({ view, onViewChange }: FallbackModelSettingsProp
   const providerName = (providerId: string) => view.providers.find(({ id }) => id === providerId)?.name ?? providerId;
 
   const options = [
-    { value: OFF, label: "Off", description: "Wisps stop when the global model fails" },
-    // A failing provider fails with all its models, so none from the global model's provider is offered.
+    { value: OFF, label: "Off", description: "Your Wisp stops when the default model fails" },
+    // A failing provider fails with all its models, so none from the default model's provider is offered.
     ...modelOptions(view, undefined, { claudeCode: false }).filter(
       ({ value }) => !primary || parseModelOptionValue(value).providerId !== primary.providerId,
     ),

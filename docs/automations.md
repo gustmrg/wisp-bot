@@ -63,7 +63,7 @@ With [Tailscale Funnel](https://tailscale.com/kb/1223/funnel):
 3. Give the other system `https://<machine>.<tailnet>.ts.net:8443/hooks/<id>`.
 4. To stop, run `tailscale funnel --https=8443 off`.
 
-Use a port other than 443. Funnel makes everything on its port public, and port 443 is where [remote access](remote-server.md#remote-access-to-this-computer) serves the Wisps themselves.
+Use a port other than 443. Funnel makes everything on its port public, and port 443 is where [remote access](remote-server.md#remote-access-to-this-computer) serves the Wisp itself.
 
 With a reverse proxy, forward one HTTPS host to the port. In Caddy:
 
@@ -99,7 +99,7 @@ The first three do not apply to webhooks, which have [their own limits](#send-a-
 
 ## Managing triggers
 
-**Settings → Automations** lists every Wisp's triggers, grouped by Wisp, with the source, check interval, last check status, pending count, last run outcome, and recent runs (last 50 kept). A webhook shows its address, secret, and latest deliveries instead of an interval. From there you can:
+**Settings → Automations** lists your Wisp's triggers, with the source, check interval, last check status, pending count, last run outcome, and recent runs (last 50 kept). A webhook shows its address, secret, and latest deliveries instead of an interval. From there you can:
 
 - **Check now** to run a deterministic check immediately.
 - **Pause** or **Resume** the trigger.

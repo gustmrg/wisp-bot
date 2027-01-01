@@ -44,12 +44,11 @@ jobs, directory access requests, and skills still need their own review.
 ## Your Wisp's profile
 
 On a phone, the sliders button in the conversation header opens your Wisp's
-profile: the Wisp large in its own light, its name, role, and soul, a switch
-for its notifications, and a list of what it knows and does (Memory, Skills,
-Workspace, Commands, Jobs). Chat goes back to the conversation; Edit, Model,
-Access, Usage, and each row of the list open one page of its settings, titled,
-with a way back to the profile. Edit edits the appearance, name, role, and
-soul.
+profile: the Wisp large in its own light, its name, role, and soul. **Chat**
+goes back to the conversation, and **Settings** opens the application
+settings. **Edit** (the appearance, name, role, and soul) and **Usage** (the
+context and usage of the conversation) each open a page with a way back to the
+profile.
 
 ## Settings
 
@@ -104,8 +103,8 @@ settings** at the bottom. There is no top header bar: before the first message,
 your Wisp introduces itself centered with starter suggestions; once messages
 exist, your Wisp floats inside a circular orb centered at the top of the
 conversation with its live state ring. The top-right corner keeps only the
-**Wisp settings** button, which opens the side panel with General, Model,
-Access, and Usage tabs; **App settings** remains a separate dialog. Approvals
+**Wisp settings** button, which opens the side panel with **Profile** and
+**Conversation** tabs; **App settings** remains a separate dialog. Approvals
 are answered directly in the conversation.
 
 In the dark theme a near-black Wisp lends the interface a silver tint instead

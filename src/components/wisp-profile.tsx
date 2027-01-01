@@ -1,97 +1,51 @@
-import { ChevronLeftIcon, ChevronRightIcon, MessageCircleIcon, PencilIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { BarChart3Icon, ChevronLeftIcon, MessageCircleIcon, PencilIcon, SettingsIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import type { WispChatView } from "@/chat-data";
 import { WispAvatar } from "@/components/chat-avatar";
 import { Button } from "@/components/ui/button";
-import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import type { WispState } from "@/components/wisp";
-import {
-  WISP_SETTINGS_MAIN,
-  WISP_SETTINGS_MORE,
-  type WispSettingsSection,
-  type WispSettingsSectionInfo,
-} from "@/components/wisp-settings";
-import { useJobs } from "@/hooks/use-jobs";
+import type { WispSettingsSection } from "@/components/wisp-settings";
 import { wispAccentStyle, wispColor } from "@/lib/wisp-appearance";
 
 interface WispProfileProps {
   chat: WispChatView;
   state: WispState;
   onOpenSection: (section: WispSettingsSection) => void;
-  onChangeNotifications: (notifyOnUpdatesEnabled: boolean) => void;
+  onOpenSettings: () => void;
 }
 
 /** The soul as plain text: its paragraphs without headings or Markdown marks. */
 export function soulText(soul: string): string {
   return soul
+    .replace(/^#.*$/gm, "\n")
     .split(/\n\s*\n/)
     .map((part) => part.trim())
-    .filter((part) => part && !part.startsWith("#") && !part.startsWith("---"))
+    .filter((part) => part && !part.startsWith("---"))
     .map((part) =>
       part
         .replace(/[*_`>#]/g, "")
-        .replace(/\s+/g, " ")
+        .replace(/\n(?!- )/g, " ")
         .trim(),
     )
     .join("\n\n");
 }
 
-function useModelName(conversationId: string): string | null {
-  const [model, setModel] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    void window.wisp
-      .getConversationModel({ conversationId })
-      .then((result) => {
-        if (!cancelled && result.ok) setModel(result.value.effective?.modelId ?? null);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [conversationId]);
-  return model;
-}
-
-function useSectionValues(chat: WispChatView): Partial<Record<WispSettingsSection, string>> {
-  const model = useModelName(chat.id);
-  const jobs = useJobs().jobs.filter((job) => job.conversationId === chat.id);
-  return {
-    model: model ?? undefined,
-    jobs: jobs.length ? `${jobs.length} scheduled` : undefined,
-  };
-}
-
-/** Who the Wisp is, on narrow/phone layouts: its picture, soul, and settings sections. */
+/** Who the Wisp is, on narrow/phone layouts: its picture and soul, with the way to its settings. */
 export function WispProfile({
   chat,
   state,
   onBack,
   onOpenSection,
-  onChangeNotifications,
+  onOpenSettings,
 }: WispProfileProps & { onBack: () => void }) {
   const { wisp } = chat;
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const values = useSectionValues(chat);
   const soul = soulText(wisp.soul);
 
   useEffect(() => {
     titleRef.current?.focus();
   }, []);
-
-  const sectionRow = (info: WispSettingsSectionInfo) => (
-    <li key={info.section}>
-      <button type="button" onClick={() => onOpenSection(info.section)}>
-        <info.icon aria-hidden="true" />
-        <span>
-          {info.label}
-          <small>{values[info.section] ?? info.description}</small>
-        </span>
-        <ChevronRightIcon aria-hidden="true" className="wisp-profile-chevron" />
-      </button>
-    </li>
-  );
 
   return (
     <section
@@ -117,12 +71,18 @@ export function WispProfile({
             <MessageCircleIcon aria-hidden="true" />
             Chat
           </button>
-          {WISP_SETTINGS_MAIN.map((info) => (
-            <button key={info.section} type="button" onClick={() => onOpenSection(info.section)}>
-              {info.section === "profile" ? <PencilIcon aria-hidden="true" /> : <info.icon aria-hidden="true" />}
-              {info.section === "profile" ? "Edit" : info.label}
-            </button>
-          ))}
+          <button type="button" onClick={() => onOpenSection("profile")}>
+            <PencilIcon aria-hidden="true" />
+            Edit
+          </button>
+          <button type="button" onClick={() => onOpenSection("conversation")}>
+            <BarChart3Icon aria-hidden="true" />
+            Usage
+          </button>
+          <button type="button" onClick={onOpenSettings}>
+            <SettingsIcon aria-hidden="true" />
+            Settings
+          </button>
         </div>
       </div>
 
@@ -134,23 +94,6 @@ export function WispProfile({
           ) : (
             <p className="wisp-profile-empty">No soul yet. Tap Edit to describe who {wisp.name} is and how it works.</p>
           )}
-        </section>
-
-        <div className="wisp-profile-card wisp-profile-toggle">
-          <span>
-            Notifications
-            <small>Replies and questions</small>
-          </span>
-          <ToggleSwitch
-            checked={chat.notifyOnUpdatesEnabled}
-            label="Notifications"
-            onChange={() => onChangeNotifications(!chat.notifyOnUpdatesEnabled)}
-          />
-        </div>
-
-        <section className="wisp-profile-card" aria-labelledby="wisp-profile-more">
-          <h2 id="wisp-profile-more">What {wisp.name} knows and does</h2>
-          <ul className="wisp-profile-list">{WISP_SETTINGS_MORE.map(sectionRow)}</ul>
         </section>
       </div>
     </section>

@@ -16,8 +16,7 @@ You can ask about the result later.
 
 The task has its own session. It shares the Wisp's workspace and asks for
 approval in the chat. Avoid changing the same files at the same time.
-Two tasks can run per Wisp, and four at once across all Wisps. Others wait
-in line. Tasks never take the place of a chat reply. Each has 30 minutes,
+Two tasks can run at once. Others wait in line. Tasks never take the place of a chat reply. Each has 30 minutes,
 excluding time spent waiting for approval.
 
 Choose **Stop** on a card to cancel that task. **Stop all background tasks**
@@ -45,8 +44,7 @@ Nothing runs more than once a day. A Wisp can hold 20 jobs.
 
 ## Managing jobs
 
-**Settings → Jobs** lists every Wisp's jobs, and a Wisp's **Jobs** settings
-list its own, with the next run, the last run and its outcome, and the recent
+**Settings → Jobs** lists your Wisp's jobs, with the next run, the last run and its outcome, and the recent
 runs. From there you can **pause**, **resume**, **run now**, and **delete** a
 job, and turn on **Use memory** for it. Changing what a job does or when it
 runs is done by asking the Wisp.

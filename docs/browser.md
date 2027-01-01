@@ -10,13 +10,12 @@ every day from a [job](jobs.md).
 
 1. Install Playwright and Chromium on the server. See
    [Install the browser](#install-the-browser).
-2. Open **Wisp settings → General → Commands & browser** and turn on **Use a
+2. Open **Settings → Permissions → Commands & browser** and turn on **Use a
    browser**. The Wisp does not need **Run commands**.
 3. To keep cookies and sign-ins between sessions, as for a site behind a
    login, also turn on **Keep browser profile**.
 
-The browser runs only in the Wisp's own conversation and its jobs, not in
-circles. It closes after 10 minutes unused, or when the Wisp asks.
+The browser runs in the Wisp's conversation and its jobs. It closes after 10 minutes unused, or when the Wisp asks.
 
 ## Install the browser
 
@@ -129,8 +128,8 @@ To stop the questions on one site, such as each **Add to cart**, select
 **Always allow on {site}** on the card. The Wisp then sends forms on that
 exact address without asking, for that Wisp only. Other sites, including
 other subdomains, still ask. Purchases and sign-ins still stop for you. To
-ask again on a site, remove it under **Browser forms** in **Wisp settings →
-Access** and select **Save access**.
+ask again on a site, remove it under **Browser forms** in **Settings →
+Permissions** and select **Save access**.
 
 You always finish purchases yourself. The Wisp can search a store and add
 items to the cart, but it never buys, places an order, or goes to a checkout.

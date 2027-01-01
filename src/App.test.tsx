@@ -144,7 +144,6 @@ function createApi(initialState: ConversationStateView): WispApi {
     getConversationModel: async () => ({
       ok: true as const,
       value: {
-        override: null,
         effective: null,
         applied: null,
         pending: null,
@@ -152,8 +151,6 @@ function createApi(initialState: ConversationStateView): WispApi {
         status: "configuration_required" as const,
       },
     }),
-    applyModel: vi.fn(async () => ({ ok: true as const, value: {} })),
-    applyFallbackModel: vi.fn(async () => ({ ok: true as const, value: {} })),
     disposeConversation: vi.fn(async () => ({ ok: true as const, value: {} })),
     subscribeToAgentEvents: vi.fn(() => () => undefined),
     getAiSettings: vi.fn(async () => ({ ok: true as const, value: CONFIGURED_AI })),

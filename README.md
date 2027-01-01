@@ -34,8 +34,7 @@ Your Wisp is yours to shape:
   behaves.
 - **Your own keys or subscriptions, your own models.** Bring your own provider
   API keys, sign in with your ChatGPT plan, or run on Claude Code with your
-  Claude plan. Configure a default model in **Settings → AI Model** or override
-  it in **Wisp settings → Model**.
+  Claude plan. Choose its model in **Settings → AI Model**.
 - **Memory, skills, tools, and workspace.** Your Wisp keeps its own memory
   beside what it knows about you, reusable skills, the plugins and MCP servers
   you grant it, a managed workspace folder, and optional on-demand access to
@@ -100,12 +99,12 @@ backups, and the browser app.
   conversation with your Wisp, with no sidebar or chat switching. Customize its
   name, role, appearance, and soul in **Wisp settings**, kept separate from
   **App settings**. For a rounded, softly lit look, choose
-  **Appearance → More options → Finish → Soft 3D**, or **Plush** for a matte,
+  **Edit appearance → Finish → Soft 3D**, or **Plush** for a matte,
   short-haired plush toy. Try **Cloud** with **Trail → None** and **Eyes → Oval**.
 - **Managed workspace and authorized project folders** — your Wisp works in its
   own managed workspace by default and can request on-demand access to external
   project folders (approved for the current topic or remembered permanently in
-  **Wisp settings → General → Workspace**). Authorized folders are indexed in
+  **Settings → Storage**). Authorized folders are indexed in
   `@` file mentions and load root `AGENTS.md` / `CLAUDE.md` instructions.
 
 ### Models, runtimes, and memory
@@ -116,8 +115,8 @@ backups, and the browser app.
   events, retries, and compaction.
 - **Flexible models and credentials** — store encrypted provider API keys, sign
   in with a ChatGPT subscription, or use your Claude plan through Claude Code.
-  Use a global default or pick a provider, model, and reasoning level in
-  **Wisp settings → Model**, plus automatic **fallback models** across
+  Pick a provider, model, and reasoning level in **Settings → AI Model**, plus
+  automatic **fallback models** across
   providers and **auxiliary models** for reading images and dreaming. See
   [AI models](docs/models.md).
 - **Context and memory** — automatic context renewal, continuity summaries,
@@ -139,7 +138,7 @@ backups, and the browser app.
   field. See [security](docs/security.md).
 - **Commands** — allow your Wisp to run host commands (git, builds, tests)
   inside its managed workspace or authorized project folders when explicitly
-  enabled in **Wisp settings → General → Commands & browser**.
+  enabled in **Settings → Permissions → Commands & browser**.
 - **Headless browser** — give a Wisp a browser on the server to open pages,
   follow links, fill in forms, take screenshots, and report console errors;
   it asks before sending forms or typing passwords. See
@@ -181,7 +180,7 @@ backups, and the browser app.
 | --- | --- |
 | [Architecture](docs/architecture.md) | Process boundary, project structure, runtime, data storage |
 | [Security](docs/security.md) | Trust boundary, credential storage, tool authorization |
-| [AI models](docs/models.md) | Global model settings, subscriptions, Claude Code, fallbacks, per-Wisp overrides |
+| [AI models](docs/models.md) | Model settings, subscriptions, Claude Code, fallbacks |
 | [Plugins](docs/plugins.md) | Bundled plugins and plugins over MCP: connections and per-Wisp access |
 | [MCP servers](docs/mcp-servers.md) | Remote MCP integrations, access, and revocation |
 | [Browser](docs/browser.md) | The Wisp browser: setup, screenshots, console errors, and permissions |

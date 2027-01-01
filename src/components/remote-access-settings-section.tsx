@@ -146,7 +146,7 @@ export function RemoteAccessSettingsSection() {
         Remote access
       </h2>
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        Use this computer's Wisps from another device, over your private Tailscale network.
+        Use this computer's Wisp from another device, over your private Tailscale network.
       </p>
       {!view ? (
         loadError ? (
@@ -176,7 +176,7 @@ export function RemoteAccessSettingsSection() {
                 <SettingsRowDescription>
                   {view.enabled
                     ? "On. Wisp keeps running in the tray when you close its window; quitting Wisp turns it off until Wisp opens again."
-                    : "Off. Other devices cannot reach the Wisps on this computer."}
+                    : "Off. Other devices cannot reach the Wisp on this computer."}
                 </SettingsRowDescription>
               </SettingsRowCopy>
               <ToggleSwitch
@@ -331,9 +331,9 @@ function AutomaticSetup({
       <SettingsCard className="px-3.5 py-3">
         <p className="m-0 text-sm font-medium">Tailscale is ready on this computer</p>
         <p className="mt-1 text-xs leading-relaxed text-dim">
-          Wisp shares the Wisps on this computer at <strong className="text-foreground">{origin}</strong> with Tailscale
-          Serve, only to devices on your Tailscale network. It never uses Funnel, and turning remote access off removes
-          what it added.
+          The app shares the Wisp on this computer at <strong className="text-foreground">{origin}</strong> with
+          Tailscale Serve, only to devices on your Tailscale network. It never uses Funnel, and turning remote access
+          off removes what it added.
         </p>
         {httpsEnabled ? null : (
           <p className="mt-2 text-xs leading-relaxed text-dim">
@@ -553,7 +553,7 @@ function DeviceList({
               pending={busy === `revoke:${device.id}`}
               disabled={busy !== null}
               variant="outline"
-              description={`${device.name} is signed out and must pair again to use the Wisps on this computer.`}
+              description={`${device.name} is signed out and must pair again to use the Wisp on this computer.`}
               onConfirm={() => onRevoke(device)}
             />
           </SettingsRow>

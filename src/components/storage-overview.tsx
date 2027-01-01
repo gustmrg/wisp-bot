@@ -103,7 +103,7 @@ export function StorageOverview({ summary }: { summary: StorageSummary }) {
               {summary.partial ? "+" : ""} <span className="text-sm font-normal text-dim">used</span>
             </p>
             <p className="m-0 text-xs text-dim">
-              {workspaces.length} managed {workspaces.length === 1 ? "workspace" : "workspaces"} · a circle counts once
+              {workspaces.length} managed {workspaces.length === 1 ? "workspace" : "workspaces"}
             </p>
           </div>
           <dl className="m-0 flex gap-5 text-right">

@@ -759,7 +759,7 @@ async function ensureLinger(host: SetupHost, env: NodeJS.ProcessEnv, warnings: s
   const enable = await host.run("loginctl", ["enable-linger", host.user], env);
   if (enable.code !== 0) {
     warnings.push(
-      `Wisps stop when you log out. Run \`sudo loginctl enable-linger ${host.user}\` to keep the server running.`,
+      `Your Wisp stops when you log out. Run \`sudo loginctl enable-linger ${host.user}\` to keep the server running.`,
     );
   }
 }

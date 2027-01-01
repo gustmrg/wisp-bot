@@ -37,6 +37,9 @@ interface VoiceSettingsSectionProps {
   preferences: AppPreferences;
   onPreferencesChange: (preferences: AppPreferences) => void;
   onOpenProviders: () => void;
+  /** A voice saved on the Wisp itself, from when each had its own; it wins until another is chosen here. */
+  wispCallVoice?: string;
+  onClearWispCallVoice?: () => Promise<boolean>;
 }
 
 const PROVIDER_OPTIONS: SettingsOption[] = VOICE_PROVIDERS.map((provider) => ({
@@ -82,6 +85,8 @@ function VoiceSettingsSection({
   preferences,
   onPreferencesChange,
   onOpenProviders,
+  wispCallVoice,
+  onClearWispCallVoice,
 }: VoiceSettingsSectionProps) {
   const api = useWispApi();
   const microphones = useMicrophones(active);
@@ -324,7 +329,14 @@ function VoiceSettingsSection({
             {saved ? <p className="m-0 text-xs text-dim">{provider.name} key saved.</p> : null}
           </div>
         </div>
-        <CallSettings active={active} language={preferences.voiceLanguage} view={view} onViewChange={setView} />
+        <CallSettings
+          active={active}
+          language={preferences.voiceLanguage}
+          view={view}
+          onViewChange={setView}
+          wispCallVoice={wispCallVoice}
+          onClearWispCallVoice={onClearWispCallVoice}
+        />
       </div>
     </section>
   );
@@ -345,11 +357,15 @@ function CallSettings({
   language,
   view,
   onViewChange,
+  wispCallVoice,
+  onClearWispCallVoice,
 }: {
   active: boolean;
   language: VoiceLanguage;
   view: VoiceSettingsView | null;
   onViewChange: (view: VoiceSettingsView) => void;
+  wispCallVoice?: string;
+  onClearWispCallVoice?: () => Promise<boolean>;
 }) {
   const api = useWispApi();
   const [apiKey, setApiKey] = useState("");
@@ -386,8 +402,8 @@ function CallSettings({
               <SettingsRowTitle htmlFor="call-api-key">ElevenLabs API key</SettingsRowTitle>
               <SettingsRowDescription>
                 {configured
-                  ? "Call a Wisp with the phone button in its conversation. ElevenLabs hears the call and speaks the Wisp's replies."
-                  : "Add an ElevenLabs key to call your Wisps. ElevenLabs hears the call and speaks the Wisp's replies."}
+                  ? "Call your Wisp with the phone button in its conversation. ElevenLabs hears the call and speaks its replies."
+                  : "Add an ElevenLabs key to call your Wisp. ElevenLabs hears the call and speaks its replies."}
               </SettingsRowDescription>
             </SettingsRowCopy>
             {configured ? (
@@ -434,13 +450,14 @@ function CallSettings({
             id="call-voice"
             active={active}
             language={language}
-            description="The voice your Wisps speak with in calls, unless a Wisp has its own. Press play to hear one."
-            selected={view.calls.voiceId}
+            description="The voice your Wisp speaks with in calls. Press play to hear one."
+            selected={wispCallVoice ?? view.calls.voiceId}
             defaultOption={AUTOMATIC_VOICE}
             onSave={async (voiceId) => {
               const result = await api.saveCallVoice({ voiceId });
               if (!result.ok) return result.error.message;
               onViewChange(result.value);
+              if (wispCallVoice && !(await onClearWispCallVoice?.())) return "Could not save the voice.";
               return undefined;
             }}
           />

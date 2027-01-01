@@ -349,7 +349,7 @@ describe("RemoteSession", () => {
   });
 
   it.each([
-    [1, /older Wisp server \(1\.0\.0\).*Update the server/],
+    [2, /older Wisp server \(1\.0\.0\).*Update the server/],
     [99, /newer Wisp server \(1\.0\.0\).*Update this app/],
   ])("refuses a server that speaks protocol %i", async (protocolVersion, message) => {
     const { server, directory } = await setup();

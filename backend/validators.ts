@@ -10,8 +10,6 @@ import { isContextPolicy, type ContextRequest } from "../shared/context-policy.j
 import {
   isThinkingLevel,
   type UsageReportRequest,
-  type ApplyFallbackModelRequest,
-  type ApplyModelRequest,
   type ConversationRequest,
   type FinishProviderSignInRequest,
   type GetAiSettingsRequest,
@@ -360,15 +358,6 @@ export function parseSaveFallbackModelRequest(value: unknown): SaveFallbackModel
   return { selection: request.selection === null ? null : parseModelChoice(request.selection) };
 }
 
-export function parseApplyFallbackModelRequest(value: unknown): ApplyFallbackModelRequest {
-  const request = asRecord(value);
-  const { fallback } = request;
-  return {
-    conversationId: parseId(request.conversationId),
-    fallback: fallback === "off" || fallback === "global" ? fallback : parseModelChoice(fallback),
-  };
-}
-
 export function parseSaveProviderKeyRequest(value: unknown): SaveProviderKeyRequest {
   const request = asRecord(value);
   const { apiKey } = request;
@@ -395,14 +384,6 @@ export function parseFinishProviderSignInRequest(value: unknown): FinishProvider
     throw new WispBackendError("invalid_request", "Paste the address of the page the sign-in sent you to.");
   }
   return { providerId: parseId(request.providerId), redirectUrl };
-}
-
-export function parseApplyModelRequest(value: unknown): ApplyModelRequest {
-  const request = asRecord(value);
-  return {
-    conversationId: parseId(request.conversationId),
-    model: request.model === null ? null : parseModelSelection(request.model),
-  };
 }
 
 /** The chats arrive in the app's old local-storage format; the repository reads them. */

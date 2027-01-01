@@ -10,7 +10,7 @@ export interface AccessOption {
 }
 
 /**
- * One service in a Wisp's Access tab. Plugins, web capabilities and MCP servers
+ * One service in Settings → Permissions. Plugins, web capabilities and MCP servers
  * share this row so every connection reads the same way.
  */
 export function AccessRow({
