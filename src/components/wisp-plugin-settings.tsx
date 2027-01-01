@@ -28,6 +28,7 @@ import { SettingsActions } from "@/components/settings/settings-primitives";
 import { PluginLogo } from "@/components/plugin-logo";
 import { Button } from "@/components/ui/button";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
+import { useWispApi } from "@/lib/environment-api";
 import { buildAccessRequest, isPluginAvailable, type IntegrationSettingsTarget } from "@/lib/plugin-access";
 
 const ACCESS_OPTIONS = [
@@ -210,6 +211,7 @@ function WispAccessForm({
   conversationId: string;
   onOpenSettings?: (target: IntegrationSettingsTarget) => void;
 }) {
+  const api = useWispApi();
   const formId = useId();
   const [settings, setSettings] = useState<PluginSettingsView | null>(null);
   const [grants, setGrants] = useState<ReadonlyArray<PluginGrant>>([]);
@@ -236,13 +238,13 @@ function WispAccessForm({
     let cancelled = false;
     setError("");
     void Promise.all([
-      window.wisp.getPluginSettings(),
-      window.wisp.getWispPluginAccess({ conversationId }),
-      window.wisp.getMcpSettings(),
-      window.wisp.getWispMcpAccess({ conversationId }),
-      window.wisp.getWispToolPolicy({ conversationId }),
+      api.getPluginSettings(),
+      api.getWispPluginAccess({ conversationId }),
+      api.getMcpSettings(),
+      api.getWispMcpAccess({ conversationId }),
+      api.getWispToolPolicy({ conversationId }),
       // Only the Claude Code search option depends on it, so the tab loads without it.
-      window.wisp.getConversationModel({ conversationId }).catch(() => null),
+      api.getConversationModel({ conversationId }).catch(() => null),
     ])
       .then(([plugins, access, mcp, mcpAccess, wispPolicy, model]) => {
         if (cancelled) return;
@@ -290,7 +292,7 @@ function WispAccessForm({
     return () => {
       cancelled = true;
     };
-  }, [conversationId, attempt]);
+  }, [api, conversationId, attempt]);
 
   const dirty =
     !sameProviders(providers, savedProviders) ||
@@ -327,7 +329,7 @@ function WispAccessForm({
       if (policyDirty) {
         const { browserSubmitSites, ...choices } = policy;
         const forget = savedPolicy.browserSubmitSites.filter((site) => !browserSubmitSites.includes(site));
-        const result = await window.wisp.saveWispToolPolicy({
+        const result = await api.saveWispToolPolicy({
           conversationId,
           ...choices,
           ...(forget.length ? { forgetBrowserSubmitSites: forget } : {}),
@@ -342,7 +344,7 @@ function WispAccessForm({
         setPolicyDefaults(result.value.defaults);
       }
       if (dirty) {
-        const result = await window.wisp.saveWispPluginAccess(
+        const result = await api.saveWispPluginAccess(
           buildAccessRequest({ conversationId, revision }, grants, providers),
         );
         if (!result.ok) {
@@ -357,7 +359,7 @@ function WispAccessForm({
         setRevision(result.value.revision);
       }
       if (mcpDirty && mcpView) {
-        const result = await window.wisp.saveWispMcpAccess({
+        const result = await api.saveWispMcpAccess({
           conversationId,
           grants: mcpGrants,
           revision: mcpRevision,
@@ -388,7 +390,7 @@ function WispAccessForm({
     const name = connection?.name ?? pluginId;
     return (
       <>
-        {connection?.configured ? `${name} is disabled for every Wisp.` : `${name} is not connected.`}{" "}
+        {connection?.configured ? `${name} is disabled.` : `${name} is not connected.`}{" "}
         <SettingsLink
           target={{ section: "plugins", pluginId }}
           label={connection?.configured ? `Manage ${name}` : `Connect ${name}`}
@@ -442,8 +444,8 @@ function WispAccessForm({
                 {server.state === "needs_sign_in"
                   ? "Sign in to this server first."
                   : server.preset
-                    ? `${server.name} is disabled for every Wisp.`
-                    : "This server is disabled for every Wisp."}{" "}
+                    ? `${server.name} is disabled.`
+                    : "This server is disabled."}{" "}
                 <SettingsLink
                   target={server.preset ? { section: "plugins", pluginId: server.preset } : { section: "mcp" }}
                   label={server.preset ? `Manage ${server.name}` : "Manage MCP servers"}
@@ -615,11 +617,8 @@ function WispAccessForm({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col text-sm">
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3.5">
-        <p className="leading-relaxed text-dim">
-          Choose the services this Wisp can use. Every Wisp starts with no access.
-        </p>
+    <div className="text-sm">
+      <div className="flex flex-col gap-4">
         {loaded ? (
           <>
             <AccessSection label="Without asking">
@@ -643,8 +642,8 @@ function WispAccessForm({
                 </div>
                 <p className={policy.allowEverything ? "leading-relaxed text-warning" : "leading-relaxed text-dim"}>
                   {policy.allowEverything
-                    ? "Autonomous mode: this Wisp writes to connected apps, calls MCP tools (including ones that send workspace files), submits browser forms, and saves memory and skills without asking you first. Scheduled jobs and Wisp or circle changes still ask for review, and you always finish purchases."
-                    : "Turn on to let this Wisp act on its own: no approval cards for apps, MCP tools, browser form submissions, memory, or skills. Scheduled jobs and Wisp or circle changes still ask for review, and you always finish purchases."}
+                    ? "Autonomous mode: this Wisp writes to connected apps, calls MCP tools (including ones that send workspace files), submits browser forms, and saves memory and skills without asking you first. Scheduled jobs, automations, and project folders still ask for review, and you always finish purchases."
+                    : "Turn on to let this Wisp act on its own: no approval cards for apps, MCP tools, browser form submissions, memory, or skills. Scheduled jobs, automations, and project folders still ask for review, and you always finish purchases."}
                 </p>
               </div>
               {FILE_CATEGORIES.map((category) => {
@@ -810,7 +809,7 @@ function WispAccessForm({
         )}
       </div>
       {loaded && (unsaved || error || saved) ? (
-        <footer className="flex flex-none flex-col gap-3 border-t border-border p-3.5">
+        <footer className="sticky -bottom-6 mt-4 flex flex-col gap-3 border-t border-border bg-card py-3.5 max-[760px]:-bottom-5 max-[760px]:bg-background">
           {error ? (
             <p role="alert" className="text-destructive">
               {error}

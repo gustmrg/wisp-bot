@@ -64,7 +64,7 @@ describe("ModelSettingsSection", () => {
   it("asks for a model while none can be used", async () => {
     renderSection(null);
 
-    expect(await screen.findByText("Wisps can't respond until you choose one.")).toBeVisible();
+    expect(await screen.findByText("Your Wisp can't respond until you choose one.")).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Default model" })).toHaveTextContent("Choose a model");
   });
 

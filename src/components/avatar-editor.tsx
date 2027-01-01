@@ -1,20 +1,19 @@
-import { useId, useState } from "react";
-import { ChevronDownIcon, ShuffleIcon } from "lucide-react";
+import { ShuffleIcon } from "lucide-react";
 
-import type { NewWisp, WispChanges } from "@/chat-data";
+import type { NewWisp } from "@/chat-data";
 import type { WispAppearance } from "../../shared/wisp-appearance";
 import { WispAvatar } from "@/components/chat-avatar";
+import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Wisp } from "@/components/wisp";
 import { cn } from "@/lib/utils";
 import { AVATAR_COLORS, appearanceOptions, randomAppearance } from "@/lib/wisp-appearance";
 
-const avatarAction =
-  "relative inline-flex justify-center rounded-[9px] border border-border bg-secondary px-3.5 py-2 text-foreground hover:bg-accent";
+type WispLook = Pick<NewWisp, "name" | "appearance" | "color">;
 
 interface AvatarEditorProps {
-  wisp: Pick<NewWisp, "name" | "appearance" | "color">;
-  onChange: (changes: WispChanges) => void;
+  wisp: WispLook;
+  onChange: (changes: Partial<Omit<WispLook, "name">>) => void;
 }
 
 type PictureAxis = "trail" | "body" | "eyes";
@@ -37,23 +36,24 @@ const axisLabel = "text-dim text-sm";
 // A label beside its options keeps each axis to one row.
 const axisRow = "mb-2.5 grid grid-cols-[56px_minmax(0,1fr)] items-center gap-x-2";
 
+/** Every choice of a Wisp's look, under a preview of the result. */
 function AvatarEditor({ wisp, onChange }: AvatarEditorProps) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreId = useId();
-
   function selectAppearance(changes: Partial<WispAppearance>) {
     onChange({ appearance: { ...wisp.appearance, ...changes } });
   }
 
   return (
-    <div className="avatar-editor">
-      <div className="avatar-editor-preview mb-2 flex justify-center pt-5 pb-3 [&>img]:size-20! [&>img]:overflow-visible [&>svg]:size-20! [&>svg]:overflow-visible">
-        <WispAvatar wisp={wisp} size="xl" />
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col items-center gap-4">
+        <div className="flex w-full justify-center pt-6 pb-2 [&>svg]:size-24!">
+          <WispAvatar wisp={wisp} size="xl" />
+        </div>
+        <Button type="button" variant="outline" onClick={() => onChange(randomAppearance())}>
+          <ShuffleIcon data-icon="inline-start" aria-hidden="true" />
+          Random Wisp
+        </Button>
       </div>
-      <section className="px-1 pb-3" aria-label="Wisp appearance">
-        <header className="mb-2">
-          <strong className="text-dim text-sm font-medium">Appearance</strong>
-        </header>
+      <section aria-label="Wisp appearance">
         {PICTURE_AXES.map(({ key, label }) => (
           <div className={axisRow} key={key}>
             <span className={axisLabel}>{label}</span>
@@ -114,42 +114,19 @@ function AvatarEditor({ wisp, onChange }: AvatarEditorProps) {
             })}
           </div>
         </div>
-        {/* Fewer choices up front keeps the creation step from scrolling. */}
-        <div className="mt-4 flex items-center justify-between gap-2">
-          <button
-            className={cn(avatarAction, "items-center gap-2 [&_svg]:size-3.5")}
-            type="button"
-            onClick={() => onChange(randomAppearance())}
-          >
-            <ShuffleIcon aria-hidden="true" />
-            Random Wisp
-          </button>
-          <button
-            className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-dim text-sm hover:text-foreground [&_svg]:size-4 [&_svg]:transition-transform aria-expanded:[&_svg]:rotate-180"
-            type="button"
-            aria-expanded={moreOpen}
-            aria-controls={moreId}
-            onClick={() => setMoreOpen((open) => !open)}
-          >
-            More options
-            <ChevronDownIcon aria-hidden="true" />
-          </button>
+        <div className="mt-4 grid gap-2.5">
+          {TEXT_AXES.map(({ key, label }) => (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" key={key}>
+              <span className={axisLabel}>{label}</span>
+              <SegmentedControl
+                label={`Wisp ${label.toLowerCase()}`}
+                value={wisp.appearance[key]}
+                options={appearanceOptions(key)}
+                onChange={(value) => selectAppearance({ [key]: value })}
+              />
+            </div>
+          ))}
         </div>
-        {moreOpen ? (
-          <div className="mt-3 grid gap-2.5" id={moreId}>
-            {TEXT_AXES.map(({ key, label }) => (
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" key={key}>
-                <span className={axisLabel}>{label}</span>
-                <SegmentedControl
-                  label={`Wisp ${label.toLowerCase()}`}
-                  value={wisp.appearance[key]}
-                  options={appearanceOptions(key)}
-                  onChange={(value) => selectAppearance({ [key]: value })}
-                />
-              </div>
-            ))}
-          </div>
-        ) : null}
       </section>
     </div>
   );

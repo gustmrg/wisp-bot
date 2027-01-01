@@ -73,9 +73,9 @@ the credential key and a one-time pairing code; stdin stays open, and the
 server shuts down when it closes, so it never outlives the app, even after a
 crash. The key is random and kept encrypted by the system keychain
 (`local-server-key.json`). Once you choose a connection, the local server keeps
-running in the background, so **This computer**'s Wisps keep working and stay
+running in the background, so **This computer**'s Wisp keeps working and stays
 in the conversation list while you use another server. It always stops, after
-its Wisps settle, when you quit. Disabling Electron's `RunAsNode` fuse would
+its Wisp settles, when you quit. Disabling Electron's `RunAsNode` fuse would
 break this mode.
 
 Later stdin lines are administrative commands, the same ones `admin.sock`
@@ -87,7 +87,7 @@ socket, so only the app that started it can pair and revoke devices.
 
 **Settings → Remote access** lets your phone or other devices pair with the
 Wisps on this computer, the same way they pair with a Wisp server. It is
-separate from **Connections**, which chooses where this app's Wisps run.
+separate from **Connections**, which chooses where this app's Wisp runs.
 
 With Tailscale installed and signed in on this computer, turning remote
 access on takes one click: Wisp runs
@@ -168,7 +168,7 @@ You need a Linux machine on x64 or arm64 with systemd, glibc 2.28 or later,
 and access to github.com. It does not need Node.js: the server ships as a
 [server archive](#from-a-server-archive) that brings its own. Install it
 [from the desktop app](#from-the-desktop-app), which also updates it, or run
-an archive's setup on the machine, as the account that should own the Wisps:
+an archive's setup on the machine, as the account that should own your Wisp:
 
 ```sh
 wisp-server-<version>-linux-<arch>/bin/wispctl setup
@@ -434,7 +434,7 @@ systemctl --user restart wisp
 
 To remove the server, run `systemctl --user disable --now wisp`, then delete
 `~/.config/systemd/user/wisp.service`, `~/.local/lib/wisp-server`, and
-`~/.local/bin/wispctl`. Your Wisps live in `~/.local/share/wisp`, and the key in
+`~/.local/bin/wispctl`. Your Wisp lives in `~/.local/share/wisp`, and the key in
 `~/.config/wisp`; delete them only when you want everything gone.
 
 Without systemd, or to supervise the server yourself, run `setup --no-service`
@@ -454,7 +454,7 @@ docker compose -f deploy/docker/compose.yaml exec wisp wispctl pair
 
 The compose file publishes the port on host loopback only and keeps data in the
 `wisp-data` volume. To serve the browser app, uncomment `WISP_WEB` in it. To
-give Wisps a [browser](browser.md#docker), uncomment `args` and `WISP_BROWSER`.
+give your Wisp a [browser](browser.md#docker), uncomment `args` and `WISP_BROWSER`.
 To receive webhooks, uncomment `WISP_WEBHOOKS`, `WISP_WEBHOOK_HOST`, and port
 8788.
 
@@ -470,30 +470,24 @@ name on a line under the preview, and a reconnecting server's rows stay dimmed
 until it is back. To show the name only on hover, turn off **Settings →
 General → Show environments**. To pick an environment's icon, open **Settings →
 Connections**, then its edit button. **This computer** has one too. Opening a conversation
-from another environment switches to it; nothing else needs choosing. New
-Wisps and circles ask where to go, **This computer** first. If the server in
+from another environment switches to it; nothing else needs choosing. If the server in
 use stops working for good, the app goes back to **This computer** and says so.
 Manage servers in **Settings → Connections**.
-
-At the top of the sidebar, **Team** opens a main-panel overview of your Wisps,
-circles, and pending approvals. With two or more environments saved, switch
-between **This computer** and **All environments** to review and resolve
-approvals and jump straight to any conversation across connected environments.
 
 In **Settings**, every panel under **Environment** also offers an environment
 selector in its header so you can inspect or change another connected server's
 settings without switching your active conversation. With a single connection
 nothing extra shows.
 
-A new installation first asks **Where should your Wisps run?**: **On this
+A new installation first asks **Where should your Wisp run?**: **On this
 computer** (recommended) or **On a Wisp server**. Nothing runs until one is
-chosen. Installations that already have Wisps on this computer keep using it.
-Each place keeps its own Wisps, conversations, settings, and credentials;
+chosen. Installations that already have a Wisp on this computer keep using it.
+Each place keeps its own Wisp, conversation, settings, and credentials;
 nothing is copied between them.
 
 The first run happens in one card. **On a Wisp server** replaces the choices
 with the form for a server, and **Save and connect** connects to it right away;
-**Where Wisps run** goes back to the choices. While Wisp connects, pairs, or
+**Where your Wisp runs** goes back to the choices. While Wisp connects, pairs, or
 sets the server up, the same card shows the steps. If connecting fails, **Edit
 connection** opens the form in the card, already filled in, and **Back**
 returns to what went wrong. **Connections → Manage** at the bottom of the card
@@ -537,7 +531,7 @@ server:
 - **HTTPS address** connects directly, for example to a Tailscale Serve
   address. Plain HTTP is accepted only for `127.0.0.1` and `localhost`.
 
-Choosing **Use** switches every Wisp, conversation, setting, credential, and
+Choosing **Use** switches the Wisp, conversation, setting, credential, and
 approval to that server; the app reloads from it. Over SSH, pairing runs
 `wispctl pair` on the server for you; this needs `wispctl` in `~/.local/bin`
 or on the PATH of non-interactive SSH sessions. Otherwise, or for an HTTPS
@@ -697,7 +691,7 @@ a minute, pairing pauses for a minute.
 
 With `WISP_WEB=1`, the server serves the same app as the desktop, on every path
 outside the API. Open its address in a browser, pair once with a code from
-`wispctl pair`, and use the Wisps on the server.
+`wispctl pair`, and use the Wisp on the server.
 
 The browser app is off on a new server: the desktop app needs only the API.
 Turn it on with `wispctl setup --web`, and off again with `--no-web`. A server
@@ -788,7 +782,7 @@ The API mirrors the desktop bridge, so a client implements it mechanically:
   frames (16 kHz mono 16-bit PCM) and JSON messages about playback; the server
   sends the call's state and captions as JSON, and the Wisp's speech as binary
   frames (24 kHz PCM after a 4-byte reply number). A call that cannot start,
-  such as one to a circle or without an ElevenLabs key, opens and ends at once
+  such as one without an ElevenLabs key, opens and ends at once
   with the reason. A browser opens it with its cookie and the server's own
   origin; any other origin is refused.
 - `POST /api/v1/auth/logout` revokes the calling device.

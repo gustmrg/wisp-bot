@@ -24,6 +24,7 @@ import { rankFilePaths } from "../shared/file-mentions.js";
 import {
   MAX_ATTACHMENTS_PER_REQUEST,
   MAX_PROJECT_DIRECTORY_LENGTH,
+  MAX_WORKSPACE_PROJECTS,
   WORKSPACE_DISK_RESERVE_BYTES,
   WORKSPACE_INBOX_DIRECTORY,
   WORKSPACE_QUOTA_PRESETS,
@@ -35,6 +36,7 @@ import {
   type SearchWorkspaceFilesRequest,
   type WorkspaceAttachment,
   type WorkspaceFileSearch,
+  type WorkspaceProject,
   type WorkspaceView,
 } from "../shared/workspace.js";
 import type { ImportSkillRequest, SkillView } from "../shared/skills.js";
@@ -377,7 +379,13 @@ export interface WorkspaceServiceOptions {
   resolveWorkspace?: (conversationId: string) => ConversationWorkspaceDirectories;
   /** Persists a conversation's optional bound project directory (`null` reverts to its managed workspace). */
   setProjectDirectory?: (conversationId: string, projectDirectory: string | null) => Promise<void>;
-  /** Called after a conversation's bound project directory changes so live agents can reload. */
+  /** Lists permanently authorized external project directories for a conversation. */
+  listProjects?: (conversationId: string) => Promise<ReadonlyArray<WorkspaceProject>>;
+  /** Persists an authorized external project directory for a conversation. */
+  addProject?: (conversationId: string, project: { name: string; directory: string }) => Promise<WorkspaceProject>;
+  /** Removes an authorized external project directory for a conversation. */
+  removeProject?: (conversationId: string, projectId: string) => Promise<boolean>;
+  /** Called after a conversation's bound project directory or authorized projects change so live agents can reload. */
   onProjectDirectoryChanged?: (conversationId: string) => Promise<void> | void;
   /** Wisp's own data directory, which external project folders must not overlap. */
   dataDirectory?: string;
@@ -406,7 +414,10 @@ export class WorkspaceService {
 
   async getView(conversationId: string): Promise<WorkspaceView> {
     const { workspaceDirectory, projectDirectory } = this.workspace(conversationId);
-    const freeBytes = await this.freeDiskBytes(workspaceDirectory);
+    const [freeBytes, projects] = await Promise.all([
+      this.freeDiskBytes(workspaceDirectory),
+      this.options.listProjects ? this.options.listProjects(conversationId) : Promise.resolve([]),
+    ]);
     return {
       usedBytes: 0,
       quotaBytes: unlimitedWorkspaceRoom(0, freeBytes),
@@ -414,6 +425,7 @@ export class WorkspaceService {
       unlimited: true,
       freeDiskBytes: freeBytes,
       projectDirectory: projectDirectory ?? null,
+      projects,
     };
   }
 
@@ -469,6 +481,62 @@ export class WorkspaceService {
     const chosen = await this.options.selectDirectory();
     if (!chosen) return this.getView(conversationId);
     return this.setProjectDirectory(conversationId, chosen);
+  }
+
+  /** Authorizes an additional external project folder alongside the managed workspace. */
+  async addProject(conversationId: string, directory: string, name?: string): Promise<WorkspaceView> {
+    this.workspace(conversationId);
+    if (!this.options.addProject || !this.options.listProjects) {
+      throw new WispBackendError("unavailable", "This server does not support authorized project folders.");
+    }
+    const canonical = await validateProjectDirectory(directory, this.options.dataDirectory);
+    const existing = await this.options.listProjects(conversationId);
+    if (existing.length >= MAX_WORKSPACE_PROJECTS && !existing.some((entry) => entry.directory === canonical)) {
+      throw new WispBackendError(
+        "invalid_request",
+        `At most ${MAX_WORKSPACE_PROJECTS} project folders can be authorized at once.`,
+      );
+    }
+    const displayName = (name?.trim() || path.basename(canonical) || canonical).slice(0, 80);
+    await this.options.addProject(conversationId, { name: displayName, directory: canonical });
+    this.fileLists.delete(conversationId);
+    await this.options.onProjectDirectoryChanged?.(conversationId);
+    return this.getView(conversationId);
+  }
+
+  /** Shows a native folder picker on this computer and authorizes the chosen project folder. */
+  async pickProject(conversationId: string): Promise<WorkspaceView> {
+    this.workspace(conversationId);
+    if (!this.options.selectDirectory) {
+      throw new WispBackendError(
+        "unavailable",
+        "Folder picking is only available on this computer. Enter the server folder path instead.",
+      );
+    }
+    const chosen = await this.options.selectDirectory();
+    if (!chosen) return this.getView(conversationId);
+    return this.addProject(conversationId, chosen);
+  }
+
+  /** Revokes authorization for an external project folder without modifying its files on disk. */
+  async removeProject(conversationId: string, projectId: string): Promise<WorkspaceView> {
+    this.workspace(conversationId);
+    if (!this.options.removeProject) {
+      throw new WispBackendError("unavailable", "This server does not support authorized project folders.");
+    }
+    await this.options.removeProject(conversationId, projectId);
+    this.fileLists.delete(conversationId);
+    await this.options.onProjectDirectoryChanged?.(conversationId);
+    return this.getView(conversationId);
+  }
+
+  /** Opens an authorized external project folder in the system file manager. */
+  async openProjectFolder(conversationId: string, projectId: string): Promise<void> {
+    this.workspace(conversationId);
+    const projects = this.options.listProjects ? await this.options.listProjects(conversationId) : [];
+    const target = projects.find((entry) => entry.id === projectId);
+    if (!target) throw new WispBackendError("not_found", "The project folder was not found.");
+    await this.options.openPath(target.directory);
   }
 
   private workspace(conversationId: string): ConversationWorkspaceDirectories {
@@ -532,7 +600,19 @@ export class WorkspaceService {
     let cached = this.fileLists.get(conversationId);
     if (!cached) {
       const { workspaceDirectory } = this.workspace(conversationId);
-      cached = { at: now, files: listWorkspaceFiles(workspaceDirectory) };
+      const listAll = async (): Promise<ReadonlyArray<string>> => {
+        const projects = this.options.listProjects ? await this.options.listProjects(conversationId) : [];
+        const [workspaceFiles, ...projectFileLists] = await Promise.all([
+          listWorkspaceFiles(workspaceDirectory),
+          ...projects.map(async (project) => {
+            const prefix = shortenHomePath(project.directory);
+            const files = await listWorkspaceFiles(project.directory).catch(() => []);
+            return [prefix, ...files.map((file) => `${prefix}/${file}`)];
+          }),
+        ]);
+        return [...workspaceFiles, ...projectFileLists.flat()];
+      };
+      cached = { at: now, files: listAll() };
       this.fileLists.set(conversationId, cached);
       // A failed listing is not kept, so the next search tries again.
       cached.files.catch(() => this.fileLists.delete(conversationId));
@@ -729,4 +809,13 @@ async function placeWithUniqueName(
     }
   }
   throw new WispBackendError("invalid_request", `Could not find a free name for ${name} in the workspace.`);
+}
+
+function shortenHomePath(directory: string): string {
+  const home = os.homedir();
+  const normalized = directory.replaceAll("\\", "/");
+  const normalizedHome = home.replaceAll("\\", "/").replace(/\/+$/, "");
+  if (normalized === normalizedHome) return "~";
+  if (normalized.startsWith(`${normalizedHome}/`)) return `~${normalized.slice(normalizedHome.length)}`;
+  return normalized;
 }

@@ -221,7 +221,7 @@ export function McpSettingsSection({ wisps = NO_WISPS }: { wisps?: ReadonlyArray
         MCP servers
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        Connect remote servers over HTTPS, then choose which Wisps can use them. Every tool call asks for approval.
+        Connect remote servers over HTTPS, then choose your Wisp's access. Every tool call asks for approval.
       </p>
       {view ? (
         <div className="animate-panel-in">
@@ -245,7 +245,7 @@ export function McpSettingsSection({ wisps = NO_WISPS }: { wisps?: ReadonlyArray
               initialMessage={
                 justAdded === editing
                   ? wisps.length
-                    ? "Connection saved. Choose which Wisps can use it."
+                    ? "Connection saved. Choose your Wisp's access."
                     : "Connection saved."
                   : ""
               }
@@ -329,7 +329,7 @@ function McpServerCard({
             <StatusDot tone={stateTone(server)} />
             {STATE_LABELS[server.state]} · {server.tools.length} tool{server.tools.length === 1 ? "" : "s"}
             {server.enabled ? "" : " · disabled"}
-            {wispCount !== undefined ? ` · ${wispCount === 1 ? "1 Wisp" : `${wispCount} Wisps`} with access` : ""}
+            {wispCount !== undefined ? ` · ${wispCount ? "Wisp has access" : "no Wisp access"}` : ""}
           </span>
           {server.unavailableReason ? (
             <span className="mt-1 block text-2xs text-destructive">{server.unavailableReason}</span>
@@ -578,7 +578,7 @@ export function McpServerForm({
         action === "refresh"
           ? "Tools refreshed."
           : signInPreset && wisps.length
-            ? `Connected to ${preset!.name}. Choose which Wisps can use it.`
+            ? `Connected to ${preset!.name}. Choose your Wisp's access.`
             : signInPreset
               ? `Connected to ${preset!.name}.`
               : "Signed in.",
@@ -627,7 +627,7 @@ export function McpServerForm({
       </div>
       <p className="mb-1 mt-0 text-xs text-dim">
         {preset
-          ? `${preset.description} Wisps with access also get instructions for using it well.`
+          ? `${preset.description} With access, your Wisp also gets instructions for using it well.`
           : "Remote servers only. Local stdio servers and command-based configuration are not supported."}
       </p>
       <div className="flex flex-col gap-3 text-xs">
@@ -699,7 +699,7 @@ export function McpServerForm({
                 />
                 <FieldDescription>
                   {server?.headerConfigured ? "Leave blank to keep the saved token. " : ""}
-                  {preset.auth.help} Encrypted on this device and never shown to Wisps.{" "}
+                  {preset.auth.help} Encrypted on this device and never shown to your Wisp.{" "}
                   <a
                     href={presetInstancePage(preset, draft.instance, preset.auth.helpUrl)}
                     target="_blank"
@@ -816,7 +816,7 @@ export function McpServerForm({
                 <FieldDescription>
                   {savedCredential ? "Leave blank to keep the saved token. " : ""}
                   Sent as <code>Authorization: Bearer</code> followed by the token. Encrypted on this device and never
-                  shown to Wisps.
+                  shown to your Wisp.
                 </FieldDescription>
               </Field>
             ) : null}
@@ -853,7 +853,7 @@ export function McpServerForm({
                   />
                   <FieldDescription>
                     {savedCredential ? "Leave blank to keep the saved value. " : ""}
-                    Sent exactly as entered. Encrypted on this device and never shown to Wisps.
+                    Sent exactly as entered. Encrypted on this device and never shown to your Wisp.
                   </FieldDescription>
                 </Field>
               </>
@@ -934,10 +934,10 @@ export function McpServerForm({
                 <SettingsRowTitle>Enabled</SettingsRowTitle>
                 <SettingsRowDescription>
                   {signInPreset
-                    ? `Disabling blocks ${preset!.name} for every Wisp but keeps their access choices. Signing in with another account removes ${preset!.name} from every Wisp.`
+                    ? `Disabling blocks ${preset!.name} but keeps your Wisp's access choice. Signing in with another account removes that access.`
                     : preset
-                      ? `Disabling blocks ${preset.name} for every Wisp but keeps their access choices. Replacing the token removes ${preset.name} from every Wisp.`
-                      : "Disabling blocks this server for every Wisp while keeping grants. Changing the endpoint or credentials revokes Wisp access."}
+                      ? `Disabling blocks ${preset.name} but keeps your Wisp's access choice. Replacing the token removes that access.`
+                      : "Disabling blocks this server but keeps your Wisp's access choice. Changing the endpoint or credentials removes that access."}
                 </SettingsRowDescription>
               </SettingsRowCopy>
               <ToggleSwitch
@@ -1037,7 +1037,7 @@ export function McpServerForm({
               pendingLabel="Removing…"
               pending={operation === "remove"}
               disabled={busy}
-              description={`Removes ${server.name}, its saved secrets and every Wisp's access to it.`}
+              description={`Removes ${server.name}, its saved secrets and your Wisp's access to it.`}
               onConfirm={() => void run("remove")}
             />
           ) : null}

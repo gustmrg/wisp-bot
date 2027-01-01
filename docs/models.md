@@ -6,9 +6,9 @@ configured in the app, or on Claude Code with the person's own Claude plan (see
 [Claude Code](#claude-code)). Credentials are encrypted at rest and never
 returned to the renderer (see [security](security.md)).
 
-## Global model and provider keys
+## Model and provider keys
 
-**Settings → AI Model** chooses the default model, and **Settings → Providers**
+**Settings → AI Model** chooses the model your Wisp answers with, and **Settings → Providers**
 manages encrypted, shared provider keys. A key is added on its own, so adding
 one never changes a model. **AI Model** lists models only from connected
 providers. Providers with API-key authentication and models in Pi's
@@ -101,12 +101,12 @@ password or token.
   them to the newest model it knows. Fable is not offered, because it can bill
   usage credits instead of the plan. The reasoning level sets Claude Code's
   effort. Claude Code manages its own output limit, so none is set here.
-- **Tools:** a Claude Code Wisp has the same tools as on Pi (files in its
-  workspace, commands in its container, skills, jobs, Wisp management,
-  plugins, and MCP servers), with the same approvals. Claude Code's own tools,
+- **Tools:** on Claude Code your Wisp has the same tools as on Pi (files in its
+  workspace and authorized project folders, commands, skills, jobs, plugins,
+  and MCP servers), with the same approvals. Claude Code's own tools,
   such as Bash, are never offered, and its user and project settings, hooks,
   and claude.ai connectors are not loaded. The one exception is web search:
-  in the Wisp's **Access** tab, **Search the web** can be **Claude (included
+  in **Settings → Permissions**, **Search the web** can be **Claude (included
   in your plan)**, which needs no search plugin
   ([plugins](plugins.md#per-wisp-access)).
 - **Usage:** replies count against the plan's usage limits. The Wisp's
@@ -130,19 +130,22 @@ password or token.
   reached, the Wisp's [fallback model](#fallback-models) answers that turn,
   told the latest messages of the conversation. Other failures do not move
   to the fallback.
-## Models per Wisp
 
-When creating a Wisp, the **Model** picker keeps **Use the global model** to
-inherit the default, or selects a model for that Wisp. A Wisp's **Model** tab
-shows the model in use and changes it at once, with the output-token limit
-under **Advanced**; a template's limit is kept on creation. Overrides are saved
-locally with the Wisp and restored on restart. An invalid override requires
-configuration; it does not silently use a different provider. Removing a
-provider key disables affected Wisps until the key is restored.
+## Your Wisp's model
 
-Idle Wisps switch immediately; active Wisps finish their current turn with the
-previous model. The conversation header shows the actual model and any pending
-change.
+Your Wisp answers with the model chosen in **Settings → AI Model**, with its
+reasoning level and output-token limit. An unavailable model requires
+configuration; the Wisp does not silently use a different provider. Removing a
+provider key disables sending until the key is restored.
+
+An idle Wisp switches immediately; an active turn finishes with the previous
+model before switching. A model whose context window is smaller than the
+current conversation is marked in the list; summarize the conversation or
+start a new topic to use it.
+
+A Wisp that had a model or fallback of its own, from before **AI Model** set
+them, keeps answering with them: the first start moves them to **AI Model**,
+replacing what was chosen there.
 
 ## Fallback models
 
@@ -157,17 +160,11 @@ A fallback model answers when a Wisp's model fails before answering:
 A request too large for the model does not move to the fallback; compaction
 shortens it instead.
 
-**Settings → AI Model → Fallback** chooses the global fallback; it is **Off**
-by default. A Wisp's **Model** tab chooses **Off**, **Use the global
-fallback**, or a model of its own. A Wisp on the global model uses the global
-fallback until it chooses; a Wisp with its own model has none until it is
-turned on. Only models from other providers with a saved key are listed: a
+**Settings → AI Model → Fallback** chooses the fallback; it is **Off**
+by default. Only models from other providers with a saved key are listed: a
 provider that is down, rate limited, out of credits, or rejecting its key fails
 all of its models at once, so a fallback from the same provider would fail
-along with the model it stands in for. The global fallback is judged against
-the global model, and a Wisp's fallback against the Wisp's model. A Wisp with
-its own model on the global fallback's provider has no fallback from it, and
-its **Model** tab says so.
+along with the model it stands in for.
 
 Once the fallback answers, it answers for the rest of that turn; the next
 message tries the Wisp's model again. The fallback takes the output limit and
@@ -181,10 +178,10 @@ changed, stays saved but is not used, and the setting says why.
 ## Auxiliary models
 
 Some models cannot see images. **Settings → AI Model → Background tasks →
-Reading images** chooses a second model that reads images for Wisps on
-such models. It is **Off** by
+Reading images** chooses a second model that reads images when your Wisp
+uses such a model. It is **Off** by
 default, lists only models that accept images from providers with a saved key,
-and is used only while a Wisp's own model lacks image input.
+and is used only while the Wisp's model lacks image input.
 
 When the Wisp's `read` tool opens an image, or a PDF page without a text layer
 (usually a scan), the image goes to the chosen model, which returns a
@@ -206,22 +203,6 @@ call's token usage is recorded in the Wisp's session.
 If the chosen model's provider key is removed, or the model leaves the catalog
 or stops accepting images, the choice stays saved but is not used, and the
 setting says why.
-
-### Decision model
-
-**Settings → AI Model → Background tasks → Decision model** chooses a model that
-decides which Wisp answers a message that mentions no one in a
-[circle](circles.md#who-answers). It is **Off** by default, and there is one for
-the whole app. Decision models only choose among options and cannot write text,
-so they are listed apart from every other model. Only models from providers with
-a saved key are listed.
-
-The message, the circle's recent messages, and a description of its Wisps go to
-the chosen provider. A model whose key is removed, or that leaves the catalog,
-stays saved but is not used, and the setting says why.
-
-A provider that offers only decision models, such as TypeSafe, is connected in
-**Settings → Providers** like any other, where it says it offers only them.
 
 ### Dreaming model
 

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +30,7 @@ function renderSection(
   configured: ReadonlyArray<string> = [],
   voiceOnly: ReadonlyArray<string> = [],
   initialCallVoice?: string,
+  wispCallVoice?: string,
 ) {
   let saved = [...configured];
   let callVoice = initialCallVoice;
@@ -80,15 +81,19 @@ function renderSection(
   });
   const onPreferencesChange = vi.fn();
   const onOpenProviders = vi.fn();
+  const onClearWispCallVoice = vi.fn(async () => true);
   render(
     <VoiceSettingsSection
       active
       preferences={preferences}
       onPreferencesChange={onPreferencesChange}
       onOpenProviders={onOpenProviders}
+      wispCallVoice={wispCallVoice}
+      onClearWispCallVoice={onClearWispCallVoice}
     />,
   );
   return {
+    onClearWispCallVoice,
     onPreferencesChange,
     onOpenProviders,
     saveVoiceCredential,
@@ -137,11 +142,11 @@ describe("VoiceSettingsSection", () => {
 
     expect(saveCallCredential).toHaveBeenCalledWith({ apiKey: "eleven-key" });
     expect(await screen.findByText("ElevenLabs key saved.")).toBeInTheDocument();
-    expect(screen.getByText(/Call a Wisp with the phone button/)).toBeInTheDocument();
+    expect(screen.getByText(/Call your Wisp with the phone button/)).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "Remove key" }).at(-1)!);
     await user.click(screen.getAllByRole("button", { name: "Remove key" }).at(-1)!);
     expect(removeCallCredential).toHaveBeenCalled();
-    expect(await screen.findByText(/Add an ElevenLabs key to call your Wisps/)).toBeInTheDocument();
+    expect(await screen.findByText(/Add an ElevenLabs key to call your Wisp/)).toBeInTheDocument();
   });
 
   it("chooses the call voice from the ElevenLabs account once a key is saved", async () => {
@@ -158,6 +163,24 @@ describe("VoiceSettingsSection", () => {
     await user.click(screen.getByRole("combobox", { name: "Voice" }));
     await user.click(await screen.findByRole("option", { name: /Automatic/ }));
     expect(saveCallVoice).toHaveBeenLastCalledWith({ voiceId: null });
+  });
+
+  it("shows a voice saved on the Wisp itself until another is chosen, which replaces it", async () => {
+    const user = userEvent.setup();
+    const { saveCallVoice, onClearWispCallVoice } = renderSection(
+      DEFAULT_PREFERENCES,
+      ["elevenlabs"],
+      [],
+      "georgeId",
+      "ariaId",
+    );
+    const picker = await screen.findByRole("combobox", { name: "Voice" });
+    await waitFor(() => expect(picker).toHaveTextContent("Aria"));
+
+    await user.click(picker);
+    await user.click(await screen.findByRole("option", { name: /George/ }));
+    expect(saveCallVoice).toHaveBeenCalledWith({ voiceId: "georgeId" });
+    expect(onClearWispCallVoice).toHaveBeenCalledOnce();
   });
 
   it("plays a voice from the list in the call's language without choosing it, and stops it", async () => {

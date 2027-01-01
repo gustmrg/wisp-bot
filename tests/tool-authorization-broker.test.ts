@@ -41,10 +41,8 @@ describe("tool policy", () => {
     expect(evaluateToolPolicy("save_memory", "workspace_path")).toBe("block");
     expect(evaluateToolPolicy("schedule_job", "job")).toBe("ask");
     expect(evaluateToolPolicy("schedule_job", "workspace_path")).toBe("block");
-    expect(evaluateToolPolicy("manage_wisp", "wisp")).toBe("ask");
-    expect(evaluateToolPolicy("manage_wisp", "workspace_path")).toBe("block");
-    expect(evaluateToolPolicy("consult_wisp", "wisp")).toBe("ask");
-    expect(evaluateToolPolicy("consult_wisp", "workspace_path")).toBe("block");
+    expect(evaluateToolPolicy("directory_access", "directory")).toBe("ask");
+    expect(evaluateToolPolicy("directory_access", "workspace_path")).toBe("block");
 
     expect(evaluateToolPolicy("shell", "container")).toBe("block");
     expect(evaluateToolPolicy("shell", "workspace_path")).toBe("block");
@@ -853,10 +851,11 @@ describe("tool policy", () => {
     });
   });
 
-  it("always asks for Wisp changes, even in autonomous mode, and refuses lasting decisions", async () => {
+  it("always asks for directory access even in autonomous mode, runs rememberDirectory when always allowed, and blocks unattended", async () => {
     const events: ConversationAgentEvent[] = [];
+    const rememberDirectory = vi.fn(async () => undefined);
     const broker = new ToolAuthorizationBroker((event) => events.push(event), {
-      createId: () => "approval-wisp",
+      createId: () => "approval-dir",
       selectWindowId: () => 7,
       wispPolicies: {
         get: () => ({ files: {}, allowEverything: true }),
@@ -868,44 +867,44 @@ describe("tool policy", () => {
       conversationId: "one",
       wispId: "one",
       toolCallId: "tool-1",
-      toolName: "create_wisp",
-      category: "manage_wisp",
-      scope: { kind: "wisp", value: "Quill" },
-      summary: "Create the Wisp Quill",
-      wisp: { action: "create", name: "Quill", changes: { name: "Quill", role: "", soul: "# Quill\u0007" } },
+      toolName: "request_directory_access",
+      category: "directory_access",
+      scope: { kind: "directory", value: "/srv/project" },
+      summary: "Access /srv/project",
+      rememberDirectory,
     });
     expect(events[0]).toMatchObject({
       type: "tool_approval_requested",
       request: {
-        category: "manage_wisp",
-        scope: { kind: "wisp" },
-        wisp: { action: "create", name: "Quill", changes: { name: "Quill", role: "", soul: "# Quill" } },
+        category: "directory_access",
+        scope: { kind: "directory", display: "/srv/project" },
+        alwaysAllowDirectory: true,
       },
     });
-    const decision = { approvalId: "approval-wisp", conversationId: "one", toolCallId: "tool-1" };
+    const decision = { approvalId: "approval-dir", conversationId: "one", toolCallId: "tool-1" };
     await expect(broker.resolve({ ...decision, decision: "block" }, 7)).rejects.toMatchObject({
       code: "invalid_request",
     });
-    await expect(broker.resolve({ ...decision, decision: "allow_always" }, 7)).rejects.toMatchObject({
-      code: "invalid_request",
-    });
-    await broker.resolve({ ...decision, decision: "allow_once" }, 7);
+    await broker.resolve({ ...decision, decision: "allow_always" }, 7);
     await expect(authorization).resolves.toBeUndefined();
+    expect(rememberDirectory).toHaveBeenCalledOnce();
 
-    // A job's run never changes Wisps, whatever was approved with it.
-    await broker.runUnattended({ conversationId: "one", approvedTools: new Set(["delete_wisp"]) }, async () => {
-      await expect(
-        broker.authorize({
-          conversationId: "one",
-          wispId: "one",
-          toolCallId: "tool-2",
-          toolName: "delete_wisp",
-          category: "manage_wisp",
-          scope: { kind: "wisp", value: "Quill" },
-          summary: "Delete the Wisp Quill",
-        }),
-      ).rejects.toMatchObject({ code: "tool_blocked" });
-    });
+    await broker.runUnattended(
+      { conversationId: "one", approvedTools: new Set(["request_directory_access"]) },
+      async () => {
+        await expect(
+          broker.authorize({
+            conversationId: "one",
+            wispId: "one",
+            toolCallId: "tool-2",
+            toolName: "request_directory_access",
+            category: "directory_access",
+            scope: { kind: "directory", value: "/srv/project" },
+            summary: "Access /srv/project",
+          }),
+        ).rejects.toMatchObject({ code: "tool_blocked" });
+      },
+    );
   });
 
   it("cancels a pending approval when the tool execution is aborted", async () => {
@@ -1160,61 +1159,6 @@ describe("tool policy", () => {
       allowEverything: true,
       memoryWithoutAsking: false,
       browserSubmitSites: [],
-    });
-  });
-
-  it("always asks for ask_wisp consultations even under Allow everything, refuses lasting rules, and blocks unattended", async () => {
-    const events: ConversationAgentEvent[] = [];
-    const broker = new ToolAuthorizationBroker((event) => events.push(event), {
-      createId: () => "approval-consult",
-      selectWindowId: () => 7,
-      wispPolicies: {
-        get: () => ({ files: {}, allowEverything: true, memoryWithoutAsking: true }),
-        save: async (_id, policy) => policy,
-        setFileBehavior: async () => undefined,
-      },
-    });
-    const authorization = broker.authorize({
-      conversationId: "one",
-      wispId: "one",
-      toolCallId: "tool-1",
-      toolName: "ask_wisp",
-      category: "consult_wisp",
-      scope: { kind: "wisp", value: "Quill" },
-      summary: "Consult Quill (has access to: commands, browser)",
-      preview: "Run tests in your workspace.",
-    });
-    expect(events[0]).toMatchObject({
-      type: "tool_approval_requested",
-      request: {
-        category: "consult_wisp",
-        scope: { kind: "wisp", display: "Quill" },
-        summary: "Consult Quill (has access to: commands, browser)",
-        preview: "Run tests in your workspace.",
-      },
-    });
-    const decision = { approvalId: "approval-consult", conversationId: "one", toolCallId: "tool-1" };
-    await expect(broker.resolve({ ...decision, decision: "allow_always" }, 7)).rejects.toMatchObject({
-      code: "invalid_request",
-    });
-    await expect(broker.resolve({ ...decision, decision: "block" }, 7)).rejects.toMatchObject({
-      code: "invalid_request",
-    });
-    await broker.resolve({ ...decision, decision: "allow_once" }, 7);
-    await expect(authorization).resolves.toBeUndefined();
-
-    await broker.runUnattended({ conversationId: "one", approvedTools: new Set(["ask_wisp"]) }, async () => {
-      await expect(
-        broker.authorize({
-          conversationId: "one",
-          wispId: "one",
-          toolCallId: "tool-2",
-          toolName: "ask_wisp",
-          category: "consult_wisp",
-          scope: { kind: "wisp", value: "Quill" },
-          summary: "Consult Quill",
-        }),
-      ).rejects.toMatchObject({ code: "tool_blocked" });
     });
   });
 

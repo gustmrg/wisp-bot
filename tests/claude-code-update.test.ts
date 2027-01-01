@@ -147,7 +147,7 @@ describe("ClaudeCodeUpdateService", () => {
     const endTurn = busy.activity.begin();
     await expect(busy.service.start()).rejects.toMatchObject({
       code: "invalid_request",
-      message: "Wait for Wisps on Claude Code to finish before updating it.",
+      message: "Wait for your Wisp to finish before updating Claude Code.",
     });
     endTurn();
     await busy.service.start();

@@ -11,13 +11,15 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldTit
 import { FormStatus } from "@/components/ui/form-status";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { useTransientMessage } from "@/hooks/use-transient-message";
+import { useWispApi } from "@/lib/environment-api";
 
-/** The Commands & browser section of a Wisp's settings. */
+/** What the Wisp may run on the server, in Settings → Permissions. */
 export function WispExecutionSettings({ conversationId }: { conversationId: string }) {
   return <ExecutionPanel key={conversationId} conversationId={conversationId} />;
 }
 
 function ExecutionPanel({ conversationId }: { conversationId: string }) {
+  const api = useWispApi();
   const [view, setView] = useState<WispExecutionView | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -27,7 +29,7 @@ function ExecutionPanel({ conversationId }: { conversationId: string }) {
   useEffect(() => {
     let active = true;
     setError("");
-    void window.wisp
+    void api
       .getWispExecution(loadRequest)
       .then((result) => {
         if (!active) return;
@@ -43,7 +45,7 @@ function ExecutionPanel({ conversationId }: { conversationId: string }) {
     return () => {
       active = false;
     };
-  }, [loadRequest]);
+  }, [api, loadRequest]);
 
   async function save(changes: Partial<Omit<SaveWispExecutionRequest, "conversationId">>, done: string) {
     if (!view) return;
@@ -51,7 +53,7 @@ function ExecutionPanel({ conversationId }: { conversationId: string }) {
     setError("");
     setNotice("");
     try {
-      const result = await window.wisp.saveWispExecution({
+      const result = await api.saveWispExecution({
         conversationId,
         mode: view.mode,
         image: null,

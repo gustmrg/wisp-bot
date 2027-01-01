@@ -5,18 +5,17 @@ import {
   type ChatChanges,
   type ChatId,
   type ManagedConversationStatus,
-  type NewCircle,
-  type NewWisp,
+  type SingleWispMigrationNotice,
   type WispChanges,
   type WispCollection,
 } from "../../../shared/conversations";
-import type { ChatListAction, ChatView, ChatViewCollection } from "@/chat-data";
+import type { ChatView, ChatViewCollection } from "@/chat-data";
 import type { ToolApprovalAnswer, ToolApprovalRequest } from "../../../shared/tool-policy";
-import type { BackendError, ModelSelection } from "../../../shared/contracts";
+import type { BackendError } from "../../../shared/contracts";
 import type { QueuedMessage } from "../../../shared/message-queue";
 import { usePersistedPreferences } from "@/features/persistence/use-persisted-preferences";
 import type { PersistenceStatus } from "@/features/persistence/storage-policy";
-import { createChatIdFactory, selectActiveChatId, unseenFailures } from "@/features/workspace/workspace-actions";
+import { selectActiveChatId, unseenFailures } from "@/features/workspace/workspace-actions";
 import { useConversations } from "@/hooks/use-conversations";
 import { useNotificationSounds } from "@/hooks/use-notification-sounds";
 import type { AppPreferences } from "@/lib/app-preferences";
@@ -41,6 +40,8 @@ export interface WorkspaceController {
   approvals: Record<string, ReadonlyArray<ToolApprovalRequest>>;
   loading: boolean;
   error: string | null;
+  migrationNotice?: SingleWispMigrationNotice;
+  dismissMigrationNotice: () => Promise<void>;
   preferences: AppPreferences;
   persistenceStatus: PersistenceStatus;
   persistenceError: string | null;
@@ -52,18 +53,8 @@ export interface WorkspaceController {
   loadOlderMessages: () => void;
   loadNewerMessages: () => void;
   showLatestMessages: () => void;
-  /** Creates a Wisp with its own conversation and opens it; resolves with its ID, or null when it failed. */
-  createWisp: (
-    wisp: NewWisp,
-    options: { notifyOnUpdatesEnabled: boolean; model?: ModelSelection | null },
-  ) => Promise<string | null>;
-  createCircle: (circle: NewCircle) => Promise<boolean>;
   updateWisp: (wispId: string, changes: WispChanges) => Promise<boolean>;
   updateActiveChat: (changes: ChatChanges) => Promise<boolean>;
-  /** Pins, mutes, or marks read or unread any conversation, from the list's menu. */
-  applyChatAction: (chatId: ChatId, action: ChatListAction) => Promise<boolean>;
-  /** Deletes the active circle, or the active conversation's Wisp with it. */
-  deleteActiveChat: () => Promise<boolean>;
   sendMessage: (text: string) => Promise<boolean>;
   answerPrompt: (messageId: string | undefined, answer: string) => Promise<boolean>;
   retryMessage: (messageId: string | undefined) => Promise<boolean>;
@@ -79,7 +70,6 @@ export function useWorkspaceController(): WorkspaceController {
   const { preferences } = persistedPreferences;
   const [activeChatId, setActiveChatId] = useState<ChatId>("");
   useNotificationSounds({ preferences, chats: conversations.chats, activeChatId });
-  const [createChatId] = useState(createChatIdFactory);
   const activeChat = conversations.chats[activeChatId];
   const activeTranscript = conversations.windows[activeChatId];
 
@@ -154,63 +144,11 @@ export function useWorkspaceController(): WorkspaceController {
     [activeChatId, conversations.openConversation],
   );
 
-  const createWisp = useCallback(
-    async (
-      wisp: NewWisp,
-      options: { notifyOnUpdatesEnabled: boolean; model?: ModelSelection | null },
-    ): Promise<string | null> => {
-      // A Wisp's own conversation shares its ID.
-      const id = createChatId(conversations.chats);
-      const created = await conversations.createWisp({ ...wisp, id }, options);
-      if (!created) return null;
-      setActiveChatId(id);
-      return id;
-    },
-    [conversations.chats, conversations.createWisp, createChatId],
-  );
-
-  const createCircle = useCallback(
-    async (circle: NewCircle): Promise<boolean> => {
-      const id = createChatId(conversations.chats);
-      const created = await conversations.createCircle(id, circle);
-      if (created) setActiveChatId(id);
-      return created;
-    },
-    [conversations.chats, conversations.createCircle, createChatId],
-  );
-
   const updateActiveChat = useCallback(
     (changes: ChatChanges): Promise<boolean> =>
       activeChatId ? conversations.update(activeChatId, changes) : Promise.resolve(false),
     [activeChatId, conversations.update],
   );
-
-  const applyChatAction = useCallback(
-    (chatId: ChatId, action: ChatListAction): Promise<boolean> => {
-      const chat = conversations.chats[chatId];
-      if (!chat) return Promise.resolve(false);
-      switch (action) {
-        case "pin":
-        case "unpin":
-          return conversations.update(chatId, { kind: chat.kind, pinned: action === "pin" });
-        case "mute":
-        case "unmute":
-          return conversations.update(chatId, { kind: chat.kind, notifyOnUpdatesEnabled: action === "unmute" });
-        case "read":
-          return conversations.markRead(chatId);
-        case "unread":
-          return conversations.markUnread(chatId);
-      }
-    },
-    [conversations.chats, conversations.markRead, conversations.markUnread, conversations.update],
-  );
-
-  const deleteActiveChat = useCallback((): Promise<boolean> => {
-    if (!activeChat) return Promise.resolve(false);
-    return activeChat.kind === "wisp"
-      ? conversations.deleteWisp(activeChat.wispId)
-      : conversations.delete(activeChat.id);
-  }, [activeChat, conversations.delete, conversations.deleteWisp]);
 
   const sendMessage = useCallback(
     (text: string): Promise<boolean> =>
@@ -264,6 +202,8 @@ export function useWorkspaceController(): WorkspaceController {
     approvals: conversations.approvals,
     loading: conversations.loading,
     error: conversations.error,
+    migrationNotice: conversations.migrationNotice,
+    dismissMigrationNotice: conversations.dismissMigrationNotice,
     preferences,
     persistenceStatus: persistedPreferences.status,
     persistenceError: persistedPreferences.error ?? conversations.error,
@@ -273,12 +213,8 @@ export function useWorkspaceController(): WorkspaceController {
     loadOlderMessages,
     loadNewerMessages,
     showLatestMessages,
-    createWisp,
-    createCircle,
     updateWisp: conversations.updateWisp,
     updateActiveChat,
-    applyChatAction,
-    deleteActiveChat,
     sendMessage,
     answerPrompt,
     retryMessage,

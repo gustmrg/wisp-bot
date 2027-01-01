@@ -5,17 +5,10 @@ import type {
   ModelSelection,
   SequencedConversationAgentEvent,
   SendMessageRequest,
-  WispFallback,
 } from "../shared/contracts.js";
-import { wispFallbackChoice } from "../shared/contracts.js";
 import type { ManagedConversationStatus } from "../shared/conversations.js";
 import { sanitizeBackendError, WispBackendError } from "./backend-error.js";
-import {
-  isCircleContext,
-  type AgentContext,
-  type ConversationAgent,
-  type ConversationAgentFactory,
-} from "./conversation-agent.js";
+import { type AgentContext, type ConversationAgent, type ConversationAgentFactory } from "./conversation-agent.js";
 
 interface AgentEntry {
   agent: ConversationAgent;
@@ -36,11 +29,9 @@ interface AgentEntry {
    */
   deadlines: Map<string, { pause(): void; resume(): void; restart(): void }>;
   disposed: boolean;
-  override: ModelSelection | null;
   effective: ModelSelection | null;
   applied: ModelSelection | null;
   pending: ModelSelection | null;
-  fallback: WispFallback;
   ready: boolean;
   modelQueue: Promise<void>;
 }
@@ -113,17 +104,13 @@ export class AgentRegistry {
     const { conversationId } = context;
     if (this.entries.has(conversationId)) return;
     const agent = this.factory.create(context);
-    // A circle has no model of its own: each member answers with its own.
-    const override = isCircleContext(context) ? null : (context.modelOverride ?? null);
     const entry: AgentEntry = {
       agent,
       unsubscribe: () => undefined,
       status: "configuration_required",
-      override,
-      effective: override ?? this.model,
+      effective: this.model,
       applied: null,
       pending: null,
-      fallback: wispFallbackChoice(override, isCircleContext(context) ? null : (context.fallback ?? null)),
       ready: false,
       modelQueue: Promise.resolve(),
       commandQueue: Promise.resolve(),
@@ -513,24 +500,11 @@ export class AgentRegistry {
   getModelView(conversationId: string): ConversationModelView {
     const entry = this.require(conversationId);
     return structuredClone({
-      override: entry.override,
       effective: entry.effective,
       applied: entry.applied,
       pending: entry.pending,
-      fallback: entry.fallback,
       status: entry.status,
     });
-  }
-
-  async applyConversationModel(conversationId: string, model: ModelSelection | null): Promise<void> {
-    const entry = this.require(conversationId);
-    entry.override = model;
-    await this.updateEntryModel(conversationId, entry);
-  }
-
-  /** Records a Wisp's fallback choice; its agent reads the fallback model when it needs one. */
-  applyConversationFallback(conversationId: string, fallback: WispFallback): void {
-    this.require(conversationId).fallback = fallback;
   }
 
   async applyModel(model: ModelSelection | null): Promise<void> {
@@ -541,7 +515,7 @@ export class AgentRegistry {
   private updateEntryModel(conversationId: string, entry: AgentEntry): Promise<void> {
     const operation = entry.modelQueue.then(async () => {
       if (entry.disposed) return;
-      const model = entry.override ?? this.model;
+      const model = this.model;
       entry.effective = model;
       try {
         if (entry.agent.applyAppModel) {

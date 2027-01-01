@@ -202,17 +202,17 @@ function FirstRunChoice({ view }: { view: ConnectionsView }) {
     // A new installation has no server yet, so the form opens right away; one saved earlier is listed.
     const hasServer = view.profiles.some(({ kind }) => kind !== "local");
     return (
-      <ConnectionCard labelledBy="first-run-title" label="Where Wisps run">
+      <ConnectionCard labelledBy="first-run-title" label="Where your Wisp runs">
         <div key="server" className={cn(CARD_BODY, "animate-tab-forward")}>
           <Button type="button" variant="ghost" size="sm" className="mb-3 -ml-2" onClick={() => setServerOpen(false)}>
             <ChevronLeftIcon aria-hidden="true" />
-            Where Wisps run
+            Where your Wisp runs
           </Button>
           <h1 id="first-run-title" className="m-0 text-lg font-semibold">
             Connect to a Wisp server
           </h1>
           <p className="mb-4 mt-1 text-base leading-relaxed text-dim">
-            Wisps on the server keep working with this app closed. Reach it over SSH or a private HTTPS address.
+            The Wisp on the server keeps working with this app closed. Reach it over SSH or a private HTTPS address.
           </p>
           {hasServer ? (
             <ConnectionsPanel view={view} serversOnly />
@@ -224,13 +224,13 @@ function FirstRunChoice({ view }: { view: ConnectionsView }) {
     );
   }
   return (
-    <ConnectionCard labelledBy="first-run-title" label="Where Wisps run">
+    <ConnectionCard labelledBy="first-run-title" label="Where your Wisp runs">
       <div key="choice" className={cn(CARD_BODY, returned && "animate-tab-back")}>
         <h1 id="first-run-title" className="m-0 text-lg font-semibold">
-          Where should your Wisps run?
+          Where should your Wisp run?
         </h1>
         <p className="mb-4 mt-1 text-base leading-relaxed text-dim">
-          Each place keeps its own Wisps, conversations, and settings. You can add the other one later in Settings.
+          Each place keeps its own Wisp, conversation, and settings. You can add the other one later in Settings.
         </p>
         <div className="flex flex-col gap-2">
           <button type="button" className={option} disabled={busy} onClick={() => void chooseThisComputer()}>
@@ -241,7 +241,7 @@ function FirstRunChoice({ view }: { view: ConnectionsView }) {
                 <span className="rounded-full bg-muted px-1.5 py-px text-2xs font-medium text-dim">Recommended</span>
               </span>
               <span className="mt-1 block text-sm leading-relaxed text-dim">
-                Wisps work while this app is open, and everything stays on this computer.
+                Your Wisp works while this app is open, and everything stays on this computer.
               </span>
             </span>
           </button>
@@ -250,7 +250,7 @@ function FirstRunChoice({ view }: { view: ConnectionsView }) {
             <span>
               <span className="block text-base font-medium">On a Wisp server</span>
               <span className="mt-1 block text-sm leading-relaxed text-dim">
-                Wisps keep working with this app closed. Connect to a server you run, over SSH or a private HTTPS
+                Your Wisp keeps working with this app closed. Connect to a server you run, over SSH or a private HTTPS
                 address.
               </span>
             </span>
@@ -287,7 +287,7 @@ function ReconnectingBanner({ view, now }: { view: ConnectionsView; now: number 
     : [
         retry ? `Attempt ${retry.attempt + 1}` : undefined,
         next === undefined ? undefined : `next in ${next}s`,
-        "Wisps on it keep working",
+        "The Wisp on it keeps working",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -381,7 +381,7 @@ function ReconnectDetails({ view, now }: { view: ConnectionsView; now: number })
         {retry ? `Lost the connection ${formatDuration(now - retry.since)} ago` : "Lost the connection"}
       </h3>
       <p className="mt-1 mb-0 leading-relaxed text-dim">
-        Wisps on {name} keep running; you will see what they did when the app reconnects.
+        The Wisp on {name} keeps running; you will see what it did when the app reconnects.
       </p>
       <ol className="mt-3 mb-0 flex list-none flex-col gap-2 p-0" aria-label="Attempts">
         {failures.map((failure, index) => (

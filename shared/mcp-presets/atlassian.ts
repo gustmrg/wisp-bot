@@ -8,6 +8,6 @@ export const ATLASSIAN_MCP_PRESET: McpPreset = {
   category: "Productivity",
   auth: {
     mode: "oauth",
-    help: "You sign in to Atlassian in your browser and choose the site to allow. Wisps act as you, with your Jira and Confluence permissions. Site admins can restrict which apps may connect.",
+    help: "You sign in to Atlassian in your browser and choose the site to allow. Your Wisp acts as you, with your Jira and Confluence permissions. Site admins can restrict which apps may connect.",
   },
 };

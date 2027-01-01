@@ -153,7 +153,7 @@ describe("ConnectionGate", () => {
     );
     // Says how it is retrying: the attempt, and when the next one starts.
     expect(screen.getByRole("status")).toHaveTextContent(
-      /Reconnecting to Home server.*Attempt 3 · next in \d+s · Wisps on it keep working/,
+      /Reconnecting to Home server.*Attempt 3 · next in \d+s · The Wisp on it keeps working/,
     );
     expect(screen.getByText("Workspace")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Retry now" }));
@@ -370,7 +370,7 @@ describe("ConnectionGate", () => {
     expect(steps).toHaveTextContent(/Done: Download wisp-server.*2\.0s/);
     expect(steps).toHaveTextContent(/In progress: Install wisp-server.*Installing Wisp server 1\.0\.0…/);
     // An update says where running Wisps stop.
-    expect(steps).toHaveTextContent(/Restart the service.*Running Wisps stop here/);
+    expect(steps).toHaveTextContent(/Restart the service.*Your Wisp stops here/);
     await userEvent.click(screen.getByRole("button", { name: "Cancel update" }));
     expect(api.cancelServerInstall).toHaveBeenCalled();
   });
@@ -705,12 +705,12 @@ describe("ConnectionGate", () => {
         <App onMount={() => undefined} />
       </ConnectionGate>,
     );
-    expect(await screen.findByRole("heading", { name: "Where should your Wisps run?" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Where should your Wisp run?" })).toBeVisible();
     expect(screen.queryByText("Workspace")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /On a Wisp server/ }));
     // The server step replaces the choices in the same card, with the form already open.
     expect(screen.getByRole("heading", { name: "Connect to a Wisp server" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Where should your Wisps run?" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Where should your Wisp run?" })).toBeNull();
     expect(screen.getByRole("textbox", { name: "Host" })).toBeVisible();
     expect(screen.getAllByRole("main")).toHaveLength(1);
     // Someone without a server yet learns how to set one up.
@@ -726,8 +726,8 @@ describe("ConnectionGate", () => {
     await user.click(screen.getByRole("button", { name: "Copy command" }));
     expect(writeText).toHaveBeenCalledWith("sh -c 'install the archive'");
     expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Where Wisps run" }));
-    expect(screen.getByRole("heading", { name: "Where should your Wisps run?" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Where your Wisp runs" }));
+    expect(screen.getByRole("heading", { name: "Where should your Wisp run?" })).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Host" })).toBeNull();
     expect(api.activateConnection).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /On this computer/ }));

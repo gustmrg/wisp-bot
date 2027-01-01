@@ -18,8 +18,8 @@ export function ConnectionSettingsSection() {
         Connections
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim" hidden={view?.canManage === false}>
-        Choose where your Wisps run. A Wisp server keeps them working with this app closed, and keeps its own settings
-        and credentials.
+        Choose where your Wisp runs. A Wisp server keeps it working with this app closed, and keeps its own settings and
+        credentials.
       </p>
       {view?.canManage === false ? (
         <ServerSession view={view} />
@@ -58,7 +58,7 @@ function ServerSession({ view }: { view: ConnectionsView }) {
   return (
     <div className="animate-panel-in">
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        This browser uses the Wisps on {server?.name ?? "this server"}. Settings, credentials, and approvals belong to
+        This browser uses the Wisp on {server?.name ?? "this server"}. Settings, credentials, and approvals belong to
         the server.
       </p>
       <ConfirmAction

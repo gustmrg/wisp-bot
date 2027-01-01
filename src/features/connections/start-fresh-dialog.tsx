@@ -20,7 +20,7 @@ export function StartFreshDialog({ onConfirm, onCancel }: { onConfirm: () => voi
         <DialogHeader>
           <DialogTitle>Start fresh on this computer?</DialogTitle>
           <DialogDescription>
-            Wisps on this computer start again with no Wisps or conversations. Wisps on other servers are not affected.
+            This computer starts again with a new Wisp and no conversations. Other servers are not affected.
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-[10px] border border-border bg-popover px-3.5 py-3 text-sm leading-relaxed">

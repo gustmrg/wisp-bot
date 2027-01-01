@@ -396,11 +396,11 @@ describe("AppSettingsDialog navigation", () => {
       "Providers",
       "Voice input",
       "Profile & memory",
+      "Permissions",
       "Plugins",
       "MCP servers",
       "Jobs",
       "Automations",
-      "Templates",
       "Token usage",
       "Storage",
     ]);
@@ -439,10 +439,28 @@ describe("AppSettingsDialog environment selector", () => {
                   appearance: { base: "calm", eyes: "open", accessory: "none" },
                 },
               },
-              chats: {},
+              chats: {
+                "prod-wisp": {
+                  id: "prod-wisp",
+                  kind: "wisp",
+                  wispId: "prod-wisp",
+                  notifyOnUpdatesEnabled: true,
+                  preview: "",
+                },
+              },
               liveMessages: {},
             },
           };
+        }
+        if (operation === "getWispExecution" || operation === "saveWispExecution") {
+          return {
+            ok: true,
+            value: { mode: "off", localNetwork: false, browser: false, runtime: { available: true } },
+          };
+        }
+        if (operation === "listSkills") return { ok: true, value: [] };
+        if (operation.includes("Access") || operation.includes("ToolPolicy")) {
+          return { ok: false, error: { code: "internal_error", message: "Not loaded", retryable: true } };
         }
         if (operation === "getMcpSettings") {
           return { ok: true, value: { secureStorageAvailable: true, servers: [] } };
@@ -504,6 +522,15 @@ describe("AppSettingsDialog environment selector", () => {
       connectionId: "prod",
       operation: "saveUserProfile",
       payload: { preferredName: "Prod Grace" },
+    });
+
+    // Permissions change the Wisp of the selected environment, not the active one's.
+    await user.click(screen.getByRole("button", { name: "Permissions" }));
+    await user.click(await screen.findByRole("switch", { name: "Run commands" }));
+    expect(invokeConnectionOperation).toHaveBeenCalledWith({
+      connectionId: "prod",
+      operation: "saveWispExecution",
+      payload: expect.objectContaining({ conversationId: "prod-wisp", mode: "host" }),
     });
 
     // Navigating to MCP servers keeps Prod server selected and loads its servers without touching local preferences.
@@ -665,16 +692,16 @@ describe("AppSettingsDialog on mobile", () => {
       "Providers",
       "Voice input",
       "Profile & memory",
+      "Permissions",
       "Plugins",
       "MCP servers",
       "Jobs",
       "Automations",
-      "Templates",
       "Token usage",
       "Storage",
     ]);
     expect(screen.getByRole("button", { name: "Storage" })).toHaveAccessibleDescription(
-      "See the space used and clean up Wisp files",
+      "Project folders, space used, and cleanup",
     );
     expect(screen.getByRole("group", { name: "App" })).toBeVisible();
     expect(screen.queryByText("Your workspace")).not.toBeInTheDocument();
@@ -705,16 +732,12 @@ describe("AppSettingsDialog on mobile", () => {
     };
     const { rerender } = render(<AppSettingsDialog {...props} preferences={DEFAULT_PREFERENCES} />);
     await user.click(screen.getByRole("button", { name: "General" }));
-    const order = screen.getByRole("radiogroup", { name: "Conversation order" });
-    const description = screen.getByText(/Pinned conversations always come first/);
-    const text = description.textContent;
+    const pace = screen.getByRole("radiogroup", { name: "Reply speed" });
 
-    await user.click(within(order).getByRole("radio", { name: "Creation" }));
-    expect(onPreferencesChange).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, chatListOrder: "created" });
+    await user.click(within(pace).getByRole("radio", { name: "Natural" }));
+    expect(onPreferencesChange).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, replyPace: "natural" });
 
-    rerender(<AppSettingsDialog {...props} preferences={{ ...DEFAULT_PREFERENCES, chatListOrder: "created" }} />);
-    expect(within(order).getByRole("radio", { name: "Creation" })).toBeChecked();
-    expect(description).toBeInTheDocument();
-    expect(description.textContent).toBe(text);
+    rerender(<AppSettingsDialog {...props} preferences={{ ...DEFAULT_PREFERENCES, replyPace: "natural" }} />);
+    expect(within(pace).getByRole("radio", { name: "Natural" })).toBeChecked();
   });
 });

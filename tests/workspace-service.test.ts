@@ -146,6 +146,7 @@ describe("WorkspaceService", () => {
       unlimited: true,
       freeDiskBytes: 5 * GIB,
       projectDirectory: null,
+      projects: [],
     });
 
     const preset = WORKSPACE_QUOTA_PRESETS[0]!;

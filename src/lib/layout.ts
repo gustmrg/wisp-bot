@@ -9,25 +9,9 @@ interface ResizablePanelLayout {
   readonly cssVariable: string;
 }
 
-type SidebarLayoutStyle = CSSProperties & {
-  "--sidebar-width": string;
-};
-
 type DetailsLayoutStyle = CSSProperties & {
   "--details-width": string;
   "--details-min-width": string;
-};
-
-const SIDEBAR_LAYOUT = {
-  resize: {
-    defaultWidth: 280,
-    minWidth: 220,
-    maxWidth: 400,
-    direction: 1,
-    cssVariable: "--sidebar-width",
-  },
-} as const satisfies {
-  readonly resize: ResizablePanelLayout;
 };
 
 const DETAILS_LAYOUT = {
@@ -42,10 +26,6 @@ const DETAILS_LAYOUT = {
   readonly resize: ResizablePanelLayout;
 };
 
-function sidebarLayoutStyle(width: number): SidebarLayoutStyle {
-  return { "--sidebar-width": `${width}px` };
-}
-
 function detailsLayoutStyle(width: number): DetailsLayoutStyle {
   return {
     "--details-width": `${width}px`,
@@ -53,5 +33,5 @@ function detailsLayoutStyle(width: number): DetailsLayoutStyle {
   };
 }
 
-export { DETAILS_LAYOUT, SIDEBAR_LAYOUT, detailsLayoutStyle, sidebarLayoutStyle };
+export { DETAILS_LAYOUT, detailsLayoutStyle };
 export type { ResizablePanelLayout };

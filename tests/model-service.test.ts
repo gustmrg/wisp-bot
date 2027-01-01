@@ -594,68 +594,59 @@ describe("ModelService fallback models", () => {
     expect((await service.saveFallback(null)).fallback).toEqual({ selection: null, unavailable: null });
   });
 
-  it("gives Wisps on the global model the global fallback, and Wisps with their own model none until they choose", async () => {
-    const { service } = await createService();
+  it("takes over the model and fallback the Wisp had of its own", async () => {
+    const { service, settings } = await createService();
     await service.save({ selection: global, apiKey: "main-key" });
     await service.saveVoiceKey("provider-b", "secret-key");
     await service.saveFallback(backup);
-    const own = { providerId: "provider-b", modelId: "vision-b" };
+    const own = { providerId: "provider-b", modelId: "vision-b", maxOutputTokens: 500 };
 
-    await expect(service.getFallbackModel(null, null)).resolves.toEqual(backup);
-    await expect(service.getFallbackModel(own, null)).resolves.toBeNull();
-    await expect(service.getFallbackModel(global, "global")).resolves.toEqual(backup);
-    await expect(service.getFallbackModel(null, "off")).resolves.toBeNull();
-    await expect(service.getFallbackModel(own, global)).resolves.toEqual(global);
+    // The Wisp had not chosen a fallback, or followed the global one: AI Model's stays.
+    await service.adoptWispModel({ modelOverride: own });
+    expect(await service.getSelection()).toEqual(own);
+    await service.adoptWispModel({ modelOverride: null, fallback: "global" });
+    expect(await service.getSelection()).toEqual(own);
+    expect(await settings.getFallback()).toEqual(backup);
+
+    await service.adoptWispModel({ modelOverride: null, fallback: global });
+    expect(await settings.getFallback()).toEqual(global);
+    await service.adoptWispModel({ modelOverride: null, fallback: "off" });
+    expect(await settings.getFallback()).toBeNull();
   });
 
   it("uses no fallback from the provider of the model it stands in for, keeping a saved one", async () => {
     const { service, settings } = await createService();
     await service.save({ selection: global, apiKey: "main-key" });
     await service.saveVoiceKey("provider-b", "secret-key");
-    const own = { providerId: "provider-b", modelId: "vision-b" };
-
-    // A Wisp's own fallback from its model's provider, saved before the rule.
-    await expect(service.getFallbackModel(own, backup)).resolves.toBeNull();
-    await expect(service.assertUsableFallback(backup, own)).rejects.toMatchObject({
-      code: "invalid_configuration",
-      message: expect.stringContaining("another provider"),
-    });
-    await expect(service.assertUsableFallback(global, own)).resolves.toBeUndefined();
-
-    // The global fallback is judged against the model of the Wisp that falls back.
     await service.saveFallback(backup);
-    await expect(service.getFallbackModel(own, "global")).resolves.toBeNull();
-    await expect(service.getFallbackModel(null, null)).resolves.toEqual(backup);
+    await expect(service.getFallbackModel()).resolves.toEqual(backup);
 
     // Moving the global model to the fallback's provider keeps the fallback, unused.
     await settings.setSelection({ providerId: "provider-b", modelId: "model-b" });
     expect((await service.getView()).fallback).toEqual({ selection: backup, unavailable: "same_provider" });
-    await expect(service.getFallbackModel(null, null)).resolves.toBeNull();
-    await expect(service.saveFallback(backup)).rejects.toMatchObject({ code: "invalid_configuration" });
-    await expect(service.getFallbackModel({ providerId: "openrouter", modelId: "model-a" }, "global")).resolves.toEqual(
-      backup,
-    );
+    await expect(service.getFallbackModel()).resolves.toBeNull();
+    await expect(service.saveFallback(backup)).rejects.toMatchObject({
+      code: "invalid_configuration",
+      message: expect.stringContaining("another provider"),
+    });
   });
 
-  it("has no fallback when it is the model that failed or cannot be used", async () => {
+  it("has no fallback when it cannot be used", async () => {
     const { service, settings } = await createService();
     await service.save({ selection: global, apiKey: "main-key" });
     await service.saveVoiceKey("provider-b", "secret-key");
 
-    // The model, or its provider, cannot stand in for itself.
-    await expect(service.getFallbackModel(null, global)).resolves.toBeNull();
-    await expect(service.getFallbackModel(backup, backup)).resolves.toBeNull();
     // A saved model that left the catalog, or whose key is gone, is kept but not used.
     await settings.setFallback({ providerId: "provider-b", modelId: "retired" });
     expect((await service.getView()).fallback).toEqual({
       selection: { providerId: "provider-b", modelId: "retired" },
       unavailable: "model_unavailable",
     });
-    await expect(service.getFallbackModel(null, null)).resolves.toBeNull();
+    await expect(service.getFallbackModel()).resolves.toBeNull();
     await service.saveFallback(backup);
     const view = await service.removeCredential("provider-b");
     expect(view.fallback).toEqual({ selection: backup, unavailable: "missing_key" });
-    await expect(service.getFallbackModel(null, null)).resolves.toBeNull();
+    await expect(service.getFallbackModel()).resolves.toBeNull();
   });
 });
 
@@ -1047,7 +1038,7 @@ describe("ModelService with Claude Code", () => {
 
   it("stops offering a saved Claude Code model while Claude Code cannot run, and says why", async () => {
     const { service, setStatus } = await createClaudeCodeService(ready);
-    await expect(service.unavailableReason(null)).resolves.toBeUndefined();
+    await expect(service.unavailableReason()).resolves.toBeUndefined();
     await service.save({ selection: sonnet });
 
     setStatus({ state: "outdated", version: "2.1.200", minimumVersion: "2.1.276" });
@@ -1061,18 +1052,14 @@ describe("ModelService with Claude Code", () => {
       code: "configuration_required",
       message: "Claude Code 2.1.200 is too old. Run `claude update` on the server's computer to get 2.1.276 or newer.",
     });
-    // A Wisp following the saved model, and one with a model of its own, are told what to fix.
-    await expect(service.unavailableReason(null)).resolves.toEqual({
+    // The Wisp is told what to fix.
+    await expect(service.unavailableReason()).resolves.toEqual({
       providerId: CLAUDE_CODE_PROVIDER,
       message: "Claude Code 2.1.200 is too old. Run `claude update` on the server's computer to get 2.1.276 or newer.",
     });
-    await expect(service.unavailableReason({ providerId: "openrouter", modelId: "model-a" })).resolves.toEqual({
-      providerId: "openrouter",
-      message: "Configure an API key for this provider in AI Model settings.",
-    });
 
     setStatus(ready);
-    await expect(service.unavailableReason(null)).resolves.toBeUndefined();
+    await expect(service.unavailableReason()).resolves.toBeUndefined();
   });
 
   it("refuses unknown aliases and leaves Claude Code out without status support", async () => {

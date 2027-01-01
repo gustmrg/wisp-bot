@@ -117,7 +117,7 @@ describe("Trigger persistence", () => {
         .map((row) => [String(row.key), String(row.value)]),
     );
     verify.close();
-    expect(meta).toMatchObject({ store_version: "24", min_reader_version: "12" });
+    expect(meta).toMatchObject({ store_version: "25", min_reader_version: "12" });
   });
 
   it("upgrades a v23 store additively, keeping its triggers, and gives webhooks no poll time", async () => {
@@ -156,7 +156,7 @@ describe("Trigger persistence", () => {
       { id: "hook-1", next_poll_at: null },
       { id: "trig-1", next_poll_at: "2026-12-07T12:00:00.000Z" },
     ]);
-    expect(versions.map(({ value }) => value)).toEqual(["12", "24"]);
+    expect(versions.map(({ value }) => value)).toEqual(["12", "25"]);
     expect(secrets).toEqual([]);
   });
 

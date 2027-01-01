@@ -157,16 +157,6 @@ it("lists workspaces before the largest folders and files, which show their Wisp
   expect(within(largest).getAllByRole("listitem")[0]!.querySelectorAll('[data-slot="wisp"]')).toHaveLength(1);
 });
 
-it("starts filtered to a workspace and can show all", async () => {
-  const user = userEvent.setup();
-  install();
-  render(<StorageSettingsSection initialConversationId="b" />);
-  expect(await screen.findByRole("button", { name: "Inspect Nova" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Inspect Atlas" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Show all workspaces" }));
-  expect(screen.getByRole("button", { name: "Inspect Atlas" })).toBeInTheDocument();
-});
-
 it("previews, then removes selected files only after explicit confirmation", async () => {
   const user = userEvent.setup();
   const wisp = install();

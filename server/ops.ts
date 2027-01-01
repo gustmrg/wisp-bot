@@ -267,7 +267,7 @@ export async function runDoctor(
         checks.push({
           name: "systemd-linger",
           status: "warn",
-          message: `User linger is not enabled for ${host.user}. Run \`sudo loginctl enable-linger ${host.user}\` so Wisps keep running after logout.`,
+          message: `User linger is not enabled for ${host.user}. Run \`sudo loginctl enable-linger ${host.user}\` so your Wisp keeps running after logout.`,
         });
       }
     }
@@ -472,7 +472,7 @@ async function checkDiskSpace(dataDirectory: string, host: OpsHost): Promise<Doc
       return {
         name: "disk-space",
         status: "fail",
-        message: `Only ${formatBytes(available)} free for ${dataDirectory}. Free disk space before running Wisps.`,
+        message: `Only ${formatBytes(available)} free for ${dataDirectory}. Free disk space before running your Wisp.`,
       };
     }
     if (available < LOW_DISK_WARN_BYTES) {

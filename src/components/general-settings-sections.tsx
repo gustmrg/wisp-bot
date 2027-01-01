@@ -111,7 +111,7 @@ function GeneralSettingsSections({ preferences, onPreferencesChange }: GeneralSe
             <SettingsRowCopy>
               <SettingsRowTitle htmlFor="app-timezone">Timezone</SettingsRowTitle>
               <SettingsRowDescription>
-                Dates and times in Wisp, and the local time Wisps work with.
+                Dates and times in Wisp, and the local time your Wisp works with.
               </SettingsRowDescription>
             </SettingsRowCopy>
             <SearchableCombobox

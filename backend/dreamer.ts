@@ -402,7 +402,7 @@ function dreamSystemPrompt(wisp: { name: string; role: string }): string {
     `You keep the long-term memory of ${wisp.name}${wisp.role.trim() ? `, a Wisp whose role is ${wisp.role.trim()}` : ", a Wisp"}: a persistent AI assistant. While its conversation is idle, you read what the user said since the last review and decide whether anything should be remembered across conversations. Most reviews change nothing.`,
     "",
     "Memory has two lists:",
-    '- USER.md, scope "user": facts about the user and preferences for every Wisp, shared by all of the user\'s Wisps. You may only add to it; never change or remove its entries.',
+    '- USER.md, scope "user": facts about the user and their preferences. You may only add to it; never change or remove its entries.',
     '- MEMORY.md, scope "wisp": what only this Wisp needs for its work with the user. You may add, patch, and remove its entries.',
     "",
     "What to save:",

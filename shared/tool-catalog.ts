@@ -17,8 +17,6 @@ export interface ToolMetadata {
   jobs?: boolean;
   /** Manages the Wisp's event triggers; offered only where triggers can run. */
   triggers?: boolean;
-  /** Creates, changes or deletes Wisps; offered only where the backend can manage them. */
-  wisps?: boolean;
   /** The Wisp's browser; offered only to Wisps that have one. */
   browser?: boolean;
   /** Finds integration tools that are not declared until loaded; offered only while some are. */
@@ -146,56 +144,11 @@ export const TOOL_CATALOG: ReadonlyArray<ToolMetadata> = [
     category: "manage_trigger",
     triggers: true,
   },
-  { name: "list_wisps", label: "List Wisps", activityLabel: "Checking your Wisps…", category: "read", wisps: true },
   {
-    name: "list_circles",
-    label: "List circles",
-    activityLabel: "Checking your circles…",
-    category: "read",
-    wisps: true,
-  },
-  { name: "list_models", label: "List models", activityLabel: "Checking models…", category: "read", wisps: true },
-  {
-    name: "create_wisp",
-    label: "Create Wisp",
-    activityLabel: "Creating a Wisp…",
-    category: "manage_wisp",
-    wisps: true,
-  },
-  {
-    name: "update_wisp",
-    label: "Update Wisp",
-    activityLabel: "Updating a Wisp…",
-    category: "manage_wisp",
-    wisps: true,
-  },
-  {
-    name: "delete_wisp",
-    label: "Delete Wisp",
-    activityLabel: "Deleting a Wisp…",
-    category: "manage_wisp",
-    wisps: true,
-  },
-  {
-    name: "create_circle",
-    label: "Create circle",
-    activityLabel: "Creating a circle…",
-    category: "manage_wisp",
-    wisps: true,
-  },
-  {
-    name: "update_circle",
-    label: "Update circle",
-    activityLabel: "Updating a circle…",
-    category: "manage_wisp",
-    wisps: true,
-  },
-  {
-    name: "ask_wisp",
-    label: "Ask Wisp",
-    activityLabel: "Consulting another Wisp…",
-    category: "read",
-    wisps: true,
+    name: "request_directory_access",
+    label: "Request folder access",
+    activityLabel: "Requesting folder access…",
+    category: "directory_access",
   },
   ...PLUGIN_TOOL_CATALOG,
 ];
@@ -255,14 +208,13 @@ function boundedText(value: string, maxLength: number): string {
  * enabled get them, and only Wisps with a browser get the browser.
  */
 export const BUILTIN_TOOL_NAMES = TOOL_CATALOG.filter(
-  ({ pluginId, pluginIds, category, jobs, triggers, wisps, browser, discovery }) =>
+  ({ pluginId, pluginIds, category, jobs, triggers, browser, discovery }) =>
     !pluginId &&
     !pluginIds &&
     category !== "host_command" &&
     category !== "container_command" &&
     !jobs &&
     !triggers &&
-    !wisps &&
     !browser &&
     !discovery,
 ).map(({ name }) => name);

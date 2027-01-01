@@ -6,32 +6,19 @@ import type {
   ConversationModelView,
   ModelSelection,
   SequencedConversationAgentEvent,
-  WispFallback,
 } from "../shared/contracts.js";
-import {
-  circleLeadId,
-  type CircleChat,
-  type CircleSummary,
-  type ConversationDelta,
-  type Wisp,
-  type WispsView,
-} from "../shared/conversations.js";
-import { CLAUDE_CODE_PROVIDER } from "../shared/claude-code.js";
-import { isJobFinished, type JobsView } from "../shared/jobs.js";
+import type { ConversationDelta, WispsView } from "../shared/conversations.js";
+import type { JobsView } from "../shared/jobs.js";
 import type { TriggersView } from "../shared/triggers.js";
 import type { McpSettingsView } from "../shared/mcp.js";
-import { pluginCatalogEntry, type PluginSettingsView } from "../shared/plugins.js";
+import type { PluginSettingsView } from "../shared/plugins.js";
 import type { MessageQueueView } from "../shared/message-queue.js";
-import { describeSchedule } from "../shared/schedule.js";
 import type { ScheduledMessagesView } from "../shared/scheduled-messages.js";
 import type { AgentMode } from "./agent-mode.js";
 import { BackgroundTasks, taskResultContext, taskResultText, type TaskRecord } from "./background-tasks.js";
 import { AgentRegistry } from "./agent-registry.js";
-import { CircleAgentFactory } from "./circle-conversation-agent.js";
-import { appendAuxiliaryUsage, CircleRouter } from "./circle-router.js";
 import { sanitizeBackendError, WispBackendError } from "./backend-error.js";
-import { isCircleContext, type ConversationAgentFactory } from "./conversation-agent.js";
-import { normalizeChat, normalizeChatChanges, normalizeWisp, normalizeWispChanges } from "./conversation-normalizer.js";
+import type { ConversationAgentFactory } from "./conversation-agent.js";
 import { ConversationRepository } from "./conversation-repository.js";
 import { ConversationService } from "./conversation-service.js";
 import type { EncryptionService } from "./encrypted-credential-store.js";
@@ -42,6 +29,7 @@ import { BackgroundRunPool, MAX_CONCURRENT_BACKGROUND_RUNS } from "./background-
 import { DreamScheduler } from "./dream-scheduler.js";
 import { DREAMING_USAGE_DIRECTORY } from "./storage-layout.js";
 import { Dreamer } from "./dreamer.js";
+import { appendAuxiliaryUsage } from "./image-transcriber.js";
 import { JobRunner } from "./job-runner.js";
 import { JobScheduler, type JobRunOutcome } from "./job-scheduler.js";
 import type { JobToolHost } from "./job-tools.js";
@@ -72,19 +60,15 @@ import { RuntimeEventLog } from "./runtime-event-log.js";
 import { SessionReportService } from "./session-report-service.js";
 import type { StructuredLogger } from "./structured-logger.js";
 import { WispToolPolicyStore } from "./wisp-tool-policy-store.js";
-import type { WispToolHost } from "./wisp-tools.js";
-import { WispConsultationRunner } from "./wisp-consultation.js";
-import { SkillStore } from "./skill-store.js";
 import { ToolAuditStore } from "./tool-audit-store.js";
 import { ToolAuthorizationBroker } from "./tool-authorization-broker.js";
 import { fakeTranscriptionFetch, TranscriptionService } from "./transcription-service.js";
 import { CallService } from "./voice-call/call-service.js";
 import { fakeCallSpeech, fakeCallVoices } from "./voice-call/fake-call-speech.js";
 import { StorageService } from "./storage-service.js";
-import { SKILLS_DIRECTORY, WorkspaceService } from "./workspace-service.js";
-import { WispTemplateStore } from "./wisp-template-store.js";
+import { WorkspaceService } from "./workspace-service.js";
 import { BrowserService } from "./browser-service.js";
-import { ExecutionService, readCircleCommands, readExecutionSettings } from "./execution-service.js";
+import { ExecutionService } from "./execution-service.js";
 import { HostBrowserManager, type BrowserDetectionResult } from "./host-browser-manager.js";
 import { HostCommandRunner } from "./host-command-runner.js";
 import { WhatsAppChatBridge } from "./whatsapp-chat-bridge.js";
@@ -172,14 +156,8 @@ export interface BackendRuntime {
   execution: ExecutionService;
   /** Per-Wisp dedicated WhatsApp bot channels. */
   whatsapp: WhatsAppService;
-  /** The built-in Wisp templates and the ones saved in this environment. */
-  templates: WispTemplateStore;
   /** A Wisp's model, and why it cannot answer when its model cannot run now. */
   getConversationModel(conversationId: string): Promise<ConversationModelView>;
-  /** Validates and saves a single Wisp's model override; null clears it. */
-  applyConversationModel(conversationId: string, model: ModelSelection | null): Promise<void>;
-  /** Validates and saves a single Wisp's fallback choice. */
-  applyConversationFallback(conversationId: string, fallback: WispFallback): Promise<void>;
   /** Stops a Wisp's turn and gives back the follow-ups it never read, out of the queue. */
   abortConversation(conversationId: string): Promise<AbortConversationView>;
   /** Re-applies the saved global model, e.g. after a credential change made it usable. */
@@ -254,10 +232,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   let messageScheduler: MessageScheduler | undefined;
   let messageQueue: MessageQueue | undefined;
   let storageService: StorageService | undefined;
-  let workspaceServiceRef: WorkspaceService | undefined;
   let pluginServiceRef: PluginService | undefined;
   let mcpServiceRef: McpService | undefined;
-  let consultationRunner: WispConsultationRunner | undefined;
   let jobScheduler: JobScheduler | undefined;
   let triggerScheduler: TriggerScheduler | undefined;
   const requireJobs = (): JobScheduler => {
@@ -313,234 +289,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     },
     recordChange: (trigger, change) =>
       service.addJobCard(trigger.conversationId, triggerCardItems(trigger, change), `trigger-card-${randomUUID()}`),
-  };
-  // The Wisp tools reach the conversation service, which is created after the session factory.
-  const requireConversations = (): ConversationService => {
-    if (!conversationService) throw new Error("Conversations are not ready.");
-    return conversationService;
-  };
-  const storedWisp = (wispId: string): Wisp => {
-    const wisp = requireConversations().readWisps()[wispId];
-    if (!wisp) throw new WispBackendError("not_found", "The Wisp was not found.");
-    return wisp;
-  };
-  const describeWispModel = (selection: ModelSelection) => ({
-    ...modelService.describeSelection(selection),
-    providerId: selection.providerId,
-    modelId: selection.modelId,
-    ...(selection.thinkingLevel ? { thinkingLevel: selection.thinkingLevel } : {}),
-  });
-  const validateWispModel = async (selection: ModelSelection) => {
-    await modelService.validateConversationSelection(selection);
-    modelService.assertSupportedThinkingLevel(selection);
-    return describeWispModel(selection);
-  };
-  const validateWispFallback = async (selection: ModelSelection, modelOverride: ModelSelection | null) => {
-    await modelService.assertUsableFallback(selection, modelOverride);
-    return describeWispModel(selection);
-  };
-  const circleSummaryOf = async (chat: CircleSummary) => {
-    let commandsEnabled = false;
-    try {
-      const target = conversationRepository.getCircleExecutionTarget(chat.id);
-      commandsEnabled = await readCircleCommands(target.settingsDirectory);
-    } catch {
-      commandsEnabled = false;
-    }
-    return {
-      id: chat.id,
-      name: chat.name,
-      description: chat.description,
-      memberIds: [...chat.memberIds],
-      responder: chat.responder ?? ("lead" as const),
-      commandsEnabled,
-    };
-  };
-  const wispHost: WispToolHost = {
-    list: () => Object.values(requireConversations().readWisps()),
-    create: async (wisp, createOptions) => {
-      const modelOverride = createOptions?.model ?? null;
-      if (modelOverride) await validateWispModel(modelOverride);
-      if (createOptions?.fallback && typeof createOptions.fallback === "object") {
-        await validateWispFallback(createOptions.fallback, modelOverride);
-      }
-      // A Wisp's own conversation shares its ID; normalizing checks it as the IPC handler does.
-      const created = normalizeWisp({ ...wisp, id: randomUUID() });
-      await requireConversations().createWisp(created, { notifyOnUpdatesEnabled: true, model: modelOverride });
-      if (createOptions?.fallback !== undefined) {
-        await requireConversations().applyConversationFallback(created.id, createOptions.fallback);
-      }
-      return storedWisp(created.id);
-    },
-    update: async (wispId, changes, updateOptions) => {
-      const currentContext = conversationRepository.getAgentContext(wispId);
-      const nextModelOverride =
-        updateOptions?.model !== undefined ? updateOptions.model : (currentContext.modelOverride ?? null);
-      if (updateOptions?.model) await validateWispModel(updateOptions.model);
-      if (updateOptions?.fallback && typeof updateOptions.fallback === "object") {
-        await validateWispFallback(updateOptions.fallback, nextModelOverride);
-      }
-      if (Object.keys(changes).length > 0) {
-        await requireConversations().updateWisp(wispId, normalizeWispChanges(changes));
-      }
-      if (updateOptions?.model !== undefined) {
-        await requireConversations().applyConversationModel(wispId, updateOptions.model);
-      }
-      if (updateOptions?.fallback !== undefined) {
-        await requireConversations().applyConversationFallback(wispId, updateOptions.fallback);
-      }
-      return storedWisp(wispId);
-    },
-    delete: async (wispId, by) => {
-      await requireConversations().deleteWisp(wispId, by ? { kind: "wisp", ...by } : undefined);
-    },
-    settings: async (wispId, settingsOptions) => {
-      const context = conversationRepository.getAgentContext(wispId);
-      const modelOverride = context.modelOverride ?? null;
-      const selection = modelOverride ?? (await modelService.getSelection());
-      const fallback = await modelService.getFallbackModel(modelOverride, context.fallback ?? null);
-      const circles = Object.values(conversationRepository.readChats())
-        .filter((chat): chat is CircleSummary => chat.kind === "circle" && chat.memberIds.includes(wispId))
-        .map((circle) => ({
-          id: circle.id,
-          name: circle.name,
-          isLead: circleLeadId(circle) === wispId,
-        }));
-      const exec = await readExecutionSettings(context.configDirectory).catch(() => ({
-        mode: "off" as const,
-        image: null,
-        localNetwork: false,
-        browser: false,
-      }));
-      const base = {
-        model: selection ? describeWispModel(selection) : null,
-        modelSource: (modelOverride ? "wisp" : "app") as "wisp" | "app",
-        modelOverride,
-        fallback: fallback ? describeWispModel(fallback) : null,
-        circles,
-        capabilities: {
-          commands: exec.mode === "host",
-          localNetwork: exec.localNetwork,
-          browser: exec.browser,
-          ...(context.projectDirectory ? { projectWorkspace: true } : {}),
-        },
-      };
-      if (!settingsOptions?.detail) return base;
-      const [skills, allJobs, workspaceView] = await Promise.all([
-        new SkillStore(path.join(context.configDirectory, SKILLS_DIRECTORY)).summaries().catch(() => []),
-        jobScheduler
-          ? jobScheduler
-              .getView()
-              .then((view) => view.jobs)
-              .catch(() => [])
-          : Promise.resolve([]),
-        workspaceServiceRef ? workspaceServiceRef.getView(wispId).catch(() => undefined) : Promise.resolve(undefined),
-      ]);
-      const jobs = allJobs
-        .filter((job) => job.conversationId === wispId && !isJobFinished(job))
-        .map((job) => ({
-          title: job.title,
-          schedule: describeSchedule(job.schedule, job.timeZone),
-          paused: Boolean(job.paused),
-        }));
-      // Non-secret names and basic access levels only: never expose credentials, endpoints,
-      // headers, raw host paths, or auto-approval flags that could guide privilege escalation.
-      const plugins = pluginServiceRef
-        ? pluginServiceRef
-            .getAccess({ conversationId: wispId })
-            .grants.filter((grant) => grant.access !== "none")
-            .map((grant) => ({
-              name: pluginCatalogEntry(grant.pluginId).name,
-              access: grant.access,
-            }))
-        : [];
-      const mcpNames = mcpServiceRef?.getServerNames();
-      const mcpServers = mcpServiceRef
-        ? mcpServiceRef
-            .getAccess({ conversationId: wispId })
-            .grants.filter((grant) => grant.access !== "none")
-            .map((grant) => ({
-              name: mcpNames?.get(grant.serverId) ?? grant.serverId,
-              access: "enabled",
-            }))
-        : [];
-      return {
-        ...base,
-        skills: skills.map(({ name, description }) => ({ name, description })),
-        jobs,
-        triggers,
-        capabilities: {
-          ...base.capabilities,
-          ...(workspaceView
-            ? {
-                ...(workspaceView.projectDirectory ? { projectWorkspace: true } : {}),
-                workspaceUsedBytes: workspaceView.usedBytes,
-                workspaceQuotaBytes: workspaceView.quotaBytes,
-                workspaceUnlimited: workspaceView.unlimited,
-              }
-            : {}),
-        },
-        integrations: { plugins, mcpServers },
-      };
-    },
-    listModels: async () =>
-      (await modelService.listUsableProviders()).map((provider) => ({
-        id: provider.id,
-        name: provider.name,
-        fallback: provider.id !== CLAUDE_CODE_PROVIDER,
-        models: provider.models.map(({ id, name, thinkingLevels }) => ({ id, name, thinkingLevels })),
-      })),
-    validateModel: validateWispModel,
-    validateFallback: validateWispFallback,
-    listCircles: async () => {
-      const circles = Object.values(conversationRepository.readChats()).filter(
-        (chat): chat is CircleSummary => chat.kind === "circle",
-      );
-      return Promise.all(circles.map(circleSummaryOf));
-    },
-    createCircle: async ({ name, description, memberIds, responder }) => {
-      const circle = normalizeChat({
-        id: randomUUID(),
-        kind: "circle",
-        name,
-        label: "",
-        description,
-        memberIds,
-        notifyOnUpdatesEnabled: true,
-        preview: "Ready for the first task.",
-        messages: [],
-        ...(responder === "auto" ? { responder: "auto" } : {}),
-      }) as CircleChat;
-      await requireConversations().create(circle);
-      const stored = conversationRepository.readChat(circle.id);
-      if (!stored || stored.kind !== "circle") {
-        throw new WispBackendError("internal_error", "The circle could not be read after creation.");
-      }
-      return circleSummaryOf(stored);
-    },
-    updateCircle: async (circleId, changes, by) => {
-      const normalized = normalizeChatChanges({ kind: "circle", ...changes });
-      await requireConversations().update(circleId, normalized, by ? { kind: "wisp", ...by } : undefined);
-      const stored = conversationRepository.readChat(circleId);
-      if (!stored || stored.kind !== "circle") {
-        throw new WispBackendError("not_found", "The circle was not found.");
-      }
-      return circleSummaryOf(stored);
-    },
-    ask: async (request, signal) => {
-      if (options.agentMode === "fake") {
-        if (request.targetWispId === request.callerWispId) {
-          throw new WispBackendError("invalid_request", "A Wisp cannot consult itself.");
-        }
-        if (signal?.aborted) throw new WispBackendError("aborted", "The consultation was cancelled.");
-        const target = storedWisp(request.targetWispId);
-        return `Fake reply from ${target.name}: ${request.message}`;
-      }
-      if (!consultationRunner) {
-        throw new WispBackendError("unavailable", "Consulting another Wisp is not ready.");
-      }
-      return consultationRunner.consult(request, signal);
-    },
   };
   let whatsappChatBridge: WhatsAppChatBridge | undefined;
   let callService: CallService | undefined;
@@ -626,8 +374,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     dataDirectory,
     resolveWisp: resolveExecutionWisp,
     listWispStorageIds: () => conversationRepository.listWispStorageIds(),
-    resolveCircle: (id) => conversationRepository.getCircleExecutionTarget(id),
-    listCircles: () => conversationRepository.listCircleExecutionTargets(),
     authorizationBroker: toolAuthorizationBroker,
     runner: hostCommandRunner,
     runtime: browserManager,
@@ -642,7 +388,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     resolveWisp: (conversationId) => {
       try {
         const context = conversationRepository.getAgentContext(conversationId);
-        if (isCircleContext(context)) return undefined;
         return { conversationId, wispId: context.wispId, configDirectory: context.configDirectory };
       } catch {
         return undefined;
@@ -654,7 +399,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
         .flatMap((chat) => {
           try {
             const context = conversationRepository.getAgentContext(chat.id);
-            if (isCircleContext(context)) return [];
             return [{ conversationId: chat.id, wispId: context.wispId, configDirectory: context.configDirectory }];
           } catch {
             return [];
@@ -663,11 +407,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     ...(options.onWhatsAppChannelChanged ? { onChanged: options.onWhatsAppChannelChanged } : {}),
   });
   const toolSource = new CompositeIntegrationToolSource([pluginService, mcpService, executionService, browserService]);
-  // Read when a model fails, so a changed choice applies without rebuilding the session.
-  const fallbackModel = async (wispId: string) => {
-    const { modelOverride, fallback } = conversationRepository.getAgentContext(wispId);
-    return modelService.getFallbackModel(modelOverride ?? null, fallback ?? null);
-  };
   const speakers = (wispId: string) => ({
     wispId,
     names: new Map(Object.values(conversationRepository.readWisps()).map(({ id, name }) => [id, name])),
@@ -683,8 +422,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     toolSource,
     () => modelService.getAuxiliaryModel("imageUnderstanding"),
     jobHost,
-    fallbackModel,
-    wispHost,
+    // Read when a model fails, so a changed choice applies without rebuilding the session.
+    () => modelService.getFallbackModel(),
     triggerHost,
     searchConversation,
   );
@@ -694,7 +433,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
       toolSource,
       jobs: jobHost,
       triggers: triggerHost,
-      wisps: wispHost,
     }),
     status: claudeCodeStatus,
     recentTranscript: async ({ conversationId, wispId }, since) =>
@@ -707,7 +445,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     webSearch: (wispId) => pluginService.searchesWithClaude(wispId),
     // A Pi session of its own, so the conversation's Pi session and identity stay as they are.
     fallback: async (context) => {
-      const choice = await fallbackModel(context.wispId);
+      const choice = await modelService.getFallbackModel();
       if (!choice) return null;
       const model = piSessionFactory.resolveModel(choice);
       // Each fallback turn starts fresh in a folder of its own, which the session report reads.
@@ -733,12 +471,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     activity: claudeCodeActivity,
   });
   const sessionFactory = new RoutingSessionFactory(piSessionFactory, claudeCodeSessionFactory);
-  consultationRunner = new WispConsultationRunner({
-    sessionFactory,
-    getContext: (wispId) => conversationRepository.getAgentContext(wispId),
-    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
-    routeApprovals: (conversationId, run) => toolAuthorizationBroker.routeApprovals(conversationId, run),
-  });
   const runtimeEvents = new RuntimeEventLog({
     directory: path.join(dataDirectory, "runtime-events"),
     // Only this environment's credentials: each environment keeps its own (see docs/security.md).
@@ -752,24 +484,8 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     options.agentMode === "fake"
       ? new FakeConversationAgentFactory({ latencyMs: 350, steering: true, runtimeEvents })
       : new WispConversationAgentFactory(sessionFactory, { runtimeEvents });
-  const circleRouter = new CircleRouter({
-    getSelection: () => modelService.getAuxiliaryModel("decision"),
-    runtime: modelService.getModelRuntime(),
-    recordUsage: (conversationId, entry) =>
-      appendAuxiliaryUsage(conversationRepository.circleDecisionUsageDirectory(conversationId), entry),
-    onFailed: (conversationId) => logger.warn("circle_routing_failed", { conversationId }),
-  });
   const registry = new AgentRegistry(
-    new CircleAgentFactory(agentFactory, {
-      // Through the service, so a member reads the replies before its own even before they are stored.
-      readTranscript: (conversationId) => {
-        if (!conversationService) throw new Error("The conversation service has not started.");
-        return conversationService.getMessagePage({ conversationId, page: "latest" });
-      },
-      chooseResponder: (input, signal) => circleRouter.choose(input, signal),
-      validateModel: (selection) => modelService.validateConversationSelection(selection),
-      logger,
-    }),
+    agentFactory,
     publishAgentEvent,
     (conversationId) => {
       tasks.stop(conversationId);
@@ -930,7 +646,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     broker: toolAuthorizationBroker,
     fake: options.agentMode === "fake",
     getContext: (id) => conversationRepository.getAgentContext(id),
-    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
+    getSelection: () => modelService.getSelection(),
     save: async (record) => {
       if (storageService?.isCleaning(record.conversationId))
         throw new WispBackendError("unavailable", "The workspace is being cleaned.");
@@ -953,7 +669,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const jobRunner = new JobRunner({
     sessionFactory,
     getContext: (conversationId) => conversationRepository.getAgentContext(conversationId),
-    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
+    getSelection: () => modelService.getSelection(),
     runUnattended: (grant, run) => toolAuthorizationBroker.runUnattended(grant, run),
     getToolFingerprints: (job) => mcpService.getPinnedJobTools(job.id),
   });
@@ -986,7 +702,7 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   const triggerRunner = new TriggerRunner({
     sessionFactory,
     getContext: (conversationId) => conversationRepository.getAgentContext(conversationId),
-    getSelection: async (context) => context.modelOverride ?? (await modelService.getSelection()),
+    getSelection: () => modelService.getSelection(),
     runUnattended: (grant, run) => toolAuthorizationBroker.runUnattended(grant, run),
   });
   const triggers = new TriggerScheduler({
@@ -1067,6 +783,9 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     resolveDirectories: (id) => conversationRepository.getAgentContext(id),
     resolveWorkspace: (id) => conversationRepository.getWorkspaceDirectories(id),
     setProjectDirectory: (id, directory) => conversationRepository.setProjectDirectory(id, directory),
+    listProjects: (id) => conversationRepository.listProjects(id),
+    addProject: (id, project) => conversationRepository.addProject(id, project),
+    removeProject: (id, projectId) => conversationRepository.removeProject(id, projectId),
     onProjectDirectoryChanged: async (id) => {
       storage.markChanged(id);
       await service.refreshWorkspace(id);
@@ -1078,7 +797,6 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     workspaceRoot: path.join(dataDirectory, "workspaces"),
     findStep: (conversationId, messageId, stepId) => service.findStep(conversationId, messageId, stepId),
   });
-  workspaceServiceRef = workspaceService;
   const transcriptionService = new TranscriptionService({
     credentials: modelService,
     logger,
@@ -1098,7 +816,18 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
   });
   let stopCatalogRefresh = (): void => undefined;
   const activate = async (): Promise<void> => {
+    await conversationRepository.load();
+    const ownModel = conversationRepository.readWispModel();
+    if (ownModel) {
+      // Saved before it is cleared, so a start interrupted in between repeats it with the same result.
+      await modelService.adoptWispModel(ownModel);
+      await conversationRepository.clearWispModel();
+    }
     await service.start(await modelService.getSelection());
+    if (conversationRepository.didMigrateSingleWispGrants()) {
+      await pluginService.load();
+      await mcpService.load();
+    }
     // Containers of Wisps deleted while the server was down; never blocks startup.
     void executionService.reconcile().catch(() => undefined);
     /** A server restart ends attended work. Never replay a partially executed request. */
@@ -1148,30 +877,13 @@ async function composeBackendRuntime(options: BackendRuntimeOptions): Promise<{
     calls,
     execution: executionService,
     whatsapp: whatsappService,
-    templates: new WispTemplateStore(path.join(dataDirectory, "wisp-templates")),
     getConversationModel: async (conversationId) => {
       const view = service.getConversationModel(conversationId);
-      // A circle has no model of its own; each member's is shown in its own chat.
       if (view.status !== "configuration_required") return view;
-      if (isCircleContext(conversationRepository.getAgentContext(conversationId))) return view;
-      const unavailable = await modelService.unavailableReason(view.override);
+      const unavailable = await modelService.unavailableReason();
       return unavailable
         ? { ...view, unavailable: unavailable.message, unavailableProviderId: unavailable.providerId }
         : view;
-    },
-    applyConversationModel: async (conversationId, model) => {
-      if (model) {
-        await modelService.validateConversationSelection(model);
-        modelService.assertSupportedThinkingLevel(model);
-      }
-      await service.applyConversationModel(conversationId, model);
-    },
-    applyConversationFallback: async (conversationId, fallback) => {
-      if (typeof fallback === "object") {
-        const { modelOverride } = conversationRepository.getAgentContext(conversationId);
-        await modelService.assertUsableFallback(fallback, modelOverride ?? null);
-      }
-      await service.applyConversationFallback(conversationId, fallback);
     },
     abortConversation: async (conversationId) => {
       tasks.stop(conversationId);

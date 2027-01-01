@@ -31,7 +31,7 @@ type ProviderEntry = Pick<
   "id" | "name" | "credentialConfigured" | "credentialKind" | "subscriptionSignIn"
 > & { decisionOnly: boolean };
 
-/** Providers with text models, then those with only decision models, which `providers` leaves out. */
+/** Providers with text models, and those with only decision models, kept so a key saved for circles can be removed. */
 function providerEntries(view: AiSettingsView): ProviderEntry[] {
   const known = new Set(view.providers.map(({ id }) => id));
   return [
@@ -53,7 +53,7 @@ function statusText(entry: ProviderEntry, view: AiSettingsView): string {
     return view.claudeCode?.state === "ready" ? `Ready · version ${view.claudeCode.version}` : "Not ready";
   }
   const credential = entry.credentialKind === "subscription" ? "Signed in with your subscription" : "API key saved";
-  const uses = entry.decisionOnly ? " · Decision models only" : voiceProvider(entry.id) ? " · Also used for voice" : "";
+  const uses = entry.decisionOnly ? " · No longer used" : voiceProvider(entry.id) ? " · Also used for voice" : "";
   return `${credential}${uses}`;
 }
 
@@ -135,7 +135,7 @@ function ProviderSettingsSection() {
 
   const entries = view ? providerEntries(view) : [];
   const connected = entries.filter(({ credentialConfigured }) => credentialConfigured);
-  const available = entries.filter(({ credentialConfigured }) => !credentialConfigured);
+  const available = entries.filter(({ credentialConfigured, decisionOnly }) => !credentialConfigured && !decisionOnly);
   const adding = available.find(({ id }) => id === addingId);
 
   /** A credential changed: the row closes, and its new status says what happened. */
@@ -168,7 +168,7 @@ function ProviderSettingsSection() {
         Providers
       </SettingsPanelTitle>
       <p className="mb-[22px] text-dim text-xs leading-relaxed">
-        Connect the services your models come from. Keys are encrypted and shared with every Wisp.
+        Connect the services your models come from. Keys are encrypted.
       </p>
 
       {!view && !error ? <p className="text-dim text-sm">Loading providers…</p> : null}
@@ -237,11 +237,10 @@ function ProviderSettingsSection() {
                   <SearchableCombobox
                     id="ai-add-provider"
                     value={adding?.id ?? ""}
-                    options={available.map(({ id, name, decisionOnly }) => ({
+                    options={available.map(({ id, name }) => ({
                       value: id,
                       label: name,
                       iconSrc: providerLogo(id),
-                      ...(decisionOnly ? { description: "Decision models only" } : {}),
                     }))}
                     placeholder="Choose a provider"
                     className="h-8 w-full max-w-none shrink text-base"
@@ -389,8 +388,8 @@ function ProviderCredentialForm({
               disabled={saving}
               description={
                 entry.decisionOnly
-                  ? `Circles using a ${entry.name} model answer with their lead until you enter a new key.`
-                  : `${voice ? "Voice input and Wisps" : "Wisps"} using ${entry.name} stop working until you enter a new key.`
+                  ? "Your Wisp does not use this key."
+                  : `${voice ? "Voice input and your Wisp" : "Your Wisp"} cannot use ${entry.name} until you enter a new key.`
               }
               onConfirm={() => void removal()}
             />

@@ -7,6 +7,7 @@ import { EnvironmentIcon } from "@/components/environment-icon";
 import { SettingsCard, StatusDot } from "@/components/settings/settings-primitives";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { useScreenActions } from "@/features/connections/active-connection";
 import { phaseTone } from "@/features/connections/connections-panel";
 import { cn } from "@/lib/utils";
 import type { ConnectionPhase, ConnectionProfileView, ConnectionsView } from "../../../shared/connections";
@@ -27,6 +28,15 @@ export const SettingsEnvironmentContext = createContext<SettingsEnvironmentConte
 
 export function useSettingsEnvironment(): SettingsEnvironmentContextValue | null {
   return useContext(SettingsEnvironmentContext);
+}
+
+/** `useScreenActions` for the environment selected in Settings, which may not be the active one. */
+export function useSettingsScreenActions(): boolean {
+  const settingsEnv = useSettingsEnvironment();
+  const activeScreenActions = useScreenActions();
+  return settingsEnv
+    ? settingsEnv.selectedProfile?.kind === "local" && settingsEnv.connectionsView.canManage !== false
+    : activeScreenActions;
 }
 
 function offlinePhaseLabel(phase: ConnectionPhase, profile: ConnectionProfileView | undefined): string {

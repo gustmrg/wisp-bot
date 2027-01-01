@@ -5,8 +5,8 @@ Wisp ships with bundled integrations: **Brave Search** (web search),
 four support web search and page reading), **Google Calendar**, **Gmail**, and **Google
 Drive**, which sign in with your own Google OAuth client, and **Home
 Assistant**, which connects to your own server. Connections are configured globally in
-**Settings → Plugins**; each Wisp receives access independently through its
-**Access** tab. Connecting a plugin grants no Wisp access automatically.
+**Settings → Plugins**; your Wisp receives access separately, in
+**Settings → Permissions**. Connecting a plugin grants no Wisp access automatically.
 
 **GitHub**, **GitLab**, and **Atlassian** (Jira and Confluence) are also
 listed under Plugins but run over a remote MCP connection; see
@@ -18,7 +18,7 @@ integrations, see [remote MCP servers](mcp-servers.md).
 ## Connecting a plugin
 
 Open **Settings → Plugins**. Connected plugins are listed first, with an
-**Enabled** switch and the number of Wisps that can use them; the rest are
+**Enabled** switch and whether your Wisp has access; the rest are
 listed under **Available** with what they provide (search, page reading, or
 their category). Select a plugin, enter its **Brave Search API key**, **Linear
 personal API key**, **Firecrawl API key**, **Tavily API key**, **Exa API
@@ -38,13 +38,13 @@ page to approve access; with a server on another computer the desktop app
 opens it and passes the result back, and in the browser app you paste back the
 address the browser lands on. The plugin's page then shows the account, **Sign
 in again** (also when its access expired or was revoked, which turns its tools
-off until then), **Use another OAuth client**, which removes the plugin from
-every Wisp, **Test connection**, and **Remove connection**.
+off until then), **Use another OAuth client**, which removes your Wisp's
+access to it, **Test connection**, and **Remove connection**.
 
 A connected plugin's page has **Test connection** for the saved key, **Replace
 key** (which also tests the new key before saving it), and **Remove
-connection**. Right after connecting, the same page lists your Wisps so you can
-give them access without opening each one.
+connection**. Right after connecting, the same page lets you give your Wisp access
+without opening **Permissions**.
 
 - Brave testing performs one search request.
 - Linear testing reads the authenticated viewer.
@@ -60,22 +60,22 @@ permission to write.
 
 ## Per-Wisp access
 
-Open a Wisp's **Access** tab. Under **Web**, choose a provider for **Search
+Open **Settings → Permissions**. Under **Web**, choose a provider for **Search
 the web** and for **Read web pages**; under **Apps**, choose **Read only** or
 **Read and write** for Linear. Select **Save access**. Each plugin's page in
-**Settings → Plugins** offers the same choices for every Wisp. Plugins that are
+**Settings → Plugins** offers the same choices. Plugins that are
 not connected or are turned off are summarized in one line that links to
-Settings. Every Wisp starts with **No access**. New tools become available on
+Settings. Your Wisp starts with **No access**. New tools become available on
 its next message. Creating or updating Linear issues and adding comments
 require an approval before execution, regardless of file auto-review rules.
 The card offers **Always allow this tool** and **Always allow all of Linear**
-for that Wisp; **Write without asking** in the Access tab does the same as the
-second. The Access tab lists always-allowed tools and can remove them.
+for that Wisp; **Write without asking** in **Permissions** does the same as the
+second. **Permissions** lists always-allowed tools and can remove them.
 
 When more than one connected plugin can search or read pages, **Settings →
 Plugins → Default web providers** sets which one is listed first and marked
-as the default in each Wisp's Access tab. Changing the default does not change
-the provider a Wisp already uses.
+as the default in **Settings → Permissions**. Changing the default does not
+change the provider your Wisp already uses.
 
 A Wisp with more than 12 plugin and MCP tools loads them when it needs them
 instead of seeing every one in each request; see
@@ -222,8 +222,8 @@ matters for some models. It does not need a browser sign-in, so it also works
 with a [server on another computer](remote-server.md).
 
 It is listed with the other plugins, with an **Enabled** switch and the
-number of Wisps that can use it, and with the apps in each Wisp's **Access**
-tab. Underneath it is an MCP connection, so access uses the MCP levels (**Use
+your Wisp's access, and with the apps in
+**Settings → Permissions**. Underneath it is an MCP connection, so access uses the MCP levels (**Use
 with approval** or **Use without asking**) and approvals, and **Always allow
 this tool** works as described in [remote MCP servers](mcp-servers.md).
 Only one GitHub connection is offered. Organizations can restrict personal
@@ -249,7 +249,7 @@ enter its address (with the path it is served under, if any), and the
 connection uses `/api/v4/mcp` on it. The server needs GitLab 18.6 or later, and
 the top-level group's owner (on GitLab.com) or the instance's administrator
 must allow access to it. One GitLab connection is offered at a time; entering
-another address later removes every Wisp's access to it, as a new token would.
+another address later removes your Wisp's access to it, as a new token would.
 
 Enter a fine-grained personal access token with the **Execute** permission on
 the MCP server; **Create a token** opens the token page of the instance you
@@ -466,9 +466,9 @@ instructions.
 
 ## Revocation and key changes
 
-Disabling a plugin blocks all Wisps but retains their grants. Replacing a key
+Disabling a plugin blocks it but keeps your Wisp's grants. Replacing a key
 with a different key, or a Home Assistant address with a different one, or
-removing its connection clears every Wisp's grants for that plugin. Revocation blocks new calls and cancels pending
+removing its connection clears your Wisp's grants for that plugin. Revocation blocks new calls and cancels pending
 approvals/requests; it cannot undo a change already accepted by Linear. Check
 Linear before retrying a write whose outcome is uncertain.
 

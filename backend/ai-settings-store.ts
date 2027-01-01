@@ -6,7 +6,6 @@ import {
   type AuxiliaryModelSelections,
   type AuxiliaryTask,
   type ModelSelection,
-  type WispFallback,
 } from "../shared/contracts.js";
 import { isCallVoiceId } from "../shared/voice.js";
 import { writeFileAtomically } from "./atomic-file.js";
@@ -61,7 +60,10 @@ export function normalizeModelChoice(value: unknown): ModelSelection | null {
   return selection ? { providerId: selection.providerId, modelId: selection.modelId } : null;
 }
 
-/** A saved fallback choice, or undefined when it is missing or invalid: the Wisp then follows its model. */
+/** The fallback a Wisp chose for itself, before **AI Model** set it for the whole app. */
+export type WispFallback = "off" | "global" | ModelSelection;
+
+/** A saved fallback choice, or undefined when it is missing or invalid. */
 export function normalizeWispFallback(value: unknown): WispFallback | undefined {
   if (value === "off" || value === "global") return value;
   return normalizeModelChoice(value) ?? undefined;

@@ -229,11 +229,8 @@ describe("multi-environment session pool", () => {
     const { server } = await startServer();
     const app = await desktop();
     await vi.waitFor(async () => expect((await app.view()).status.phase).toBe("local"), { timeout: 8_000 });
-    await app.invoke(WISP_IPC_CHANNELS.initializeConversations);
-    await app.invoke(WISP_IPC_CHANNELS.createWisp, {
-      wisp: makeWisp("local-wisp", "Local"),
-      notifyOnUpdatesEnabled: true,
-    });
+    const localInit = await app.invoke<ConversationStateView>(WISP_IPC_CHANNELS.initializeConversations);
+    const localWispId = Object.keys(localInit.wisps)[0]!;
 
     const added = await app.invoke<ConnectionsView>(WISP_IPC_CHANNELS.saveConnection, {
       kind: "url",
@@ -257,14 +254,14 @@ describe("multi-environment session pool", () => {
     });
     const created = await app.invoke<ConversationStateView>(WISP_IPC_CHANNELS.invokeConnectionOperation, {
       connectionId: remote.id,
-      operation: "createWisp",
-      payload: { wisp: makeWisp("remote-wisp", "Remote"), notifyOnUpdatesEnabled: true },
+      operation: "initializeConversations",
     });
-    expect(Object.keys(created.wisps)).toEqual(["remote-wisp"]);
+    const remoteWispId = Object.keys(created.wisps)[0]!;
+    expect(remoteWispId).toBeTruthy();
 
-    // Local environment stayed completely isolated (still has only local-wisp).
+    // Local environment stayed completely isolated.
     const localState = await app.invoke<ConversationStateView>(WISP_IPC_CHANNELS.getConversationState);
-    expect(Object.keys(localState.wisps)).toEqual(["local-wisp"]);
+    expect(Object.keys(localState.wisps)).toEqual([localWispId]);
 
     // Send a message on the background remote environment and observe scoped connectionEvent updates
     // WITHOUT leaking onto the active workspace's agentEvent channel.
@@ -272,7 +269,7 @@ describe("multi-environment session pool", () => {
     await app.invoke(WISP_IPC_CHANNELS.invokeConnectionOperation, {
       connectionId: remote.id,
       operation: "sendMessage",
-      payload: { conversationId: "remote-wisp", requestId: "bg-r1", text: "Hello background" },
+      payload: { conversationId: remoteWispId, requestId: "bg-r1", text: "Hello background" },
     });
 
     await vi.waitFor(
@@ -299,7 +296,7 @@ describe("multi-environment session pool", () => {
       .filter(
         ([channel, payload]) =>
           channel === WISP_IPC_CHANNELS.agentEvent &&
-          (payload as { conversationId?: string }).conversationId === "remote-wisp",
+          (payload as { conversationId?: string }).conversationId === remoteWispId,
       );
     expect(leakedActiveAgentEvents).toEqual([]);
 
@@ -553,16 +550,13 @@ describe("multi-environment session pool", () => {
       selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
       apiKey: "test-key",
     });
-    await app.invoke(WISP_IPC_CHANNELS.initializeConversations);
-    await app.invoke(WISP_IPC_CHANNELS.createWisp, {
-      wisp: makeWisp("local-wisp", "Local"),
-      notifyOnUpdatesEnabled: true,
-    });
+    const init = await app.invoke<ConversationStateView>(WISP_IPC_CHANNELS.initializeConversations);
+    const localWispId = Object.keys(init.wisps)[0]!;
 
     // Single-environment setup: no connectionEvent duplication at all.
     const singleBefore = app.broadcasts.length;
     await app.invoke(WISP_IPC_CHANNELS.sendMessage, {
-      conversationId: "local-wisp",
+      conversationId: localWispId,
       requestId: "single-r1",
       text: "Hello single",
     });
@@ -589,7 +583,7 @@ describe("multi-environment session pool", () => {
     });
     const multiBefore = app.broadcasts.length;
     await app.invoke(WISP_IPC_CHANNELS.sendMessage, {
-      conversationId: "local-wisp",
+      conversationId: localWispId,
       requestId: "multi-r1",
       text: "Hello multi",
     });

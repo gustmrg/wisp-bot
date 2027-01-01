@@ -6,7 +6,6 @@ import {
   parseAppendConversationMessageRequest,
   parseMessagePageRequest,
   parseSearchMessagesRequest,
-  parseApplyModelRequest,
   parseApplyMemoryRequest,
   parseExportMemoryRequest,
   parseMemoryRequest,
@@ -20,7 +19,6 @@ import {
   parseSaveAiSettingsRequest,
   parseSaveAuxiliaryModelRequest,
   parseSaveFallbackModelRequest,
-  parseApplyFallbackModelRequest,
   parsePreviewCallVoiceRequest,
   parseSaveCallVoiceRequest,
   parseSaveVoiceCredentialRequest,
@@ -314,37 +312,28 @@ describe("IPC request validators", () => {
   });
 
   it("validates both provider and model identifiers", () => {
-    expect(
-      parseApplyModelRequest({
-        conversationId: "wisp-1",
-        model: { providerId: "anthropic", modelId: "claude.example-1" },
-      }),
-    ).toEqual({
-      conversationId: "wisp-1",
-      model: { providerId: "anthropic", modelId: "claude.example-1" },
-    });
-
-    expect(() =>
-      parseApplyModelRequest({
-        conversationId: "wisp-1",
-        model: { providerId: "anthropic", modelId: "bad model" },
-      }),
-    ).toThrow(WispBackendError);
+    const selection = { providerId: "anthropic", modelId: "claude.example-1" };
+    expect(parseSaveAiSettingsRequest({ selection })).toEqual({ selection });
+    expect(() => parseSaveAiSettingsRequest({ selection: { providerId: "anthropic", modelId: "bad model" } })).toThrow(
+      WispBackendError,
+    );
   });
 
   it("accepts known thinking levels, drops the default, and rejects others", () => {
     const request = (thinkingLevel: unknown) => ({
-      conversationId: "wisp-1",
-      model: { providerId: "anthropic", modelId: "claude", thinkingLevel },
+      selection: { providerId: "anthropic", modelId: "claude", thinkingLevel },
     });
-    expect(parseApplyModelRequest(request("xhigh")).model).toEqual({
+    expect(parseSaveAiSettingsRequest(request("xhigh")).selection).toEqual({
       providerId: "anthropic",
       modelId: "claude",
       thinkingLevel: "xhigh",
     });
-    expect(parseApplyModelRequest(request("off")).model).toEqual({ providerId: "anthropic", modelId: "claude" });
-    expect(() => parseApplyModelRequest(request("extreme"))).toThrow(WispBackendError);
-    expect(() => parseApplyModelRequest(request(3))).toThrow(WispBackendError);
+    expect(parseSaveAiSettingsRequest(request("off")).selection).toEqual({
+      providerId: "anthropic",
+      modelId: "claude",
+    });
+    expect(() => parseSaveAiSettingsRequest(request("extreme"))).toThrow(WispBackendError);
+    expect(() => parseSaveAiSettingsRequest(request(3))).toThrow(WispBackendError);
     expect(
       parseSaveAuxiliaryModelRequest({
         task: "imageUnderstanding",
@@ -406,24 +395,6 @@ describe("IPC request validators", () => {
     });
     expect(parseSaveFallbackModelRequest({ selection: null })).toEqual({ selection: null });
     expect(() => parseSaveFallbackModelRequest({ selection: { providerId: "openrouter" } })).toThrow(WispBackendError);
-
-    expect(parseApplyFallbackModelRequest({ conversationId: "wisp-1", fallback: "off" })).toEqual({
-      conversationId: "wisp-1",
-      fallback: "off",
-    });
-    expect(parseApplyFallbackModelRequest({ conversationId: "wisp-1", fallback: "global" }).fallback).toBe("global");
-    expect(
-      parseApplyFallbackModelRequest({ conversationId: "wisp-1", fallback: { ...backup, maxOutputTokens: 9 } }),
-    ).toEqual({
-      conversationId: "wisp-1",
-      fallback: backup,
-    });
-    expect(() => parseApplyFallbackModelRequest({ conversationId: "wisp-1", fallback: "inherit" })).toThrow(
-      WispBackendError,
-    );
-    expect(() => parseApplyFallbackModelRequest({ conversationId: "wisp-1", fallback: null })).toThrow(
-      WispBackendError,
-    );
   });
 
   it("binds tool approval decisions to stable identifiers", () => {

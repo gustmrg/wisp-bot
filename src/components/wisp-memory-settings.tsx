@@ -31,11 +31,10 @@ import { cn } from "@/lib/utils";
 const SCOPES: Record<MemoryScope, { title: string; description: string; file: string }> = {
   user: {
     title: "About you",
-    description:
-      "Facts and preferences every Wisp knows about you. Add them here, or ask any Wisp to remember something.",
+    description: "Facts and preferences your Wisp knows about you. Add them here, or ask it to remember something.",
     file: "USER.md",
   },
-  wisp: { title: "This Wisp", description: "What only this Wisp remembers.", file: "MEMORY.md" },
+  wisp: { title: "This Wisp", description: "What it remembers besides facts about you.", file: "MEMORY.md" },
 };
 
 type Apply = (operations: MemoryOperationRequest[]) => Promise<boolean>;
@@ -155,11 +154,9 @@ interface WispMemorySettingsProps {
   dreamingOff: boolean;
   /** Saves the switch; false when it could not be saved. */
   onChangeDreamingOff: (dreamingOff: boolean) => Promise<boolean> | void;
-  /** Opens Settings → Profile & memory, where the person's own memory is kept. */
-  onOpenAboutYou?: () => void;
 }
 
-/** The memory part of a Wisp's Memory settings. */
+/** The Wisp's own memory, in Settings → Profile & memory. */
 export function WispMemorySettings(props: WispMemorySettingsProps) {
   return <MemoryPanel key={props.conversationId} {...props} />;
 }
@@ -193,7 +190,6 @@ function MemoryPanel({
   onChangeMemoryOff,
   dreamingOff,
   onChangeDreamingOff,
-  onOpenAboutYou,
 }: WispMemorySettingsProps) {
   const memory = useMemory(conversationId);
   const dreamingSupported = useDreamingSupported();
@@ -225,7 +221,7 @@ function MemoryPanel({
             <SettingsRowDescription>
               {memoryOff
                 ? "Off: this Wisp doesn't read or save memory, in conversations or jobs. Every entry is kept for when you turn it back on."
-                : "This Wisp reads its own memory and what every Wisp knows about you, and can save to them when you ask."}
+                : "This Wisp reads its own memory and what it knows about you, and can save to both when you ask."}
             </SettingsRowDescription>
           </SettingsRowCopy>
           <ToggleSwitch
@@ -259,21 +255,6 @@ function MemoryPanel({
         ) : null}
       </SettingsCard>
       <MemoryScopePanel scope="wisp" memory={memory} />
-      <SettingsCard>
-        <SettingsRow className="min-h-0 p-[11px]">
-          <SettingsRowCopy>
-            <SettingsRowTitle>About you</SettingsRowTitle>
-            <SettingsRowDescription>
-              What every Wisp knows about you is kept in Settings → Profile &amp; memory.
-            </SettingsRowDescription>
-          </SettingsRowCopy>
-          {onOpenAboutYou ? (
-            <Button variant="outline" size="sm" aria-label="Open About you" onClick={onOpenAboutYou}>
-              Open
-            </Button>
-          ) : null}
-        </SettingsRow>
-      </SettingsCard>
     </FieldGroup>
   );
 }

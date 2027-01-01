@@ -37,7 +37,7 @@ export function phaseTone(phase: ConnectionStatus["phase"]): StatusTone {
 }
 
 export function describeProfile(profile: ConnectionProfileView): string {
-  if (profile.kind === "local") return "Wisps run on this computer.";
+  if (profile.kind === "local") return "Your Wisp runs on this computer.";
   if (profile.kind === "ssh") {
     const target = `${profile.user ? `${profile.user}@` : ""}${profile.host}${profile.sshPort ? `:${profile.sshPort}` : ""}`;
     return `SSH to ${target}, server port ${profile.serverPort}`;
@@ -187,7 +187,7 @@ export function ConnectionsPanel({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-base font-medium">Add a server</span>
-          <span className="mt-1 block text-sm text-dim">Use Wisps running on a Wisp server over SSH or HTTPS.</span>
+          <span className="mt-1 block text-sm text-dim">Use the Wisp on a Wisp server over SSH or HTTPS.</span>
         </span>
       </button>
       <ServerSetupGuide installCommand={view.serverInstallCommand} />
@@ -465,7 +465,7 @@ function ConnectionForm({
             pendingLabel="Removing…"
             pending={busy === "remove"}
             disabled={busy !== null}
-            description="This computer forgets the server and its pairing. Wisps on the server keep running."
+            description="This computer forgets the server and its pairing. The Wisp on the server keeps running."
             onConfirm={() => void remove()}
           />
         ) : null}

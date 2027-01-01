@@ -52,13 +52,12 @@ afterEach(async () => {
   restoreEnvironment();
 });
 
-/** Sets up a new store with one Wisp, as the app does on a first run. */
-async function createLocalWisp(app: { invoke: (channel: string, payload?: unknown) => Promise<unknown> }) {
-  await app.invoke(WISP_IPC_CHANNELS.initializeConversations);
-  await app.invoke(WISP_IPC_CHANNELS.createWisp, {
-    wisp: { id: "local", name: "Local", role: "", soul: "", appearance: DEFAULT_WISP_APPEARANCE },
-    notifyOnUpdatesEnabled: true,
-  });
+/** Sets up a new store with its default Wisp, as the app does on a first run. */
+async function createLocalWisp(app: {
+  invoke: (channel: string, payload?: unknown) => Promise<unknown>;
+}): Promise<string> {
+  const state = (await app.invoke(WISP_IPC_CHANNELS.initializeConversations)) as { chats: Record<string, unknown> };
+  return Object.keys(state.chats)[0]!;
 }
 
 async function temporaryDirectory(prefix: string): Promise<string> {
@@ -303,8 +302,8 @@ describe("desktop connections", () => {
       status: { profileId: "local", phase: "local" },
     });
     expect(view.status.epoch).toBeGreaterThan(0);
-    await createLocalWisp(app);
-    expect(await app.chats()).toEqual(["local"]);
+    const localWispId = await createLocalWisp(app);
+    expect(await app.chats()).toEqual([localWispId]);
     expect(app.localServer.starts).toBe(1);
     expect(app.localServer.server?.auth.devices()).toEqual([
       expect.objectContaining({ name: "Test computer", local: true }),
@@ -314,14 +313,14 @@ describe("desktop connections", () => {
   it("does what the local server asks on this computer's screen", async () => {
     const app = await desktop();
     await app.waitForPhase("local");
-    await createLocalWisp(app);
-    await app.invoke(WISP_IPC_CHANNELS.openWorkspaceFolder, { conversationId: "local" });
+    const localWispId = await createLocalWisp(app);
+    await app.invoke(WISP_IPC_CHANNELS.openWorkspaceFolder, { conversationId: localWispId });
     expect(app.hostActions.openPath).toHaveBeenCalledWith(expect.stringContaining(app.directory));
     const attachment = path.join(app.directory, "notes.txt");
     await writeFile(attachment, "hello");
     app.hostActions.selectFiles.mockResolvedValueOnce([attachment]);
     await expect(
-      app.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, { conversationId: "local" }),
+      app.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, { conversationId: localWispId }),
     ).resolves.toMatchObject({
       files: [expect.objectContaining({ name: "notes.txt" })],
     });
@@ -330,8 +329,8 @@ describe("desktop connections", () => {
   it("sends files dropped on the composer to the local server as bytes, never as paths", async () => {
     const app = await desktop();
     await app.waitForPhase("local");
-    await createLocalWisp(app);
-    const drop = { conversationId: "local", files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }] };
+    const localWispId = await createLocalWisp(app);
+    const drop = { conversationId: localWispId, files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }] };
     expect(await app.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, drop)).toMatchObject({
       files: [{ name: "photo.png", path: "inbox/photo.png", size: 3 }],
     });
@@ -341,7 +340,7 @@ describe("desktop connections", () => {
     await writeFile(secret, "hidden");
     expect(
       await app.call(WISP_IPC_CHANNELS.attachWorkspaceFiles, {
-        conversationId: "local",
+        conversationId: localWispId,
         files: [{ name: "secret.txt", content: secret }],
       }),
     ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
@@ -351,7 +350,7 @@ describe("desktop connections", () => {
     const { server, directory: serverDirectory } = await startServer();
     const app = await desktop();
     await app.waitForPhase("local");
-    await createLocalWisp(app);
+    const localWispId = await createLocalWisp(app);
     const added = await app.invoke<ConnectionsView>(WISP_IPC_CHANNELS.saveConnection, {
       kind: "url",
       name: "Home server",
@@ -393,11 +392,11 @@ describe("desktop connections", () => {
       selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
       apiKey: "test-key",
     });
-    await app.invoke(WISP_IPC_CHANNELS.createWisp, {
-      wisp: { id: "remote", name: "Remote", role: "", soul: "", appearance: DEFAULT_WISP_APPEARANCE },
-      notifyOnUpdatesEnabled: true,
-    });
-    await app.invoke(WISP_IPC_CHANNELS.sendMessage, { conversationId: "remote", requestId: "r1", text: "Hi" });
+    const remoteState = (await app.invoke(WISP_IPC_CHANNELS.initializeConversations)) as {
+      chats: Record<string, unknown>;
+    };
+    const remoteWispId = Object.keys(remoteState.chats)[0]!;
+    await app.invoke(WISP_IPC_CHANNELS.sendMessage, { conversationId: remoteWispId, requestId: "r1", text: "Hi" });
     await vi.waitFor(
       () => {
         expect(
@@ -405,17 +404,17 @@ describe("desktop connections", () => {
             ([channel, payload]) =>
               channel === WISP_IPC_CHANNELS.agentEvent &&
               (payload as { type: string; conversationId: string }).type === "assistant_message_completed" &&
-              (payload as { conversationId: string }).conversationId === "remote",
+              (payload as { conversationId: string }).conversationId === remoteWispId,
           ),
         ).toBe(true);
       },
       { timeout: 8_000 },
     );
-    expect(await app.chats()).toEqual(["remote"]);
+    expect(await app.chats()).toEqual([remoteWispId]);
     // Desktop-only operations stay on this computer.
     expect(await app.call(WISP_IPC_CHANNELS.getLaunchAtLoginState)).toMatchObject({ ok: true });
     // Screen actions on a server on another computer are refused, never sent to this app.
-    expect(await app.call(WISP_IPC_CHANNELS.openWorkspaceFolder, { conversationId: "remote" })).toMatchObject({
+    expect(await app.call(WISP_IPC_CHANNELS.openWorkspaceFolder, { conversationId: remoteWispId })).toMatchObject({
       ok: false,
       error: { code: "unsupported" },
     });
@@ -424,23 +423,23 @@ describe("desktop connections", () => {
     const attachment = path.join(app.directory, "notes.txt");
     await writeFile(attachment, "hello");
     app.hostActions.selectFiles.mockResolvedValueOnce([attachment]);
-    expect(await app.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, { conversationId: "remote" })).toEqual({
+    expect(await app.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, { conversationId: remoteWispId })).toEqual({
       files: [{ name: "notes.txt", path: "inbox/notes.txt", size: 5 }],
       workspace: expect.objectContaining({ usedBytes: 5 }),
     });
-    expect(await server.runtime.workspace.getView("remote")).toMatchObject({ unlimited: true, projectDirectory: null });
-    expect(await server.runtime.workspace.searchFiles({ conversationId: "remote", query: "" })).toEqual({
+    expect(await server.runtime.workspace.getView(remoteWispId)).toMatchObject({ unlimited: true, projects: [] });
+    expect(await server.runtime.workspace.searchFiles({ conversationId: remoteWispId, query: "" })).toEqual({
       paths: ["inbox/notes.txt"],
       empty: false,
     });
     expect(
       await app.invoke(WISP_IPC_CHANNELS.attachWorkspaceFiles, {
-        conversationId: "remote",
+        conversationId: remoteWispId,
         files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }],
       }),
     ).toMatchObject({ files: [{ name: "photo.png", path: "inbox/photo.png", size: 3 }] });
     app.hostActions.selectFiles.mockResolvedValueOnce([app.directory]);
-    expect(await app.call(WISP_IPC_CHANNELS.attachWorkspaceFiles, { conversationId: "remote" })).toMatchObject({
+    expect(await app.call(WISP_IPC_CHANNELS.attachWorkspaceFiles, { conversationId: remoteWispId })).toMatchObject({
       ok: false,
       error: { message: expect.stringContaining("is not a readable file") },
     });
@@ -451,9 +450,9 @@ describe("desktop connections", () => {
     await app.waitForPhase("local");
     // Switching back reused the live local server instead of restarting it.
     expect(app.localServer.starts).toBe(1);
-    expect(await app.chats()).toEqual(["local"]);
+    expect(await app.chats()).toEqual([localWispId]);
     // The server kept its Wisp.
-    expect(Object.keys(server.runtime.conversations.getState().chats)).toEqual(["remote"]);
+    expect(Object.keys(server.runtime.conversations.getState().chats)).toEqual([remoteWispId]);
   });
 
   it("signs in to an MCP server for a server on another computer through this app's browser", async () => {

@@ -65,7 +65,7 @@ function stepLabel(step: ConnectionStep, progress: ConnectionProgress, profile?:
     case "server":
       return profile?.kind === "url" ? `Reach ${hostOf(profile.url)}` : "Check the Wisp server";
     case "load":
-      return "Load your Wisps";
+      return "Load your Wisp";
     case "download":
       return `Download wisp-server ${APP_METADATA.version}`;
     case "install":
@@ -125,7 +125,7 @@ export function ConnectionSteps({
                   ? "Waiting for your answer"
                   : step.detail
                 : step.state === "pending" && step.id === "service" && progress.kind === "update"
-                  ? "Running Wisps stop here"
+                  ? "Your Wisp stops here"
                   : undefined;
         const meta =
           step.state === "done" && step.startedAt && step.endedAt

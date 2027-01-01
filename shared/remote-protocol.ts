@@ -15,7 +15,9 @@ import type { ScheduledMessagesView } from "./scheduled-messages.js";
  */
 // Version 2 stores Wisps apart from conversations: conversation state carries
 // `wisps`, and Wisps are created, changed, and deleted with their own operations.
-export const REMOTE_PROTOCOL_VERSION = 2;
+// Version 3 has a single Wisp: operations to create or delete Wisps, conversations,
+// and circles, and to give a Wisp its own model, are gone.
+export const REMOTE_PROTOCOL_VERSION = 3;
 export const REMOTE_API_PREFIX = "/api/v1";
 
 /** Returned to paired devices only. */

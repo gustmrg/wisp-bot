@@ -284,7 +284,7 @@ export class MemoryStore {
     switch (operation.op) {
       case "add": {
         if (operation.scope === "wisp" && context.wispId === null)
-          fail("invalid_state", "Only a Wisp has memory of its own; add this in the Wisp's settings.");
+          fail("invalid_state", "Only a Wisp has memory of its own; add this in Settings → Profile & memory.");
         const text = lineOf(operation.text);
         unique(operation.scope, text);
         let expiresAt: string | null = null;

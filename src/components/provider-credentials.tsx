@@ -52,7 +52,7 @@ export function SubscriptionSignIn({
           <SettingsRowTitle>Subscription</SettingsRowTitle>
           <SettingsRowDescription>
             {signedIn
-              ? `Signed in. Wisps using ${provider.name} count against your subscription's usage limits instead of being billed per token.`
+              ? `Signed in. Using ${provider.name} counts against your subscription's usage limits instead of being billed per token.`
               : waiting
                 ? "Finish signing in in your browser."
                 : `Use your ${provider.name} subscription instead of an API key. Requests count against your plan's usage limits instead of being billed per token.${provider.credentialKind === "api_key" ? " Signing in replaces the saved API key." : ""}`}
@@ -65,7 +65,7 @@ export function SubscriptionSignIn({
             variant="ghost"
             className="shrink-0"
             disabled={disabled}
-            description={`Wisps using ${provider.name} stop working until you sign in again or enter an API key.`}
+            description={`Your Wisp cannot use ${provider.name} models until you sign in again or enter an API key.`}
             onConfirm={onSignOut}
           />
         ) : null}
@@ -139,7 +139,7 @@ export function ClaudeCodeStatus({
           <SettingsRowDescription>
             {ready
               ? ready.billing === "subscription"
-                ? `Runs on Claude Code with your Claude ${plan}plan. Wisps on it count against your plan's usage limits.`
+                ? `Runs on Claude Code with your Claude ${plan}plan. It counts against your plan's usage limits.`
                 : "Runs on Claude Code signed in with an Anthropic API account, billed per token."
               : claudeCodeUnavailableMessage(status)}
           </SettingsRowDescription>

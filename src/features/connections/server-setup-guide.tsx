@@ -62,7 +62,7 @@ export function ServerSetupGuide({ installCommand }: { installCommand: string | 
           not Node.js.{" "}
           {installCommand ? (
             <>
-              Paste this command into a terminal on the machine, as the account that should own the Wisps. It downloads
+              Paste this command into a terminal on the machine, as the account that should own your Wisp. It downloads
               this version of the server, checks it, and runs its setup, which creates the master key, starts the server
               as a service, and prints a pairing code. Keep a copy of the key it reports.
               <InstallCommand command={installCommand} />

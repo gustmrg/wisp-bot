@@ -208,7 +208,7 @@ describe("WispSessionReportSection", () => {
     await user.click(screen.getByRole("button", { name: "bash 2" }));
     expect(screen.getByText("git status")).toBeVisible();
     expect(screen.queryByText("path: ./src/foo.ts")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Compare with other Wisps in Token usage" }));
+    await user.click(screen.getByRole("button", { name: "See all usage in Token usage" }));
     expect(onOpenSettings).toHaveBeenCalledWith({ section: "usage" });
   });
 

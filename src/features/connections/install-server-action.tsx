@@ -54,9 +54,9 @@ export function InstallServerAction({
           {mode === "update" ? (
             <p className="m-0 text-xs leading-relaxed">
               Wisp will connect to {host} over SSH, download this app&apos;s version of the Wisp server, check it, and
-              run its setup to update the server in <code>~/.local/lib/wisp-server</code>, then reconnect. Wisps,
-              conversations and the master key in <code>~/.config/wisp</code> are kept. Anything a Wisp is doing on the
-              server right now is interrupted.
+              run its setup to update the server in <code>~/.local/lib/wisp-server</code>, then reconnect. Your Wisp,
+              its conversation and the master key in <code>~/.config/wisp</code> are kept. Anything your Wisp is doing
+              on the server right now is interrupted.
             </p>
           ) : (
             <p className="m-0 text-xs leading-relaxed">

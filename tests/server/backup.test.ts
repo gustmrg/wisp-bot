@@ -88,7 +88,12 @@ async function populated() {
     selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
     apiKey: "sk-saved",
   });
-  await rpc("createWisp", { wisp: atlas, notifyOnUpdatesEnabled: true });
+  const initialized = (await rpc("initializeConversations", {})).body as {
+    ok: true;
+    value: { chats: Record<string, unknown> };
+  };
+  const wispId = Object.keys(initialized.value.chats)[0]!;
+  await rpc("updateWisp", { wispId, changes: { name: "Atlas" } });
   const workspaces = path.join(dataDirectory, "backend", "workspaces");
   const [wispWorkspace] = await readdir(workspaces);
   await writeFile(path.join(workspaces, wispWorkspace!, "notes.md"), "# Notes\n");
@@ -109,6 +114,7 @@ async function populated() {
     server,
     close,
     credentials,
+    wispId,
     wispWorkspace: wispWorkspace!,
     wispConfig: wispConfig!,
   };
@@ -154,7 +160,7 @@ describe("backups", () => {
     const refreshed = (await post(server, "/api/v1/auth/refresh", { refreshToken: source.credentials.refreshToken }))
       .body.value as DeviceCredentials;
     const state = await post(server, "/api/v1/rpc/getConversationState", {}, refreshed.accessToken);
-    expect(Object.keys((state.body as { ok: true; value: { chats: object } }).value.chats)).toEqual(["atlas"]);
+    expect(Object.keys((state.body as { ok: true; value: { chats: object } }).value.chats)).toEqual([source.wispId]);
     const settings = (
       (await post(server, "/api/v1/rpc/getAiSettings", {}, refreshed.accessToken)).body as {
         ok: true;
@@ -221,7 +227,7 @@ describe("backups", () => {
     await post(
       source.server,
       "/api/v1/rpc/sendMessage",
-      { conversationId: "atlas", requestId: "r1", text: "Hi" },
+      { conversationId: source.wispId, requestId: "r1", text: "Hi" },
       source.credentials.accessToken,
     );
     await expect(
@@ -229,7 +235,7 @@ describe("backups", () => {
     ).rejects.toThrow(/working/);
     await new Promise((resolve) => setTimeout(resolve, 700));
     // A background task changes files too, while its conversation is idle.
-    const tasks = vi.spyOn(BackgroundTasks.prototype, "activeConversations").mockReturnValue(new Set(["atlas"]));
+    const tasks = vi.spyOn(BackgroundTasks.prototype, "activeConversations").mockReturnValue(new Set([source.wispId]));
     await expect(
       cli("backup", "--output", path.join(backups, "task.wispbak"), "--key-file", keys.file),
     ).rejects.toThrow(/1 Wisp is working/);
@@ -295,7 +301,7 @@ describe("backups", () => {
     await post(
       source.server,
       "/api/v1/rpc/sendMessage",
-      { conversationId: "atlas", requestId: "wait-1", text: "Hi" },
+      { conversationId: source.wispId, requestId: "wait-1", text: "Hi" },
       source.credentials.accessToken,
     );
     await cli("backup", "--output", path.join(backups, "waited.wispbak"), "--key-file", keys.file, "--wait", "10");
@@ -307,7 +313,7 @@ describe("backups", () => {
     await post(
       source.server,
       "/api/v1/rpc/sendMessage",
-      { conversationId: "atlas", requestId: "wait-2", text: "Hi again" },
+      { conversationId: source.wispId, requestId: "wait-2", text: "Hi again" },
       source.credentials.accessToken,
     );
     await expect(

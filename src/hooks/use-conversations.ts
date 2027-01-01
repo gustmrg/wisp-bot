@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type {
-  BackendError,
-  BackendResult,
-  ModelSelection,
-  SequencedConversationAgentEvent,
-  WispApi,
-} from "../../shared/contracts";
+import type { BackendError, BackendResult, SequencedConversationAgentEvent, WispApi } from "../../shared/contracts";
 import {
   chatSummary,
   type ChatChanges,
@@ -18,8 +12,7 @@ import {
   type MessagePage,
   type MessagePageRequest,
   type OutgoingMessage,
-  type NewCircle,
-  type Wisp,
+  type SingleWispMigrationNotice,
   type WispChanges,
   type WispCollection,
   type WispsView,
@@ -57,14 +50,6 @@ import {
 } from "@/lib/message-windows";
 
 const NO_MESSAGES: ReadonlyArray<Message> = [];
-
-/** A new circle's stored conversation, the same in whichever environment it is created. */
-export function newCircleConversation(
-  id: string,
-  circle: NewCircle,
-): Parameters<WispApi["createConversation"]>[0]["conversation"] {
-  return { ...circle, id, preview: "Ready for the first task.", messages: [] };
-}
 
 /**
  * A page request in flight. Changes that arrive meanwhile are applied again
@@ -107,16 +92,10 @@ export interface ConversationsController {
   approvals: Record<string, ReadonlyArray<ToolApprovalRequest>>;
   loading: boolean;
   error: string | null;
-  createWisp: (
-    wisp: Wisp,
-    options: { notifyOnUpdatesEnabled: boolean; model?: ModelSelection | null },
-  ) => Promise<boolean>;
+  migrationNotice?: SingleWispMigrationNotice;
+  dismissMigrationNotice: () => Promise<void>;
   updateWisp: (wispId: string, changes: WispChanges) => Promise<boolean>;
-  deleteWisp: (wispId: string) => Promise<boolean>;
-  /** Creates a circle with a new ID; a Wisp's own conversation is created with the Wisp. */
-  createCircle: (id: string, circle: NewCircle) => Promise<boolean>;
   update: (conversationId: string, changes: ChatChanges) => Promise<boolean>;
-  delete: (conversationId: string) => Promise<boolean>;
   appendMessage: (conversationId: string, message: OutgoingMessage) => Promise<boolean>;
   answerPrompt: (conversationId: string, messageId: string, answer: string) => Promise<boolean>;
   markRead: (conversationId: string) => Promise<boolean>;
@@ -144,6 +123,7 @@ export function useConversations(): ConversationsController {
   const [pendingAcknowledgements, setPendingAcknowledgements] = useState<Record<string, ReadonlyArray<string>>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [migrationNotice, setMigrationNotice] = useState<SingleWispMigrationNotice | undefined>(undefined);
   const mutationQueue = useRef<Promise<void>>(Promise.resolve());
   const chatsRef = useRef<ChatSummaryCollection>({});
   const windowsRef = useRef(windows);
@@ -208,6 +188,7 @@ export function useConversations(): ConversationsController {
     (next: ConversationStateView): void => {
       // The full state still carries transcripts; the renderer keeps only summaries and loads pages on demand.
       const chats = Object.fromEntries(Object.entries(next.chats).map(([id, chat]) => [id, chatSummary(chat)]));
+      setMigrationNotice(next.migrationNotice);
       replaceWisps({ wisps: next.wisps, chats, statuses: next.statuses });
     },
     [replaceWisps],
@@ -548,6 +529,11 @@ export function useConversations(): ConversationsController {
     return result;
   }, [runtime.activity, runtime.turns, wisps]);
 
+  const dismissMigrationNotice = useCallback(async (): Promise<void> => {
+    setMigrationNotice(undefined);
+    await window.wisp.dismissMigrationNotice().catch(() => undefined);
+  }, []);
+
   return {
     wisps,
     chats: views,
@@ -560,33 +546,14 @@ export function useConversations(): ConversationsController {
     approvals: runtime.approvals,
     loading,
     error,
-    createWisp: useCallback(
-      (wisp: Wisp, options: { notifyOnUpdatesEnabled: boolean; model?: ModelSelection | null }) =>
-        enqueue(() =>
-          window.wisp.createWisp({
-            wisp,
-            notifyOnUpdatesEnabled: options.notifyOnUpdatesEnabled,
-            model: options.model ?? null,
-          }),
-        ),
-      [enqueue],
-    ),
+    migrationNotice,
+    dismissMigrationNotice,
     updateWisp: useCallback(
       (wispId: string, changes: WispChanges) => enqueue(() => window.wisp.updateWisp({ wispId, changes })),
       [enqueue],
     ),
-    deleteWisp: useCallback((wispId: string) => enqueue(() => window.wisp.deleteWisp({ wispId })), [enqueue]),
-    createCircle: useCallback(
-      (id: string, circle: NewCircle) =>
-        enqueue(() => window.wisp.createConversation({ conversation: newCircleConversation(id, circle) })),
-      [enqueue],
-    ),
     update: useCallback(
       (conversationId, changes) => enqueue(() => window.wisp.updateConversation({ conversationId, changes })),
-      [enqueue],
-    ),
-    delete: useCallback(
-      (conversationId) => enqueue(() => window.wisp.deleteConversation({ conversationId })),
       [enqueue],
     ),
     appendMessage: useCallback(

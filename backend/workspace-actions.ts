@@ -1,4 +1,4 @@
-import type { ModelSelection, WispFallback } from "../shared/contracts.js";
+import type { ModelSelection } from "../shared/contracts.js";
 import {
   isStepsMessage,
   type Chat,
@@ -10,6 +10,7 @@ import {
   type WispChanges,
   type WispId,
 } from "../shared/conversations.js";
+import type { WispFallback } from "./ai-settings-store.js";
 import { applyWispChanges, normalizeChatSummary, normalizeMessage } from "./conversation-normalizer.js";
 
 export interface WispRecord {
@@ -20,8 +21,8 @@ export interface WispRecord {
    * archived files never collide with a new Wisp that reuses the ID.
    */
   storageId: string;
+  /** The Wisp's own model and fallback, from before **AI Model** set them; starting the backend moves them there. */
   modelOverride: ModelSelection | null;
-  /** The Wisp's fallback choice; absent until it chooses, when it follows its model. */
   fallback?: WispFallback;
   createdAt: string;
   updatedAt: string;

@@ -15,7 +15,7 @@ import {
 import type { DragEvent, FormEvent, KeyboardEvent, ReactNode } from "react";
 import { memo, useEffect, useRef, useState } from "react";
 
-import { fileSuggestions, memberSuggestions, useMentionSuggestions } from "@/components/mention-suggestions";
+import { fileSuggestions, useMentionSuggestions } from "@/components/mention-suggestions";
 import { ScheduleSendPicker } from "@/components/schedule-send-picker";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -153,34 +153,22 @@ export const ChatComposer = memo(function ChatComposer({
   // Attaching picks files on this computer, so a server elsewhere cannot use them.
   const working = status === "working";
   const needsConfiguration = status === "configuration_required";
-  // A circle answers once it has members.
-  const emptyCircle = chat.kind === "circle" && !chat.members.length;
-  const canSend = (status === "idle" || working) && !acknowledging && !emptyCircle;
-  const vision = useModelVision(chat.kind === "wisp" ? chat.id : null);
-  const unavailable = useModelUnavailable(chat.kind === "wisp" ? chat.id : null, status);
+  const canSend = (status === "idle" || working) && !acknowledging;
+  const vision = useModelVision(chat.id);
+  const unavailable = useModelUnavailable(chat.id, status);
   const visionHint = vision.imageInput === false ? missingVisionHint(attachments, vision.imageModel) : null;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // The + menu opens from the composer's edge, so it clears the box and any text above its button.
   const boxRef = useRef<HTMLDivElement>(null);
   // Where the transcript goes: the text selected when recording started.
   const insertAt = useRef<readonly [number, number] | null>(null);
-  // In a circle `@` mentions its members; talking with one Wisp, it mentions files in the Wisp's workspace.
-  const fileSearch = useWorkspaceFileSearch(chat.kind === "wisp" ? chat.id : null);
+  const fileSearch = useWorkspaceFileSearch(chat.id);
   const mentions = useMentionSuggestions({
-    ...(chat.kind === "circle"
-      ? { suggest: (query) => memberSuggestions(chat.members, query), label: "Mention a Wisp" }
-      : {
-          // The workspace is searched where it lives; the list shows the latest answer.
-          suggest: () => fileSuggestions(fileSearch.result?.paths ?? []),
-          label: "Mention a workspace file",
-          onQuery: fileSearch.search,
-          empty: () =>
-            fileSearch.result === null
-              ? null
-              : fileSearch.result.empty
-                ? "No files in the workspace yet"
-                : "No files match",
-        }),
+    suggest: () => fileSuggestions(fileSearch.result?.paths ?? []),
+    label: "Mention a workspace file or project folder",
+    onQuery: fileSearch.search,
+    empty: () =>
+      fileSearch.result === null ? null : fileSearch.result.empty ? "No files in the workspace yet" : "No files match",
     draft,
     onDraftChange: setDraft,
     textareaRef,
@@ -201,13 +189,9 @@ export const ChatComposer = memo(function ChatComposer({
   const recording = voiceInput.phase === "recording";
   const transcribing = voiceInput.phase === "transcribing";
   const starting = voiceInput.phase === "starting";
-  const voiceAvailable = !emptyCircle;
   const shortcutLabel = formatShortcut(voice.shortcut);
   const voiceDisabled =
-    !voiceAvailable ||
-    transcribing ||
-    voiceInput.phase === "starting" ||
-    (!recording && !!voiceInput.unavailableReason);
+    transcribing || voiceInput.phase === "starting" || (!recording && !!voiceInput.unavailableReason);
   const voiceHint =
     (!recording && voiceInput.unavailableReason) ||
     `${recording ? "Stop recording" : "Voice input"} (${shortcutLabel})`;
@@ -307,8 +291,7 @@ export const ChatComposer = memo(function ChatComposer({
     textareaRef.current?.focus();
   }
 
-  // The Wisp, or every Wisp in a circle, must be idle: a new topic cannot interrupt a response, a queued message or an approval.
-  const canStartNewTopic = Boolean(onNewTopic) && status === "idle" && !acknowledging && !emptyCircle;
+  const canStartNewTopic = Boolean(onNewTopic) && status === "idle" && !acknowledging;
 
   async function startNewTopic(): Promise<void> {
     if (!onNewTopic || !canStartNewTopic) return;
@@ -376,7 +359,7 @@ export const ChatComposer = memo(function ChatComposer({
   }
 
   function toggleVoiceInput(): void {
-    if (!voiceAvailable || (voiceInput.phase === "idle" && voiceInput.unavailableReason)) return;
+    if (voiceInput.phase === "idle" && voiceInput.unavailableReason) return;
     if (voiceInput.phase === "idle") {
       const textarea = textareaRef.current;
       insertAt.current = textarea ? [textarea.selectionStart, textarea.selectionEnd] : null;
@@ -390,7 +373,7 @@ export const ChatComposer = memo(function ChatComposer({
   phaseRef.current = voiceInput.phase;
   const { cancel: cancelVoiceInput } = voiceInput;
   useEffect(() => {
-    if (!voiceShortcutEnabled || !voiceAvailable) return;
+    if (!voiceShortcutEnabled) return;
     function handleKeyDown(event: globalThis.KeyboardEvent): void {
       // Settings and other dialogs keep their own keys, including the shortcut recorder.
       if (event.defaultPrevented || (event.target instanceof Element && event.target.closest("[role='dialog']"))) {
@@ -406,7 +389,7 @@ export const ChatComposer = memo(function ChatComposer({
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [voiceShortcutEnabled, voiceAvailable, voice.shortcut, cancelVoiceInput]);
+  }, [voiceShortcutEnabled, voice.shortcut, cancelVoiceInput]);
 
   /** Opens the file picker, or sends `dropped`, the files dropped on the composer. */
   async function attachFiles(dropped?: ReadonlyArray<File>): Promise<void> {
@@ -636,9 +619,6 @@ export const ChatComposer = memo(function ChatComposer({
         </ComposerTooltip>
       );
     }
-    // A circle's menu only starts a new topic.
-    const circle = chat.kind === "circle";
-    if (circle && !onNewTopic) return null;
     if (!schedulable && !onNewTopic) {
       return (
         <ComposerTooltip message={attachStatus ?? "Attach files"}>
@@ -668,18 +648,12 @@ export const ChatComposer = memo(function ChatComposer({
       >
         <ComposerTooltip
           message={
-            circle
-              ? "Start a new topic"
-              : schedulable
-                ? `Attach files, schedule (${scheduleShortcutLabel}) or start a new topic`
-                : "Attach files or start a new topic"
+            schedulable
+              ? `Attach files, schedule (${scheduleShortcutLabel}) or start a new topic`
+              : "Attach files or start a new topic"
           }
         >
-          <PopoverTrigger
-            type="button"
-            className={LEAD_BUTTON}
-            aria-label={circle ? "Start a new topic" : "Attach, schedule or new topic"}
-          >
+          <PopoverTrigger type="button" className={LEAD_BUTTON} aria-label="Attach, schedule or new topic">
             <PlusIcon aria-hidden="true" />
           </PopoverTrigger>
         </ComposerTooltip>
@@ -694,20 +668,18 @@ export const ChatComposer = memo(function ChatComposer({
         >
           {menuView === "actions" ? (
             <div className="flex flex-col gap-0.5">
-              {circle ? null : (
-                <button
-                  type="button"
-                  className={MENU_ROW}
-                  disabled={attaching}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void attachFiles();
-                  }}
-                >
-                  <PaperclipIcon aria-hidden="true" />
-                  Attach files
-                </button>
-              )}
+              <button
+                type="button"
+                className={MENU_ROW}
+                disabled={attaching}
+                onClick={() => {
+                  setMenuOpen(false);
+                  void attachFiles();
+                }}
+              >
+                <PaperclipIcon aria-hidden="true" />
+                Attach files
+              </button>
               {schedulable && typeof window.wisp?.backgroundTask === "function" ? (
                 <button type="button" className={MENU_ROW} disabled={!canSchedule} onClick={() => void background()}>
                   <MessageSquarePlusIcon aria-hidden="true" />
@@ -741,9 +713,8 @@ export const ChatComposer = memo(function ChatComposer({
             <div className="flex flex-col gap-2">
               <PopoverTitle>Start a new topic?</PopoverTitle>
               <p className="px-2 text-sm text-dim">
-                {circle
-                  ? "Every Wisp here answers your next message without the current conversation context. Chat history and saved memory remain available."
-                  : "Your next message starts without the current conversation context. Chat history and saved memory remain available."}
+                Your next message starts without the current conversation context. Chat history and saved memory remain
+                available.
               </p>
               <p className="px-2 text-xs text-dim">Or start your message with /new.</p>
               {newTopicError ? (
@@ -804,9 +775,7 @@ export const ChatComposer = memo(function ChatComposer({
     >
       {mentions.list}
       <div className="pl-2.5 text-xs text-dim not-empty:pb-2" role="status">
-        {emptyCircle ? (
-          "Add Wisps to this circle in its settings to talk with them."
-        ) : needsConfiguration ? (
+        {needsConfiguration ? (
           <div className="flex flex-wrap items-center gap-2">
             <span>{unavailable.reason ?? "Choose a provider and model before sending a message."}</span>
             {unavailable.reason ? (
@@ -1000,7 +969,6 @@ export const ChatComposer = memo(function ChatComposer({
                 aria-label={`Message ${chatName(chat)}`}
                 placeholder={transcribing ? "Transcribing…" : mobile ? "Message" : `Message ${chatName(chat)}`}
                 value={draft}
-                disabled={emptyCircle}
                 readOnly={transcribing}
                 role="combobox"
                 {...mentions.inputProps}

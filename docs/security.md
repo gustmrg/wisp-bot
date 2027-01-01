@@ -59,24 +59,29 @@ an `X-Wisp-Request` header. See [headless server](remote-server.md).
 
 Read-only workspace tools and workspace file creation and modification are
 allowed by default; a Wisp can still be set to **Ask** or **Block** for
-creating or editing workspace files in its **Access** tab. Unknown actions are
+creating or editing workspace files in **Settings → Permissions**. Unknown actions are
 blocked. File mutations are limited to 1 MB of input and tool output to 64 KB.
 
-Each Wisp or circle defaults to a managed workspace folder under the backend
-data directory, or can optionally be bound to an existing **Project folder** on
-the server in **Wisp settings → General → Workspace** or **Circle details →
-Workspace**.
-The backend validates that a bound project folder exists, is a directory, is not
-the filesystem root, and neither sits inside nor contains Wisp's own data
-directory. Deleting a Wisp or circle archives only its managed folder and never
-modifies or deletes an external project folder. Workspaces no longer enforce a
-per-Wisp byte quota: attachments, uploads, file changes, and commands run an
-O(1) `statfs` check and stop only when adding data would leave less than 1 GiB
-free on the disk, so conversations, sessions, and settings on the same disk can
-still be saved. For project-backed Wisps and circles, Wisp explicitly loads root
-`AGENTS.md` and `CLAUDE.md` files (bounded to 64 KiB each and verified to stay
-inside the project folder) as repository instructions that cannot grant tools or
-override operating boundaries. Attached
+Your Wisp defaults to a managed workspace folder under the backend data
+directory. To work in external repositories or directories on the server, you
+can add **Authorized project folders** in **Settings →
+Storage**, or approve an on-demand `request_directory_access` card from the
+Wisp (**Deny**, **Allow for this topic**, or **Always allow folder**).
+Permanent folder grants are stored in the `conversation_projects` SQLite table;
+topic-scoped grants live only until you start a new topic or restart the
+backend. Unattended job and automation runs never receive
+`request_directory_access`.
+The backend validates that every authorized project folder exists, is a
+directory, is not the filesystem root, and neither sits inside nor contains
+Wisp's own data directory. External project folders are never modified or
+deleted when cleaning up managed workspace files or archives. Workspaces do not
+enforce a per-Wisp byte quota: attachments, uploads, file changes, and commands
+run an O(1) `statfs` check and stop only when adding data would leave less
+than 1 GiB free on the disk, so conversations, sessions, and settings on the
+same disk can still be saved. For authorized project folders, Wisp explicitly
+loads root `AGENTS.md` and `CLAUDE.md` files (bounded to 64 KiB each and
+verified to stay inside the folder) as repository instructions that cannot
+grant tools or override operating boundaries. Attached
 files are picked in a native dialog owned by the main process and copied into the
 workspace `inbox/` folder (at most 20 per request, never overwriting); the
 renderer never supplies a file path for attachments. On a server on another
@@ -92,25 +97,25 @@ remaining time. While a card waits, the request's 10-minute deadline without pro
 When a Wisp is configured to ask before workspace file changes, the card offers
 **Always allow creating files** or **Always allow editing files**, and **Always
 block**. They apply to that Wisp and that category only, are kept in the Wisp's
-config directory, and can be changed in the Wisp's **Access** tab.
+config directory, and can be changed in **Settings → Permissions**.
 
-**Allow everything** (autonomous mode) in a Wisp's **Access** tab lets that
+**Allow everything** (autonomous mode) in **Settings → Permissions** lets the
 Wisp create and edit files, write to plugins, call MCP tools (except calls
 that send workspace files), send forms in its browser, save entries to its own
 memory (**This Wisp**), and save skills (except skills referenced by active
-scheduled jobs) without asking. It never covers **About you** memory, scheduled
-jobs, event triggers, Wisp or circle changes, `ask_wisp` consultations, or
-commands outside a container, and the Wisp's own Block for a kind of file
-change still wins. Each action it allows is logged as `allow_everything` in the
-tool audit log. Event trigger runs treat external event payloads as untrusted
-data separate from the user-approved instructions, and polling runs strictly
-inside the backend plugin credential boundary.
+scheduled jobs) without asking. It never covers **About you** memory,
+directory access requests (`request_directory_access`), scheduled jobs, event
+triggers, or commands outside a container, and the Wisp's own Block for a kind
+of file change still wins. Each action it allows is logged as
+`allow_everything` in the tool audit log. Event trigger runs treat external
+event payloads as untrusted data separate from the user-approved instructions,
+and polling runs strictly inside the backend plugin credential boundary.
 
-**Save memory: Allow** in the same tab lets a Wisp add and change its own
+**Save memory: Allow** in the same panel lets a Wisp add and change its own
 memory entries (**This Wisp**) without asking. Changes to **About you** (which
-every Wisp reads) and any change that removes an entry always ask for approval,
+your Wisp reads) and any change that removes an entry always ask for approval,
 so text planted in a web page or file cannot silently alter cross-Wisp user
-context. Review saved entries in **Wisp settings → General → Memory** and
+context. Review saved entries in **Settings → Profile & memory** and
 restore or remove them there.
 
 [Dreaming](context-and-memory.md#dreaming) writes memory without asking, once a
@@ -153,49 +158,26 @@ them. `save_skill` asks and shows the exact instructions unless **Allow
 everything** is on for that Wisp; its card offers no lasting decision. Skill
 instructions are treated as user-provided context and never grant tools.
 
-Every Wisp can inspect, create, change, and delete the person's other Wisps,
-manage circles, and consult another Wisp directly:
+Built-in orchestration, folder access, and background capabilities follow
+strict approval boundaries:
 
-- `list_wisps` and `list_circles` are read-only and show only non-secret
-  metadata: names, roles, appearance, models, fallbacks, memory on/off, circle
-  memberships, installed skill names and descriptions, scheduled job titles and
-  schedules, container/network/browser/workspace capabilities, and plugin or
-  MCP server names with access levels. Credentials, API keys, OAuth tokens,
-  headers, secret endpoints, and raw authentication configuration are never
-  exposed.
-- `list_models` is read-only. It shows the provider and model names and IDs
-  a Wisp can use, with their reasoning levels. It says nothing about the keys
-  or sign-ins behind them beyond which providers have one.
-- `create_wisp`, `update_wisp`, `delete_wisp`, `create_circle`, and
-  `update_circle` always ask under `manage_wisp`, like `save_skill`: the card
-  shows every field being set or changed (including model, fallback, memory,
-  and circle details), or for a deletion repeats the warning of the settings'
-  delete button. Rules, auto-review, and **Allow everything** cannot allow
-  them, their cards offer no lasting decision, a Wisp cannot change or delete
-  itself, and job runs never get these tools.
-- `ask_wisp` lets a Wisp consult another existing Wisp in the same environment
-  in an isolated turn without corrupting the target Wisp's own conversation
-  session. Calling `ask_wisp` asks for user approval first (showing the target
-  Wisp and the prompt being sent, with no bypass via **Allow everything**). A
-  Wisp cannot consult itself, job runs never get `ask_wisp`, and a Wisp
-  answering a consultation never receives `ask_wisp`, `manage_wisp` tools, job
-  tools, `save_skill`, or `save_memory` (preventing recursion and loops). The
-  consulted Wisp runs strictly with its own identity, soul, memory (when
-  enabled), skills, model, workspace, grants, and permissions: there is no
-  privilege escalation, and any tool approval it triggers appears in the
-  caller's conversation attributed to and governed by the consulted Wisp.
-  Stopping the caller's turn cancels the consultation, and each consultation is
-  bounded by a timeout.
+- `request_directory_access` lets the Wisp ask for read/write access to an
+  external directory on the server. It always asks for user approval under
+  `directory_access`, cannot be bypassed by **Allow everything**, rejects paths
+  that fail workspace boundary checks, and is never offered to unattended job
+  or trigger runs. Approving with **Allow for this topic** grants access only
+  until the next new topic or restart; **Always allow folder** persists the
+  grant in `conversation_projects`.
 - [Background tasks](jobs.md#run-a-task-in-the-background) ask for approval
   in the Wisp's chat. Starting a task grants no extra access. **Run in
   background** limits the dispatch session to workspace reads, history
-  search and one handoff. Tasks cannot start other tasks, manage Wisps,
-  schedule jobs or save skills or memory.
+  search and one handoff. Tasks cannot start other tasks, schedule jobs, or
+  save skills or memory.
 - Scheduled jobs (`schedule_job`, `update_job`, and `cancel_job`) require user
   approval to create a job, widen its instructions, skills, or tools, or cancel
   an existing job; **Allow everything** cannot bypass job approvals. Unattended
   job runs receive only the tools explicitly approved with that job and never
-  receive `manage_wisp`, `ask_wisp`, `save_skill`, `save_memory`, or job tools.
+  receive `request_directory_access`, `save_skill`, `save_memory`, or job tools.
 
 ## Webhooks
 
@@ -234,27 +216,11 @@ Runs from a webhook never repeat, unlike a failed job's. An interrupted run may
 already have sent or changed something, so Wisp records it as failed and tells
 the person.
 
-## Wisp templates
-
-A template only describes a Wisp. It carries no credentials:
-plugins and MCP servers are named by ID, so it can ask only for ones set up
-in the environment. Nothing it asks for is granted with it: **Use** creates
-the Wisp without that access, and the person turns on what they want in its
-**Access** tab. A built-in template's skills come with the app. A saved
-template with skills opens its preview, which shows each `SKILL.md` in full,
-before **Use template** or **Customize** continues, because a saved template may
-have come from a file. **Customize** opens the creation dialog, whose **Skills
-and access** step starts every kind of access off, and what the person turns on
-is applied through the same operations as the Wisp's own settings. Each skill is added through the same operation as the Wisp's
-own settings and must pass the same checks as a skill the Wisp saves. Saved templates are files in the server's `wisp-templates/` folder,
-checked when saved and again when read; imported files are read by the app
-and sent as text, never as a path.
-
 ## Commands
 
-A Wisp runs commands only when **Run commands** is turned on in **Wisp settings
-→ General → Commands & browser**.
-Commands are off by default for every Wisp and every circle.
+Your Wisp runs commands only when **Run commands** is turned on in
+**Settings → Permissions → Commands & browser**.
+Commands are off by default.
 
 When enabled, its `run_command` and `process` tools run commands directly on
 the server (or local computer) in the Wisp's working directory, using the
@@ -270,14 +236,6 @@ approval cards (`host_command`), are recorded in the tool audit log without
 their command text, and refuse a short list of accidental destructive patterns
 (such as wiping the workspace or fork bombs); these guardrails reduce
 accidents rather than containing a hostile command.
-
-A circle's members run commands only when the circle allows them and their own
-**Run commands** setting is on. Turning on the circle's setting asks for
-confirmation, and turning it off stops commands still running there. The
-choice is kept in the circle's config directory, outside the workspace, so a
-Wisp cannot change it. Members in a
-circle share the circle's workspace and background processes (such as dev
-servers on `localhost`).
 
 Because host commands run with the full privileges of the Wisp server's OS
 user, deployments that want OS-level isolation should run the Wisp server under
@@ -311,7 +269,7 @@ other than a GET search asks first (`browser_submit`), unless **Allow
 everything** is on for that Wisp, or the person chose **Always allow on
 {site}** on a card for that exact host. Allowed hosts are kept per Wisp in
 its `tool-policy.json`, with at most 100. Only that card adds one, and saving
-**Access** only removes the ones the person names, so a site allowed while
+**Permissions** only removes the ones the person names, so a site allowed while
 the settings are open is kept. Allowed sites never cover
 `browser_purchase` or `browser_credential`, and job runs follow the tools
 approved with the job instead. When **Keep browser profile** is enabled,
@@ -360,8 +318,8 @@ tools cannot read raw browser storage.
 
 ## WhatsApp channel
 
-A Wisp connects to WhatsApp only when paired in **Wisp settings → General →
-WhatsApp** (or **WhatsApp** in the phone settings list). Each Wisp uses its own
+A Wisp connects to WhatsApp only when paired in **Settings → Plugins →
+WhatsApp**. Each Wisp uses its own
 dedicated bot phone number; personal-account `self-chat` mode is not supported.
 
 - **Encrypted session storage.** Baileys multi-device credentials and Signal

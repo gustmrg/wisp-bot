@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appendAuxiliaryUsage } from "../backend/circle-router.js";
+import { appendAuxiliaryUsage } from "../backend/image-transcriber.js";
 import { claudeCodeFallbackEntry, claudeCodeUsageEntry } from "../backend/claude-code/claude-code-usage-log.js";
 import { ConversationRepository } from "../backend/conversation-repository.js";
 import { SessionReportService } from "../backend/session-report-service.js";

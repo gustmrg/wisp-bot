@@ -7,21 +7,16 @@ import { SearchDialog } from "@/components/search-dialog";
 import type { WispApi } from "../../shared/contracts";
 import type { MessageSearchHit } from "../../shared/conversations";
 import { wispChatView } from "@/test/chat-fixtures";
-import { DEFAULT_WISP_APPEARANCE } from "../../shared/wisp-appearance";
 
 const chats: ChatViewCollection = {
   atlas: wispChatView("atlas", {
-    wisp: { name: "Atlas", role: "Research", soul: "Finds relevant information" },
-    chat: { preview: "Latest research" },
-  }),
-  pixel: wispChatView("pixel", {
-    wisp: { name: "Pixel", role: "Design", soul: "Creates interfaces", appearance: DEFAULT_WISP_APPEARANCE },
-    chat: { preview: "Designing" },
+    wisp: { name: "Wisp", role: "Personal assistant", soul: "Helps with everything" },
+    chat: { preview: "Latest message" },
   }),
 };
 
 const hits: MessageSearchHit[] = [
-  { conversationId: "pixel", messageId: "newer", snippet: "The launch banner is ready." },
+  { conversationId: "atlas", messageId: "newer", snippet: "The launch banner is ready." },
   { conversationId: "atlas", messageId: "older", snippet: "Review the launch checklist." },
   { conversationId: "deleted", messageId: "orphan", snippet: "A launch nobody can open." },
 ];
@@ -29,22 +24,21 @@ const hits: MessageSearchHit[] = [
 const searchMessages = vi.fn<WispApi["searchMessages"]>();
 
 function renderDialog() {
-  const handlers = { onOpenChange: vi.fn(), onSelectChat: vi.fn(), onSelectMessage: vi.fn() };
+  const handlers = { onOpenChange: vi.fn(), onSelectMessage: vi.fn() };
   render(<SearchDialog chats={chats} open {...handlers} />);
   return handlers;
 }
 
 describe("SearchDialog", () => {
   beforeEach(() => {
+    searchMessages.mockReset();
     searchMessages.mockResolvedValue({ ok: true, value: hits });
     (window as unknown as { wisp: Pick<WispApi, "searchMessages"> }).wisp = { searchMessages };
   });
 
-  it("lists every conversation until something is typed", () => {
+  it("prompts for characters before searching", () => {
     renderDialog();
-
-    expect(screen.getByRole("button", { name: /Atlas/ })).toBeVisible();
-    expect(screen.getByRole("button", { name: /Pixel/ })).toBeVisible();
+    expect(screen.getByText("Type at least 3 characters to search earlier messages.")).toBeVisible();
     expect(searchMessages).not.toHaveBeenCalled();
   });
 
@@ -52,46 +46,27 @@ describe("SearchDialog", () => {
     const user = userEvent.setup();
     const handlers = renderDialog();
 
-    await user.click(screen.getByRole("button", { name: "Messages" }));
-    await user.type(screen.getByRole("textbox", { name: "Search" }), " launch ");
+    await user.type(screen.getByRole("textbox", { name: "Search messages" }), " launch ");
 
     const results = await screen.findAllByRole("button", { name: /launch/ });
     expect(results.map((result) => result.textContent)).toEqual([
-      "PixelThe launch banner is ready.",
-      "AtlasReview the launch checklist.",
+      "The launch banner is ready.",
+      "Review the launch checklist.",
     ]);
-    // Typing pauses before the search runs, so the whole query is searched once.
     expect(searchMessages).toHaveBeenCalledTimes(1);
     expect(searchMessages).toHaveBeenCalledWith({ query: "launch" });
 
     await user.click(results[1]!);
     expect(handlers.onSelectMessage).toHaveBeenCalledWith("atlas", "older");
     expect(handlers.onOpenChange).toHaveBeenCalledWith(false);
-    expect(handlers.onSelectChat).not.toHaveBeenCalled();
-  });
-
-  it("matches Wisp names and roles without the backend", async () => {
-    const user = userEvent.setup();
-    searchMessages.mockResolvedValue({ ok: true, value: [] });
-    const handlers = renderDialog();
-
-    await user.click(screen.getByRole("button", { name: "Wisps" }));
-    await user.type(screen.getByRole("textbox", { name: "Search" }), "design");
-
-    expect(screen.queryByRole("button", { name: /Atlas/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Pixel/ }));
-    expect(handlers.onSelectChat).toHaveBeenCalledWith("pixel");
-    expect(searchMessages).not.toHaveBeenCalled();
   });
 
   it("asks for three characters before it searches messages", async () => {
     const user = userEvent.setup();
     renderDialog();
 
-    await user.type(screen.getByRole("textbox", { name: "Search" }), "at");
+    await user.type(screen.getByRole("textbox", { name: "Search messages" }), "at");
 
-    // Two characters still match a name; message text needs one more.
-    expect(screen.getByRole("button", { name: /Atlas/ })).toBeVisible();
     expect(screen.getByText("Type at least 3 characters to search messages.")).toBeVisible();
     expect(searchMessages).not.toHaveBeenCalled();
   });
@@ -101,8 +76,8 @@ describe("SearchDialog", () => {
     searchMessages.mockResolvedValue({ ok: true, value: [] });
     renderDialog();
 
-    await user.type(screen.getByRole("textbox", { name: "Search" }), "zebra");
+    await user.type(screen.getByRole("textbox", { name: "Search messages" }), "zebra");
 
-    expect(await screen.findByText("No results found")).toBeVisible();
+    expect(await screen.findByText("No matching messages found.")).toBeVisible();
   });
 });

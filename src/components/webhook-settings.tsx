@@ -27,7 +27,7 @@ export function WebhookReceiverCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const problem = error ?? receiver.error;
-  const reach = `port ${receiver.port} to programs on the computer that runs these Wisps. Each request needs a webhook's secret. Nothing on the internet reaches it unless you forward the port with a proxy or Tailscale Funnel.`;
+  const reach = `port ${receiver.port} to programs on the computer that runs your Wisp. Each request needs a webhook's secret. Nothing on the internet reaches it unless you forward the port with a proxy or Tailscale Funnel.`;
 
   async function toggle() {
     setBusy(true);

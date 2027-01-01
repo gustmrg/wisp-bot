@@ -1,6 +1,6 @@
 import { TIME_FORMATS, type TimeFormat } from "@/lib/clock-time";
 import { DEFAULT_SHORTCUTS, normalizeShortcuts, type ShortcutPreferences } from "@/lib/shortcuts";
-import { DETAILS_LAYOUT, SIDEBAR_LAYOUT, type ResizablePanelLayout } from "@/lib/layout";
+import { DETAILS_LAYOUT, type ResizablePanelLayout } from "@/lib/layout";
 import {
   DEFAULT_NOTIFICATION_SOUND,
   isNotificationSoundId,
@@ -25,12 +25,7 @@ export type ReplyPace = "instant" | "smooth" | "natural";
 
 export const REPLY_PACES: ReadonlyArray<ReplyPace> = ["instant", "smooth", "natural"];
 
-/** How the conversation list is ordered: latest activity first, or fixed in the order they were created. */
-export type ChatListOrder = "recent" | "created";
-
-export const CHAT_LIST_ORDERS: ReadonlyArray<ChatListOrder> = ["recent", "created"];
-
-/** When a Wisp's tool steps show in a conversation: never, only while its turn runs, or always. */
+/** When a Wisp's tool steps show in the conversation: never, only while its turn runs, or always. */
 export type ToolCallVisibility = "never" | "running" | "always";
 
 export const TOOL_CALL_VISIBILITIES: ReadonlyArray<ToolCallVisibility> = ["never", "running", "always"];
@@ -81,15 +76,8 @@ export interface AppPreferences {
   timeFormat: TimeFormat;
   autoReview: boolean;
   autoReviewRules: AutoReviewRule[];
-  /** Desktop widths of the Wisp list and the Wisp's settings panel, as last dragged. */
-  sidebarWidth: number;
+  /** Desktop width of the Wisp settings panel, as last dragged. */
   detailsWidth: number;
-  /** The desktop Wisp list is folded to a rail of avatars. */
-  sidebarCollapsed: boolean;
-  /** How this device orders the conversation list. */
-  chatListOrder: ChatListOrder;
-  /** Rows from other environments show that environment's icon and name on a line of their own. */
-  showEnvironments: boolean;
   /** The last version this device announced, so each update is announced once. */
   announcedVersion: string;
 }
@@ -126,11 +114,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   timeFormat: "auto",
   autoReview: true,
   autoReviewRules: [],
-  sidebarWidth: SIDEBAR_LAYOUT.resize.defaultWidth,
   detailsWidth: DETAILS_LAYOUT.resize.defaultWidth,
-  sidebarCollapsed: false,
-  chatListOrder: "recent",
-  showEnvironments: true,
   announcedVersion: "",
 };
 
@@ -246,13 +230,7 @@ export function normalizePreferences(value: unknown): AppPreferences {
           scope: rule.scope ?? "workspace",
         }))
       : [],
-    sidebarWidth: panelWidth(saved?.sidebarWidth, SIDEBAR_LAYOUT.resize),
     detailsWidth: panelWidth(saved?.detailsWidth, DETAILS_LAYOUT.resize),
-    sidebarCollapsed: typeof saved?.sidebarCollapsed === "boolean" ? saved.sidebarCollapsed : false,
-    chatListOrder: CHAT_LIST_ORDERS.includes(saved?.chatListOrder as ChatListOrder)
-      ? (saved?.chatListOrder as ChatListOrder)
-      : "recent",
-    showEnvironments: typeof saved?.showEnvironments === "boolean" ? saved.showEnvironments : true,
     announcedVersion: typeof saved?.announcedVersion === "string" ? saved.announcedVersion.slice(0, 64) : "",
   };
 }

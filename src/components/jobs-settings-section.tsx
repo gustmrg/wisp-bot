@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { ChevronDownIcon, PauseIcon, PlayIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 
-import { Wisp } from "@/components/wisp";
 import {
   SettingsCard,
   SettingsGroup,
@@ -50,17 +49,13 @@ function errorText(code: string | undefined): string | undefined {
 }
 
 /**
- * Every Wisp's jobs: when they run next, how their last run went,
- * and their recent runs. People pause, resume, run and delete jobs here; only
- * Wisps create or change them, when asked in their conversation. Finished
- * jobs stay stored but are not listed.
+ * Scheduled jobs for your Wisp: when they run next, how their last run went,
+ * and their recent runs. People pause, resume, run and delete jobs here; your
+ * Wisp creates or changes them when asked in the conversation.
  */
-export function JobsSettingsSection({ wisps = [] }: { wisps?: ReadonlyArray<WispOption> }) {
+export function JobsSettingsSection({ wisps: _wisps = [] }: { wisps?: ReadonlyArray<WispOption> }) {
   const controller = useJobs();
-  const wispsById = new Map(wisps.map((wisp) => [wisp.id, wisp]));
   const listed = controller.jobs.filter((job) => !isJobFinished(job));
-  const groups = new Map<string, Job[]>();
-  for (const job of listed) groups.set(job.conversationId, [...(groups.get(job.conversationId) ?? []), job]);
   return (
     <section
       id="jobs-settings-panel"
@@ -71,7 +66,7 @@ export function JobsSettingsSection({ wisps = [] }: { wisps?: ReadonlyArray<Wisp
         Jobs
       </SettingsPanelTitle>
       <p className="mb-4 text-xs leading-relaxed text-dim">
-        Tasks your Wisps run on a schedule. To create or change one, ask a Wisp.
+        Tasks your Wisp runs on a schedule. To create or change one, ask your Wisp.
       </p>
       {listed.length === 0 ? (
         <p role="status" className="mx-0.5 text-xs text-dim">
@@ -79,36 +74,16 @@ export function JobsSettingsSection({ wisps = [] }: { wisps?: ReadonlyArray<Wisp
             ? "Loading jobs…"
             : controller.jobs.length
               ? "No scheduled jobs."
-              : "No jobs yet. Try asking a Wisp: “Every weekday at 9:00, look for new openings and send me a summary.”"}
+              : "No jobs yet. Try asking your Wisp: “Every weekday at 9:00, look for new openings and send me a summary.”"}
         </p>
       ) : (
-        [...groups].map(([conversationId, jobs]) => {
-          const wisp = wispsById.get(conversationId);
-          return (
-            <SettingsGroup
-              key={conversationId}
-              label={
-                <span className="flex items-center gap-1.5">
-                  <Wisp
-                    aria-hidden="true"
-                    className="flex-none"
-                    appearance={wisp?.appearance}
-                    color={wisp?.color}
-                    name={wisp?.name ?? "Wisp"}
-                    size="sm"
-                  />
-                  {wisp?.name ?? "Wisp"}
-                </span>
-              }
-            >
-              <SettingsCard variant="stacked">
-                {jobs.map((job) => (
-                  <JobRow key={job.id} job={job} controller={controller} />
-                ))}
-              </SettingsCard>
-            </SettingsGroup>
-          );
-        })
+        <SettingsGroup label="Scheduled jobs">
+          <SettingsCard variant="stacked">
+            {listed.map((job) => (
+              <JobRow key={job.id} job={job} controller={controller} />
+            ))}
+          </SettingsCard>
+        </SettingsGroup>
       )}
     </section>
   );

@@ -89,24 +89,20 @@ const byModel: UsageReport = {
 };
 
 describe("UsageSettingsSection", () => {
-  it("shows usage by model, and narrows the summary and each table to one model", async () => {
+  it("shows usage by model, and narrows the summary and table to one model", async () => {
     const getUsageReport = vi.fn(async () => ({ ok: true, value: byModel }));
     Object.defineProperty(window, "wisp", { configurable: true, value: { getUsageReport } });
     const user = userEvent.setup();
     render(<UsageSettingsSection />);
-    expect(await screen.findByText("Inbox Wisp")).toBeVisible();
-    expect(screen.getByRole("radio", { name: "By Wisp" })).toBeChecked();
-
-    await user.click(screen.getByRole("radio", { name: "By model" }));
-    const models = screen.getByRole("table", { name: "Token usage and estimated USD by model" });
+    const models = await screen.findByRole("table", { name: "Token usage and estimated USD by model" });
     const rows = within(models)
       .getAllByRole("row")
       .map((row) => row.querySelector("th")?.textContent);
     expect(rows).toEqual([
       "Model",
-      "claude-sonnet-5-51 turn · 1 Wisp",
-      "gpt-oss-120b1 turn · 2 Wisps",
-      "Context summariessummaries of long conversations · 1 Wisp",
+      "claude-sonnet-5-51 turn",
+      "gpt-oss-120b1 turn",
+      "Context summariessummaries of long conversations",
       "All models",
     ]);
 
@@ -115,18 +111,6 @@ describe("UsageSettingsSection", () => {
     expect(within(models).getAllByRole("row")).toHaveLength(2);
     expect(within(models).getByText("$0.30")).toBeVisible();
     expect(screen.getAllByText("$0.30")).toHaveLength(2);
-
-    await user.click(screen.getByRole("radio", { name: "By Wisp" }));
-    const wisps = screen.getByRole("table", { name: "Token usage and estimated USD by Wisp for gpt-oss-120b" });
-    expect(within(wisps).getByText("Research Wisp")).toBeVisible();
-    expect(within(wisps).getByText("Inbox Wisp")).toBeVisible();
-    expect(within(wisps).getByText("$0.20")).toBeVisible();
-
-    await user.click(screen.getByRole("combobox", { name: "Model" }));
-    await user.click(await screen.findByRole("option", { name: "claude-sonnet-5-5" }));
-    // A Wisp that never used the model is left out.
-    expect(screen.queryByText("Inbox Wisp")).not.toBeInTheDocument();
-    expect(screen.getAllByText("$0.50")[0]).toBeVisible();
   });
 
   it("stays by Wisp, without a model filter, for a server that does not split by model", async () => {
@@ -174,8 +158,8 @@ describe("UsageSettingsSection", () => {
     expect(screen.queryByText("Loading token usage…")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
     resolveNext({ ok: true, value: { ...report, period: "7d", wisps: [] } });
-    expect(await screen.findByText(/No Wisps yet/)).toBeVisible();
-    expect(screen.getByText(/No Wisps yet/).closest("[aria-busy]")).toBeNull();
+    expect(await screen.findByText(/No usage yet/)).toBeVisible();
+    expect(screen.getByText(/No usage yet/).closest("[aria-busy]")).toBeNull();
   });
 
   it("ignores a stale response when the period changes", async () => {
@@ -193,7 +177,7 @@ describe("UsageSettingsSection", () => {
     const user = userEvent.setup();
     render(<UsageSettingsSection />);
     await user.click(screen.getByRole("radio", { name: "All history" }));
-    expect(await screen.findByText(/No Wisps yet/)).toBeVisible();
+    expect(await screen.findByText(/No usage yet/)).toBeVisible();
     resolveFirst({ ok: true, value: report });
     await waitFor(() => expect(screen.queryByText("Research Wisp")).not.toBeInTheDocument());
   });
@@ -251,11 +235,11 @@ describe("UsageSettingsSection", () => {
     expect(screen.getByText("<$0.01")).toBeVisible();
     expect(screen.getAllByText("12.4M")[0]).toBeVisible();
     expect(screen.getAllByText("12,400,000")[0]).toHaveClass("sr-only");
-    expect(screen.getByText(/1 Wisp has an unknown cost/)).toBeVisible();
+    expect(screen.getByText(/Some usage has an unknown cost/)).toBeVisible();
     // Savings known for two Wisps are a floor for the total.
     expect(screen.getByText("$1.00+")).toBeVisible();
     const names = screen.getAllByRole("rowheader").map((cell) => cell.textContent);
-    expect(names).toEqual(["Busy1 session", "Cheap1 session", "Unpriced1 session", "All Wisps"]);
+    expect(names).toEqual(["Busy1 session", "Cheap1 session", "Unpriced1 session", "Total"]);
   });
 
   it("sets the decision model apart from the Wisps, after them, with the decisions it made", async () => {
@@ -292,13 +276,12 @@ describe("UsageSettingsSection", () => {
     render(<UsageSettingsSection />);
 
     expect(await screen.findByText("Decision model")).toBeVisible();
-    // It cost more than the Wisp, yet comes after it, and the footer no longer calls everything Wisps.
+    // It cost more than the Wisp, yet comes after it.
     const names = screen.getAllByRole("rowheader").map((cell) => cell.textContent);
     expect(names).toEqual(["Research Wisp1 session", "Decision model7 decisions", "Total"]);
-    expect(screen.getByText(/1 Wisp with usage/)).toBeVisible();
   });
 
-  it("counts a Wisp and its background tasks as one Wisp", async () => {
+  it("aggregates background task sessions under models", async () => {
     const models = [modelRow("openrouter:x", "x", 500, 0.001)];
     const row = { sessions: 1, totals: usage(500, 0.001), models };
     const getUsageReport = vi.fn(async () => ({
@@ -316,12 +299,11 @@ describe("UsageSettingsSection", () => {
     Object.defineProperty(window, "wisp", { configurable: true, value: { getUsageReport } });
     render(<UsageSettingsSection />);
 
-    expect(await screen.findByText("Research Wisp — Background tasks")).toBeVisible();
-    expect(screen.getByText(/1 Wisp with usage/)).toBeVisible();
-    expect(screen.queryByText(/2 Wisps/)).toBeNull();
+    expect(await screen.findByText("2 sessions")).toBeVisible();
+    expect(screen.getAllByText("1K")[0]).toBeVisible();
   });
 
-  it("names the decision model apart when its cost is unknown", async () => {
+  it("says the cost is partial when the decision model's is unknown", async () => {
     const getUsageReport = vi.fn(async () => ({
       ok: true,
       value: {
@@ -342,9 +324,7 @@ describe("UsageSettingsSection", () => {
     Object.defineProperty(window, "wisp", { configurable: true, value: { getUsageReport } });
     render(<UsageSettingsSection />);
 
-    expect(
-      await screen.findByText("Cost covers priced usage only. The decision model has an unknown cost."),
-    ).toBeVisible();
+    expect(await screen.findByText("Cost covers priced usage only. Some usage has an unknown cost.")).toBeVisible();
     // A server that does not split usage by model still says what the row is for.
     expect(screen.getByText("Chooses who answers")).toBeVisible();
   });

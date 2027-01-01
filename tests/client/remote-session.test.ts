@@ -150,11 +150,12 @@ describe("RemoteSession", () => {
       selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
       apiKey: "test-key",
     });
-    await client.instance.call("createWisp", {
-      wisp: { id: "atlas", name: "Atlas", role: "", soul: "", appearance: DEFAULT_WISP_APPEARANCE },
-      notifyOnUpdatesEnabled: true,
-    });
-    await client.instance.call("sendMessage", { conversationId: "atlas", requestId: "r1", text: "Hi" });
+    const init = (await client.instance.call("initializeConversations", {})) as {
+      ok: true;
+      value: { chats: Record<string, unknown> };
+    };
+    const wispId = Object.keys(init.value.chats)[0]!;
+    await client.instance.call("sendMessage", { conversationId: wispId, requestId: "r1", text: "Hi" });
     await waitUntil(
       () =>
         client.events.some(
@@ -248,10 +249,12 @@ describe("RemoteSession", () => {
       selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
       apiKey: "test-key",
     });
-    await other.instance.call("createWisp", {
-      wisp: { id: "atlas", name: "Atlas", role: "", soul: "", appearance: DEFAULT_WISP_APPEARANCE },
-      notifyOnUpdatesEnabled: true,
-    });
+    const init = (await other.instance.call("initializeConversations", {})) as {
+      ok: true;
+      value: { chats: Record<string, unknown> };
+    };
+    const wispId = Object.keys(init.value.chats)[0]!;
+    await other.instance.call("updateWisp", { wispId, changes: { role: "Updated" } });
     release();
 
     await waitUntil(() => client.events.some(([type]) => type === "wispsChanged"), "the missed event");
@@ -346,7 +349,7 @@ describe("RemoteSession", () => {
   });
 
   it.each([
-    [1, /older Wisp server \(1\.0\.0\).*Update the server/],
+    [2, /older Wisp server \(1\.0\.0\).*Update the server/],
     [99, /newer Wisp server \(1\.0\.0\).*Update this app/],
   ])("refuses a server that speaks protocol %i", async (protocolVersion, message) => {
     const { server, directory } = await setup();
@@ -607,11 +610,8 @@ function flakyLink(baseUrl: string, directory: string) {
 const wispChanges = (client: ReturnType<typeof session>): number =>
   client.events.filter(([type]) => type === "wispsChanged").length;
 
-const createWisp = (client: ReturnType<typeof session>, id: string) =>
-  client.instance.call("createWisp", {
-    wisp: { id, name: id, role: "", soul: "", appearance: DEFAULT_WISP_APPEARANCE },
-    notifyOnUpdatesEnabled: true,
-  });
+const updateWispRole = (client: ReturnType<typeof session>, wispId: string, role: string) =>
+  client.instance.call("updateWisp", { wispId, changes: { role } });
 
 describe("RemoteSession after the device wakes", () => {
   it("retries at once instead of waiting out the delay", async () => {
@@ -645,19 +645,24 @@ describe("RemoteSession after the device wakes", () => {
       selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
       apiKey: "test-key",
     });
+    const init = (await other.instance.call("initializeConversations", {})) as {
+      ok: true;
+      value: { chats: Record<string, unknown> };
+    };
+    const wispId = Object.keys(init.value.chats)[0]!;
     client.instance.start();
     await waitUntil(() => client.phase() === "connected", "the connection");
 
     // An event arrives while it checks: the stream is alive and stays.
     client.instance.check();
-    await createWisp(other, "atlas");
+    await updateWispRole(other, wispId, "First");
     await waitUntil(() => wispChanges(client) === 1, "the event");
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(link.streams).toBe(1);
 
     // The stream looks open, but nothing reaches this device anymore.
     freeze();
-    await createWisp(other, "nova");
+    await updateWispRole(other, wispId, "Second");
     client.instance.check();
     await waitUntil(() => wispChanges(client) === 2, "the missed event");
     expect(link.streams).toBe(2);

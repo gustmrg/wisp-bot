@@ -341,23 +341,14 @@ describe("WhatsAppChatBridge", () => {
         selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" },
         apiKey: "fake-key",
       });
-      await runtime.conversations.initialize();
-      await runtime.conversations.createWisp(
-        {
-          id: "atlas",
-          name: "Atlas",
-          role: "Assistant",
-          soul: "",
-          appearance: DEFAULT_WISP_APPEARANCE,
-        },
-        { notifyOnUpdatesEnabled: true },
-      );
+      const initialized = await runtime.conversations.initialize();
+      const conversationId = Object.keys(initialized.chats)[0]!;
       await runtime.reapplySavedModel();
 
-      await runtime.whatsapp.saveAllowlist({ conversationId: "atlas", allowedUsers: ["+55 11 98888-1234"] });
-      await runtime.whatsapp.startPairing({ conversationId: "atlas", method: "qr" });
+      await runtime.whatsapp.saveAllowlist({ conversationId, allowedUsers: ["+55 11 98888-1234"] });
+      await runtime.whatsapp.startPairing({ conversationId, method: "qr" });
       emitConnection?.({ connection: "open", phoneNumber: "5511900001111", accountName: "Atlas Bot" });
-      await vi.waitFor(async () => expect((await runtime.whatsapp.getChannel("atlas")).phase).toBe("connected"));
+      await vi.waitFor(async () => expect((await runtime.whatsapp.getChannel(conversationId)).phase).toBe("connected"));
 
       emitMessage?.({
         messageId: "in-1",
@@ -373,7 +364,7 @@ describe("WhatsAppChatBridge", () => {
       expect(sentTexts[0]!.chatId).toBe("5511988881234@s.whatsapp.net");
       expect(sentTexts[0]!.text.length).toBeGreaterThan(0);
 
-      const page = await runtime.conversations.getMessagePage({ conversationId: "atlas", page: "latest", limit: 20 });
+      const page = await runtime.conversations.getMessagePage({ conversationId, page: "latest", limit: 20 });
       expect(page.messages.some((m) => m.type === "outgoing" && m.text === "Hello from WhatsApp!")).toBe(true);
       expect(page.messages.some((m) => m.type === "incoming" && m.status === "complete")).toBe(true);
     } finally {

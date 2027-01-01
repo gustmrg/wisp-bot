@@ -63,7 +63,7 @@ With [Tailscale Funnel](https://tailscale.com/kb/1223/funnel):
 3. Give the other system `https://<machine>.<tailnet>.ts.net:8443/hooks/<id>`.
 4. To stop, run `tailscale funnel --https=8443 off`.
 
-Use a port other than 443. Funnel makes everything on its port public, and port 443 is where [remote access](remote-server.md#remote-access-to-this-computer) serves the Wisps themselves.
+Use a port other than 443. Funnel makes everything on its port public, and port 443 is where [remote access](remote-server.md#remote-access-to-this-computer) serves the Wisp itself.
 
 With a reverse proxy, forward one HTTPS host to the port. In Caddy:
 
@@ -99,7 +99,7 @@ The first three do not apply to webhooks, which have [their own limits](#send-a-
 
 ## Managing triggers
 
-**Settings → Automations** lists every Wisp's triggers, grouped by Wisp, with the source, check interval, last check status, pending count, last run outcome, and recent runs (last 50 kept). A webhook shows its address, secret, and latest deliveries instead of an interval. From there you can:
+**Settings → Automations** lists your Wisp's triggers, with the source, check interval, last check status, pending count, last run outcome, and recent runs (last 50 kept). A webhook shows its address, secret, and latest deliveries instead of an interval. From there you can:
 
 - **Check now** to run a deterministic check immediately.
 - **Pause** or **Resume** the trigger.
@@ -124,4 +124,4 @@ Each Wisp's **Automations** settings section also lists its triggers at a glance
 - If the plugin is disabled, its OAuth sign-in expires, or the Wisp's plugin grant is revoked, the trigger pauses immediately and posts a notice.
 - After 3 consecutive event run failures, the trigger pauses and posts a notice.
 
-Triggers are not available in [circles](circles.md). Both Pi and [Claude Code](models.md#claude-code) Wisps support triggers.
+Both Pi and [Claude Code](models.md#claude-code) support triggers.

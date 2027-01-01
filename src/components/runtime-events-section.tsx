@@ -151,7 +151,7 @@ export function RuntimeEventsSection({ conversationId, active = true }: { conver
           <SettingsRowCopy>
             <SettingsRowTitle>Record runtime events</SettingsRowTitle>
             <SettingsRowDescription>
-              For debugging: saves the raw events of this conversation's runtime to a file where its Wisps run, until
+              For debugging: saves the raw events of this conversation's runtime to a file where your Wisp runs, until
               you clear them
             </SettingsRowDescription>
           </SettingsRowCopy>
@@ -199,7 +199,7 @@ export function RuntimeEventsSection({ conversationId, active = true }: { conver
           </div>
           {saved ? (
             <p role="status" className="m-0 text-xs text-dim">
-              Saved to <span className="font-mono">{saved}</span>. Ask a Wisp here to read it.
+              Saved to <span className="font-mono">{saved}</span>. Ask your Wisp to read it.
             </p>
           ) : null}
           {events.length ? (

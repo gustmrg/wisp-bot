@@ -11,11 +11,6 @@ describe("normalizePreferences", () => {
     }
   });
 
-  it("keeps a known conversation order and falls back to latest activity", () => {
-    expect(normalizePreferences({ chatListOrder: "created" }).chatListOrder).toBe("created");
-    expect(normalizePreferences({ chatListOrder: "alphabetical" }).chatListOrder).toBe("recent");
-  });
-
   it("keeps a voice fallback that names a provider and one of its models", () => {
     const voiceFallback = { providerId: "openai", modelId: "whisper-1" };
     expect(normalizePreferences({ voiceFallback }).voiceFallback).toEqual(voiceFallback);
@@ -92,25 +87,11 @@ describe("normalizePreferences", () => {
     expect(normalizePreferences({}).replyPace).toBe("smooth");
   });
 
-  it("remembers whether the sidebar is collapsed", () => {
-    expect(normalizePreferences({ sidebarCollapsed: true }).sidebarCollapsed).toBe(true);
-    expect(normalizePreferences({ sidebarCollapsed: "yes" }).sidebarCollapsed).toBe(false);
-    expect(normalizePreferences({}).sidebarCollapsed).toBe(false);
-  });
-
-  it("shows environments unless turned off, whatever the old names-only setting was", () => {
-    expect(normalizePreferences({}).showEnvironments).toBe(true);
-    expect(normalizePreferences({ environmentNames: false }).showEnvironments).toBe(true);
-    expect(normalizePreferences({ showEnvironments: false }).showEnvironments).toBe(false);
-  });
-
   it("keeps saved panel widths within each panel's bounds", () => {
-    expect(normalizePreferences({ sidebarWidth: 312.4, detailsWidth: 9000 })).toMatchObject({
-      sidebarWidth: 312,
+    expect(normalizePreferences({ detailsWidth: 9000 })).toMatchObject({
       detailsWidth: 480,
     });
-    expect(normalizePreferences({ sidebarWidth: 10, detailsWidth: "wide" })).toMatchObject({
-      sidebarWidth: 220,
+    expect(normalizePreferences({ detailsWidth: "wide" })).toMatchObject({
       detailsWidth: 400,
     });
   });

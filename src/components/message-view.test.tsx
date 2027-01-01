@@ -122,9 +122,9 @@ describe("MessageView", () => {
     const { container } = render(
       <MessageView message={{ id: "files", type: "outgoing", text, status: "complete" }} fileMentions />,
     );
-    expect(screen.getByTitle("docs/plan.md in the workspace")).toHaveTextContent("@docs/plan.md");
-    expect(screen.getByTitle("inbox/meeting notes.md in the workspace")).toHaveTextContent('@"inbox/meeting notes.md"');
-    expect(container.querySelectorAll("[title$='in the workspace']")).toHaveLength(2);
+    expect(screen.getByTitle("docs/plan.md")).toHaveTextContent("@docs/plan.md");
+    expect(screen.getByTitle("inbox/meeting notes.md")).toHaveTextContent('@"inbox/meeting notes.md"');
+    expect(container.querySelectorAll("[title]")).toHaveLength(2);
     expect(container).toHaveTextContent(text, { normalizeWhitespace: false });
   });
 

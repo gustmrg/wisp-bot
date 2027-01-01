@@ -1,4 +1,3 @@
-import { useScreenActions } from "@/features/connections/active-connection";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileUpIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
 
@@ -6,19 +5,22 @@ import type { SkillView } from "../../shared/skills";
 
 /** Same bound the backend applies to a whole SKILL.md. */
 const MAX_SKILL_FILE_BYTES = 64 * 1024;
+import { useSettingsScreenActions } from "@/components/settings/settings-environment-selector";
 import { ConfirmAction, SettingsActions } from "@/components/settings/settings-primitives";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { FormStatus } from "@/components/ui/form-status";
+import { useWispApi } from "@/lib/environment-api";
 
-/** The Skills section of a Wisp's settings. */
+/** The Wisp's saved procedures, in Settings → Profile & memory. */
 export function WispSkillSettings({ conversationId }: { conversationId: string }) {
   return <SkillPanel key={conversationId} conversationId={conversationId} />;
 }
 
 function SkillPanel({ conversationId }: { conversationId: string }) {
   // Opening a folder needs this computer's file manager and the Wisp's files on this computer.
-  const screenActions = useScreenActions();
+  const screenActions = useSettingsScreenActions();
+  const api = useWispApi();
   const [skills, setSkills] = useState<ReadonlyArray<SkillView> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -28,7 +30,7 @@ function SkillPanel({ conversationId }: { conversationId: string }) {
 
   const load = useCallback(async () => {
     try {
-      const result = await window.wisp.listSkills({ conversationId });
+      const result = await api.listSkills({ conversationId });
       if (result.ok) {
         setSkills(result.value);
         setError("");
@@ -36,12 +38,12 @@ function SkillPanel({ conversationId }: { conversationId: string }) {
     } catch {
       setError("Could not load skills.");
     }
-  }, [conversationId]);
+  }, [api, conversationId]);
 
   useEffect(() => {
     void load();
     // A skill the Wisp just saved shows up without reopening settings.
-    return window.wisp.subscribeToAgentEvents((event) => {
+    return api.subscribeToAgentEvents((event) => {
       if (
         event.conversationId === conversationId &&
         event.type === "turn_item" &&
@@ -51,13 +53,13 @@ function SkillPanel({ conversationId }: { conversationId: string }) {
         void load();
       }
     });
-  }, [conversationId, load]);
+  }, [api, conversationId, load]);
 
   async function remove(name: string) {
     setBusy(true);
     setError("");
     try {
-      const result = await window.wisp.deleteSkill({ conversationId, name });
+      const result = await api.deleteSkill({ conversationId, name });
       if (result.ok) setSkills(result.value);
       else setError(result.error.message);
     } catch {
@@ -88,7 +90,7 @@ function SkillPanel({ conversationId }: { conversationId: string }) {
     setBusy(true);
     setError("");
     try {
-      const result = await window.wisp.importSkill({ conversationId, contents, ...(replace ? { replace } : {}) });
+      const result = await api.importSkill({ conversationId, contents, ...(replace ? { replace } : {}) });
       if (result.ok) {
         setSkills(result.value);
         setPendingImport(null);
@@ -108,7 +110,7 @@ function SkillPanel({ conversationId }: { conversationId: string }) {
   async function openFolder() {
     setError("");
     try {
-      const result = await window.wisp.openSkillsFolder({ conversationId });
+      const result = await api.openSkillsFolder({ conversationId });
       if (!result.ok) setError(result.error.message);
     } catch {
       setError("Could not open the folder.");

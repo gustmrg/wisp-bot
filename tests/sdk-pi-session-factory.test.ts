@@ -120,6 +120,7 @@ describe("SdkPiSessionFactory", () => {
       "search_history",
       "use_skill",
       "save_skill",
+      "request_directory_access",
     ]);
     sdk.session.setActiveToolsByName.mockReset();
     sdk.loaderOptions.length = 0;
@@ -182,6 +183,7 @@ describe("SdkPiSessionFactory", () => {
           "use_skill",
           "save_skill",
           "save_memory",
+          "request_directory_access",
         ],
         excludeTools: ["bash", "powershell"],
         thinkingLevel: "off",
@@ -206,6 +208,7 @@ describe("SdkPiSessionFactory", () => {
       "use_skill",
       "save_skill",
       "save_memory",
+      "request_directory_access",
     ]);
     expect(sdk.loaderOptions[0]).toEqual(
       expect.objectContaining({
@@ -243,7 +246,9 @@ describe("SdkPiSessionFactory", () => {
     expect(prompt).toContain("without confusing access limits with a lack of expertise");
     expect(prompt).toContain("must not weaken or override any rule in this section");
     expect(prompt).not.toContain("Description:");
-    expect(prompt).toContain("You can read, create, and edit files inside this Wisp's workspace.");
+    expect(prompt).toContain(
+      "You can read, create, and edit files inside this Wisp's workspace and any authorized project folders.",
+    );
     expect(prompt).toContain("must not execute shell commands");
     expect(prompt).toContain("first write one short sentence in the user's language");
     expect(prompt).toContain("Apart from that sentence, return only the final answer");
@@ -994,6 +999,7 @@ describe("SdkPiSessionFactory", () => {
       "use_skill",
       "save_skill",
       "save_memory",
+      "request_directory_access",
     ];
     expect(sdk.createAgentSession).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1097,65 +1103,6 @@ describe("SdkPiSessionFactory", () => {
     const prompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
     expect(prompt).toContain("action=sign_in");
     expect(prompt).not.toContain("Enter credentials");
-  });
-
-  it("tells a circle's member what it shares when it runs commands there, and that it cannot when it does not", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-pi-circle-commands-"));
-    const context = {
-      conversationId: "crew",
-      sessionId: "builder",
-      name: "Builder",
-      wispId: "builder",
-      role: "Developer",
-      soul: "Build things.",
-      workspaceDirectory: directory,
-      sessionDirectory: directory,
-      configDirectory: path.join(directory, "config"),
-      circle: { name: "Crew", description: "", members: [{ id: "builder", name: "Builder", role: "Developer" }] },
-    };
-    const runtime = {
-      hasConfiguredAuth: () => true,
-      getModel: () => ({ provider: "provider", id: "model" }),
-    } as unknown as ModelRuntimeLike;
-    const promptWith = async (tools: string[], commandsOff?: CommandsOff[]) => {
-      const pluginTools: PluginToolSource = {
-        getTools: vi.fn(() => tools.map(toolDefinition)) as PluginToolSource["getTools"],
-        getActiveToolNames: vi.fn(async () => tools),
-      };
-      const source = toToolSource(pluginTools);
-      const withReasons: IntegrationToolSource = {
-        getSnapshot: async (scope) => ({
-          ...(await source.getSnapshot(scope)),
-          ...(commandsOff ? { commandsOff } : {}),
-        }),
-      };
-      await new SdkPiSessionFactory(runtime, undefined, withReasons).create(context, {
-        providerId: "provider",
-        modelId: "model",
-      });
-      return (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
-    };
-
-    const running = await promptWith(["run_command"]);
-    expect(running).toContain("Run commands only with run_command");
-    expect(running).toContain("look for a clone before cloning a repository");
-    expect(running).toContain("Scheduled jobs are not available in a circle");
-    expect(running).not.toContain("Commands and scheduled jobs are not available");
-
-    const notRunning = await promptWith([]);
-    expect(notRunning).toContain("must not execute shell commands");
-    expect(notRunning).toContain("Commands and scheduled jobs are not available to you in this circle");
-    expect(notRunning).not.toContain("look for a clone");
-
-    const circleOff = await promptWith([], ["circle"]);
-    expect(circleOff).toContain("the circle's Run commands setting is off");
-    expect(circleOff).toContain("say so in your first reply, before starting any of the work");
-    expect(circleOff).toContain("offer to do the work in your own conversation");
-    expect(circleOff).not.toContain("Commands and scheduled jobs are not available");
-
-    const bothOff = await promptWith([], ["circle", "wisp"]);
-    expect(bothOff).toContain("your own Run commands setting is off");
-    expect(bothOff).not.toContain("offer to do the work in your own conversation");
   });
 
   it("opens a job run apart from the conversation, with only the job's tools and skills", async () => {
@@ -1397,79 +1344,6 @@ describe("SdkPiSessionFactory", () => {
     const worker = sdk.session.setActiveToolsByName.mock.calls.at(-1)?.[0];
     expect(worker).toContain("write");
     expect(worker).not.toContain("start_task");
-    // A job delivers to the Wisp's own conversation, so a circle has no job tools.
-    await factory.create(
-      {
-        ...context,
-        conversationId: "crew",
-        circle: {
-          name: "Crew",
-          description: "Ship the launch",
-          members: [
-            { id: "lead", name: "Lead", role: "Planning" },
-            { id: context.wispId, name: context.name, role: "" },
-          ],
-        },
-      },
-      { providerId: "provider", modelId: "model" },
-    );
-    const circleOptions = sdk.createAgentSession.mock.calls.at(-1)?.[0] as { customTools: { name: string }[] };
-    expect(circleOptions.customTools.map(({ name }) => name)).not.toContain("schedule_job");
-    const circlePrompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
-    expect(circlePrompt).not.toContain("## Jobs");
-    expect(circlePrompt).toContain(
-      [
-        "## Circle",
-        'You are in a circle named "Crew": a conversation between the user and several Wisps.',
-        `The circle's purpose, as the user wrote it: "Ship the launch"`,
-        "Its members, in order:",
-        "- Lead (Planning)",
-        `- ${context.name} — you`,
-      ].join("\n"),
-    );
-    expect(circlePrompt).toContain("Write only your own reply, in your own voice.");
-    expect(circlePrompt).toContain("To hand the task to another member, mention it with @ and its name in your reply");
-    expect(circlePrompt).toContain("Hand a task over only when it is another member's role and you cannot do it well");
-  });
-
-  it("offers the Wisp tools in the conversation only, never in a job's runs", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "wisp-pi-wisp-tools-"));
-    const context: ConversationAgentContext = {
-      conversationId: "chief",
-      sessionId: "chief-session",
-      name: "Chief",
-      wispId: "chief",
-      role: "Team builder",
-      soul: "Build the team.",
-      workspaceDirectory: directory,
-      sessionDirectory: directory,
-      configDirectory: path.join(directory, "config"),
-    };
-    const runtime = {
-      hasConfiguredAuth: () => true,
-      getModel: () => ({ provider: "provider", id: "model" }),
-    } as unknown as ModelRuntimeLike;
-    const host = { list: vi.fn(() => []), create: vi.fn(), update: vi.fn(), delete: vi.fn(), settings: vi.fn() };
-    const factory = new SdkPiSessionFactory(runtime, undefined, undefined, undefined, undefined, undefined, host);
-    const wispTools = ["list_wisps", "create_wisp", "update_wisp", "delete_wisp"];
-
-    await factory.create(context, { providerId: "provider", modelId: "model" });
-    const options = sdk.createAgentSession.mock.calls.at(-1)?.[0] as { customTools: { name: string }[] };
-    expect(options.customTools.map(({ name }) => name)).toEqual(expect.arrayContaining(wispTools));
-    expect(sdk.session.setActiveToolsByName.mock.calls.at(-1)?.[0]).toEqual(expect.arrayContaining(wispTools));
-    const prompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
-    expect(prompt).toContain("## Wisps");
-
-    await factory.createJobSession(
-      context,
-      { providerId: "provider", modelId: "model" },
-      { runId: "run-1", runDirectory: directory, tools: wispTools, skills: [], runTools: [], memory: false },
-    );
-    const runOptions = sdk.createAgentSession.mock.calls.at(-1)?.[0] as { customTools: { name: string }[] };
-    expect(runOptions.customTools.map(({ name }) => name)).not.toContain("create_wisp");
-    expect(sdk.session.setActiveToolsByName).toHaveBeenLastCalledWith([]);
-    const runPrompt = (sdk.loaderOptions.at(-1) as { systemPromptOverride: () => string }).systemPromptOverride();
-    expect(runPrompt).not.toContain("## Wisps");
   });
 
   it("rejects missing credentials and unavailable models without selecting a fallback", () => {
@@ -1704,7 +1578,7 @@ describe("SdkPiSessionFactory", () => {
     const result = await (await wrapped(models["anthropic/claude"] as { provider: string; id: string })).result();
 
     expect(result).toMatchObject({ provider: "openrouter", stopReason: "stop" });
-    expect(getFallbackModel).toHaveBeenCalledWith("one");
+    expect(getFallbackModel).toHaveBeenCalledOnce();
     expect(events).toContainEqual({ type: "model_fallback", model: "Backup" });
     // The fallback's request is shaped for OpenRouter even though the session's model is Anthropic's.
     expect(providerRequests).toEqual([

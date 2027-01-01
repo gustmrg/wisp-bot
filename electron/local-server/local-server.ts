@@ -171,7 +171,7 @@ export class ChildProcessLocalServer implements LocalServer {
     const ready = new Promise<RunningLocalServer>((resolve, reject) => {
       const timer = setTimeout(() => {
         kill();
-        reject(new Error("Wisps on this computer took too long to start."));
+        reject(new Error("Your Wisp on this computer took too long to start."));
       }, START_TIMEOUT_MS);
       const lines = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY });
       lines.on("line", (line) => {
@@ -221,15 +221,15 @@ export class ChildProcessLocalServer implements LocalServer {
           .pop()
           ?.replace(/^Wisp server could not start: /, "");
         const message = reason
-          ? `Wisps on this computer could not start: ${reason}`
-          : "Wisps on this computer stopped.";
+          ? `Your Wisp on this computer could not start: ${reason}`
+          : "Your Wisp on this computer stopped.";
         reject(newerData ? new LocalServerDataError(message) : new Error(message));
       });
     });
     void exited.then(() => {
       for (const [id, pending] of this.pendingAdmin) {
         this.pendingAdmin.delete(id);
-        pending.reject(new Error("Wisps on this computer stopped."));
+        pending.reject(new Error("Your Wisp on this computer stopped."));
       }
       if (child.exitCode !== 0)
         options.logger.warn("local_server_exited", { code: child.exitCode, signal: child.signalCode });
@@ -240,7 +240,7 @@ export class ChildProcessLocalServer implements LocalServer {
 
   async startFresh(): Promise<void> {
     const file = this.unreadableData;
-    if (!file) throw new Error("Wisps on this computer have no data to set aside.");
+    if (!file) throw new Error("Your Wisp on this computer has no data to set aside.");
     await this.stop();
     const setAside = `${file}.set-aside-${new Date().toISOString().replace(/[:.]/g, "-")}`;
     await rename(file, setAside);
@@ -260,7 +260,7 @@ export class ChildProcessLocalServer implements LocalServer {
 
   async admin(command: AdminCommand): Promise<unknown> {
     const running = this.running;
-    if (!running) throw new Error("Wisps on this computer are not running.");
+    if (!running) throw new Error("Your Wisp on this computer is not running.");
     await running.ready;
     return this.send(running.child, command);
   }
@@ -270,7 +270,7 @@ export class ChildProcessLocalServer implements LocalServer {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingAdmin.delete(id);
-        reject(new Error("Wisps on this computer did not answer."));
+        reject(new Error("Your Wisp on this computer did not answer."));
       }, ADMIN_TIMEOUT_MS);
       this.pendingAdmin.set(id, {
         resolve: (value) => {

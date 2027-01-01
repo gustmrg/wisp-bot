@@ -30,14 +30,17 @@ import {
 import { CLAUDE_CODE_PROVIDER, claudeCodeUnavailableMessage } from "../../shared/claude-code";
 
 interface ModelSettingsSectionProps {
+  /** The Wisp's conversation, to warn about a model it does not fit in; undefined while it loads. */
+  wispConversationId?: string;
   onOpenProviders: () => void;
 }
 
 /** Chooses which model does what. The providers those models come from are connected under Providers. */
-function ModelSettingsSection({ onOpenProviders }: ModelSettingsSectionProps) {
+function ModelSettingsSection({ wispConversationId, onOpenProviders }: ModelSettingsSectionProps) {
   const api = useWispApi();
   const [view, setView] = useState<AiSettingsView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const contextTokens = useContextTokens(wispConversationId);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,7 +69,7 @@ function ModelSettingsSection({ onOpenProviders }: ModelSettingsSectionProps) {
         AI Model
       </SettingsPanelTitle>
       <p className="mb-[22px] text-dim text-xs leading-relaxed">
-        The default model for Wisps without their own. Models come from your connected{" "}
+        The model your Wisp answers with. Models come from your connected{" "}
         <Button variant="link" size="xs" type="button" className="h-auto p-0" onClick={onOpenProviders}>
           providers
         </Button>
@@ -82,7 +85,7 @@ function ModelSettingsSection({ onOpenProviders }: ModelSettingsSectionProps) {
       {!view && !error ? <p className="text-dim text-sm">Loading models…</p> : null}
       {view ? (
         <div className="animate-panel-in">
-          <DefaultModelSettings view={view} onViewChange={setView} />
+          <DefaultModelSettings view={view} contextTokens={contextTokens} onViewChange={setView} />
           <FallbackModelSettings view={view} onViewChange={setView} />
           <AuxiliaryModelSettings view={view} onViewChange={setView} />
         </div>
@@ -92,12 +95,34 @@ function ModelSettingsSection({ onOpenProviders }: ModelSettingsSectionProps) {
   );
 }
 
-/** Chooses the model Wisps follow unless they have their own. Saves on change, like the pickers below it. */
+/** How large the Wisp's conversation is now, or null when unknown. */
+function useContextTokens(conversationId: string | undefined): number | null {
+  const api = useWispApi();
+  const [tokens, setTokens] = useState<number | null>(null);
+  useEffect(() => {
+    if (!conversationId) return;
+    let cancelled = false;
+    void api
+      .manageContext({ conversationId, command: { action: "get" } })
+      .then((result) => {
+        if (!cancelled && result.ok) setTokens(result.value.tokens);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [api, conversationId]);
+  return tokens;
+}
+
+/** Chooses the model the Wisp answers with. Saves on change, like the pickers below it. */
 function DefaultModelSettings({
   view,
+  contextTokens,
   onViewChange,
 }: {
   view: AiSettingsView;
+  contextTokens: number | null;
   onViewChange: (view: AiSettingsView) => void;
 }) {
   const api = useWispApi();
@@ -110,7 +135,16 @@ function DefaultModelSettings({
 
   useEffect(() => setMaxOutputTokens(savedMaxOutputTokens), [savedMaxOutputTokens]);
 
-  const options = modelOptions(view);
+  const tooSmall = (choice: ModelSelection) => {
+    const contextWindow = catalogModel(view, choice)?.contextWindow;
+    return Boolean(contextTokens && contextWindow && contextWindow < contextTokens);
+  };
+  // Said before choosing, since the switch takes effect at once.
+  const options = modelOptions(view).map((option) =>
+    tooSmall(parseModelOptionValue(option.value))
+      ? { ...option, description: `${option.description} · Too small for this conversation` }
+      : option,
+  );
   if (selection && !options.some(({ value }) => value === modelOptionValue(selection))) {
     options.push(unavailableModelOption(view, selection));
   }
@@ -161,7 +195,7 @@ function DefaultModelSettings({
           <SettingsRowCopy>
             <SettingsRowTitle htmlFor="ai-model">Default model</SettingsRowTitle>
             {selection ? null : (
-              <SettingsRowDescription>Wisps can't respond until you choose one.</SettingsRowDescription>
+              <SettingsRowDescription>Your Wisp can't respond until you choose one.</SettingsRowDescription>
             )}
             {selection?.providerId === CLAUDE_CODE_PROVIDER && view.claudeCode && view.claudeCode.state !== "ready" ? (
               <SettingsRowDescription>
@@ -169,6 +203,12 @@ function DefaultModelSettings({
               </SettingsRowDescription>
             ) : null}
             {model && !model.input.includes("image") ? <NoImageInputNote /> : null}
+            {selection && tooSmall(selection) ? (
+              <span role="alert" className="text-xs leading-relaxed text-warning">
+                Your conversation is larger than this model's context window. Summarize it or start a new topic in Wisp
+                settings → Conversation.
+              </span>
+            ) : null}
             {error ? (
               <span role="alert" className="text-xs leading-relaxed text-destructive">
                 {error}

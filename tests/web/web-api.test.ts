@@ -110,8 +110,10 @@ describe("browser WispApi", () => {
       scopedEvents.push({ connectionId: event.connectionId, type: event.type }),
     );
     await api.saveAiSettings({ selection: { providerId: "openrouter", modelId: "openai/gpt-oss-120b" }, apiKey: "sk" });
-    expect(await api.createWisp({ wisp: atlas, notifyOnUpdatesEnabled: true })).toMatchObject({ ok: true });
-    await api.sendMessage({ conversationId: "atlas", requestId: "r1", text: "Hi" });
+    const initialized = await api.initializeConversations();
+    expect(initialized).toMatchObject({ ok: true });
+    const wispId = initialized.ok ? Object.keys(initialized.value.chats)[0]! : "";
+    await api.sendMessage({ conversationId: wispId, requestId: "r1", text: "Hi" });
     await until(() => events.includes("assistant_message_completed"), "the reply");
     expect(scopedEvents.some((event) => event.connectionId === "server" && event.type === "agentEvent")).toBe(true);
 
@@ -134,20 +136,20 @@ describe("browser WispApi", () => {
     expect(await api.checkForUpdates()).toMatchObject({ ok: false, error: { code: "unsupported" } });
     expect(await api.saveConnection({ kind: "url", name: "x", url: "https://x" })).toMatchObject({ ok: false });
     expect(await api.connectEnvironment({ id: "server" })).toMatchObject({ ok: false, error: { code: "unsupported" } });
-    expect(await api.openWorkspaceFolder({ conversationId: "atlas" })).toMatchObject({
+    expect(await api.openWorkspaceFolder({ conversationId: wispId })).toMatchObject({
       ok: false,
       error: { code: "unsupported" },
     });
 
     // Attached files travel from the browser to the Wisp's workspace on the server.
-    expect(await api.attachWorkspaceFiles({ conversationId: "atlas" })).toMatchObject({
+    expect(await api.attachWorkspaceFiles({ conversationId: wispId })).toMatchObject({
       ok: true,
       value: { files: [], workspace: { usedBytes: 0 } },
     });
     picks.push(new File(["hello"], "notes.txt"), new File(["a,b"], "notes.txt"));
     const progress: AttachWorkspaceFilesProgress[] = [];
     expect(
-      await api.attachWorkspaceFiles({ conversationId: "atlas" }, { onProgress: (step) => progress.push(step) }),
+      await api.attachWorkspaceFiles({ conversationId: wispId }, { onProgress: (step) => progress.push(step) }),
     ).toEqual({
       ok: true,
       value: {
@@ -167,7 +169,7 @@ describe("browser WispApi", () => {
     picks.push(new File(["unused"], "unused.txt"));
     expect(
       await api.attachWorkspaceFiles({
-        conversationId: "atlas",
+        conversationId: wispId,
         files: [{ name: "photo.png", content: new Uint8Array([1, 2, 3]) }],
       }),
     ).toMatchObject({ ok: true, value: { files: [{ name: "photo.png", path: "inbox/photo.png", size: 3 }] } });
@@ -177,22 +179,22 @@ describe("browser WispApi", () => {
     const cancel = new AbortController();
     expect(
       await api.attachWorkspaceFiles(
-        { conversationId: "atlas" },
+        { conversationId: wispId },
         { signal: cancel.signal, onProgress: (step) => step.phase === "checking" && cancel.abort() },
       ),
     ).toMatchObject({ ok: false, error: { code: "aborted" } });
-    expect(await api.getWorkspace({ conversationId: "atlas" })).toMatchObject({
+    expect(await api.getWorkspace({ conversationId: wispId })).toMatchObject({
       ok: true,
-      value: { unlimited: true, projectDirectory: null },
+      value: { unlimited: true, projects: [] },
     });
-    const uploaded = await api.searchWorkspaceFiles({ conversationId: "atlas", query: "" });
+    const uploaded = await api.searchWorkspaceFiles({ conversationId: wispId, query: "" });
     expect(uploaded.ok && [...uploaded.value.paths].sort()).toEqual([
       "inbox/notes (2).txt",
       "inbox/notes.txt",
       "inbox/photo.png",
     ]);
     // A cookie alone cannot send files: a cross-site form could.
-    const forged = await browser.fetch(`${server.url}/api/v1/workspace-files?conversationId=atlas&name=x.txt`, {
+    const forged = await browser.fetch(`${server.url}/api/v1/workspace-files?conversationId=${wispId}&name=x.txt`, {
       method: "POST",
       body: "x",
     });
@@ -349,11 +351,17 @@ describe("browser WispApi", () => {
     const unsubscribe = api.subscribeToConnectionEvents((event) =>
       scopedEvents.push({ connectionId: event.connectionId, type: event.type }),
     );
+    const init = await api.invokeConnectionOperation({
+      connectionId: "server",
+      operation: "initializeConversations",
+    });
+    expect(init).toMatchObject({ ok: true });
+    const wispId = init.ok ? Object.keys((init.value as { chats: Record<string, unknown> }).chats)[0]! : "";
     expect(
       await api.invokeConnectionOperation({
         connectionId: "server",
-        operation: "createWisp",
-        payload: { wisp: atlas, notifyOnUpdatesEnabled: true },
+        operation: "updateWisp",
+        payload: { wispId, changes: { role: "Helper" } },
       }),
     ).toMatchObject({ ok: true });
     await until(

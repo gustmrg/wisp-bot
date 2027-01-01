@@ -10,8 +10,6 @@ import { isContextPolicy, type ContextRequest } from "../shared/context-policy.j
 import {
   isThinkingLevel,
   type UsageReportRequest,
-  type ApplyFallbackModelRequest,
-  type ApplyModelRequest,
   type ConversationRequest,
   type FinishProviderSignInRequest,
   type GetAiSettingsRequest,
@@ -101,25 +99,19 @@ import type {
 import { MAX_FILE_MENTION_QUERY_LENGTH } from "../shared/file-mentions.js";
 import {
   MAX_PROJECT_DIRECTORY_LENGTH,
+  MAX_PROJECT_NAME_LENGTH,
   WORKSPACE_QUOTA_PRESETS,
+  type AddWorkspaceProjectRequest,
   type BrowserScreenshotRequest,
+  type OpenWorkspaceProjectFolderRequest,
+  type RemoveWorkspaceProjectRequest,
   type SearchWorkspaceFilesRequest,
   type SetWorkspaceProjectDirectoryRequest,
   type SetWorkspaceQuotaRequest,
 } from "../shared/workspace.js";
-import {
-  isContainerImage,
-  normalizeExecutionMode,
-  type SaveCircleExecutionRequest,
-  type SaveWispExecutionRequest,
-} from "../shared/execution.js";
+import { isContainerImage, normalizeExecutionMode, type SaveWispExecutionRequest } from "../shared/execution.js";
 import { WispBackendError } from "./backend-error.js";
 import { MAX_SKILL_FILE_BYTES } from "./skill-store.js";
-import {
-  MAX_WISP_TEMPLATE_TEXT_LENGTH,
-  type DeleteWispTemplateRequest,
-  type SaveWispTemplateRequest,
-} from "../shared/wisp-template.js";
 import {
   normalizeChatChanges,
   normalizeChat,
@@ -163,24 +155,6 @@ export function parseSkillRequest(value: unknown): SkillRequest {
   const request = asRecord(value);
   if (!isValidSkillName(request.name)) throw invalidRequest();
   return { conversationId: parseId(request.conversationId), name: request.name };
-}
-
-/** Contents are checked as a skill by `parseSkillDocument`; this only bounds the request. */
-export function parseSaveWispTemplateRequest(value: unknown): SaveWispTemplateRequest {
-  const request = asRecord(value);
-  if (typeof request.contents !== "string" || request.contents.length > MAX_WISP_TEMPLATE_TEXT_LENGTH) {
-    throw invalidRequest();
-  }
-  if (request.id !== undefined && (typeof request.id !== "string" || request.id.length > MAX_ID_LENGTH)) {
-    throw invalidRequest();
-  }
-  return { contents: request.contents, ...(request.id === undefined ? {} : { id: request.id }) };
-}
-
-export function parseDeleteWispTemplateRequest(value: unknown): DeleteWispTemplateRequest {
-  const request = asRecord(value);
-  if (typeof request.id !== "string" || !request.id || request.id.length > MAX_ID_LENGTH) throw invalidRequest();
-  return { id: request.id };
 }
 
 export function parseImportSkillRequest(value: unknown): ImportSkillRequest {
@@ -251,6 +225,46 @@ export function parseSetWorkspaceProjectDirectoryRequest(value: unknown): SetWor
   return { conversationId: parseId(request.conversationId), projectDirectory: trimmed };
 }
 
+export function parseAddWorkspaceProjectRequest(value: unknown): AddWorkspaceProjectRequest {
+  const request = asRecord(value);
+  const directory = request.directory;
+  if (
+    typeof directory !== "string" ||
+    !directory.trim() ||
+    directory.length > MAX_PROJECT_DIRECTORY_LENGTH ||
+    /[\u0000-\u001f\u007f]/.test(directory)
+  ) {
+    throw invalidRequest();
+  }
+  let name: string | undefined;
+  if (request.name !== undefined) {
+    if (
+      typeof request.name !== "string" ||
+      request.name.length > MAX_PROJECT_NAME_LENGTH ||
+      /[\u0000-\u001f\u007f]/.test(request.name)
+    ) {
+      throw invalidRequest();
+    }
+    const trimmedName = request.name.trim();
+    if (trimmedName) name = trimmedName;
+  }
+  return {
+    conversationId: parseId(request.conversationId),
+    directory: directory.trim(),
+    ...(name ? { name } : {}),
+  };
+}
+
+export function parseRemoveWorkspaceProjectRequest(value: unknown): RemoveWorkspaceProjectRequest {
+  const request = asRecord(value);
+  return { conversationId: parseId(request.conversationId), projectId: parseId(request.projectId) };
+}
+
+export function parseOpenWorkspaceProjectFolderRequest(value: unknown): OpenWorkspaceProjectFolderRequest {
+  const request = asRecord(value);
+  return { conversationId: parseId(request.conversationId), projectId: parseId(request.projectId) };
+}
+
 export function parseSaveWispExecutionRequest(value: unknown): SaveWispExecutionRequest {
   const request = asRecord(value);
   const { mode, image, localNetwork, browser, browserPersistentProfile } = request;
@@ -268,12 +282,6 @@ export function parseSaveWispExecutionRequest(value: unknown): SaveWispExecution
     ...(browser === undefined ? {} : { browser }),
     ...(browserPersistentProfile === undefined ? {} : { browserPersistentProfile }),
   };
-}
-
-export function parseSaveCircleExecutionRequest(value: unknown): SaveCircleExecutionRequest {
-  const request = asRecord(value);
-  if (typeof request.commands !== "boolean") throw invalidRequest();
-  return { conversationId: parseId(request.conversationId), commands: request.commands };
 }
 
 export function parseSendMessageRequest(value: unknown): SendMessageRequest {
@@ -350,15 +358,6 @@ export function parseSaveFallbackModelRequest(value: unknown): SaveFallbackModel
   return { selection: request.selection === null ? null : parseModelChoice(request.selection) };
 }
 
-export function parseApplyFallbackModelRequest(value: unknown): ApplyFallbackModelRequest {
-  const request = asRecord(value);
-  const { fallback } = request;
-  return {
-    conversationId: parseId(request.conversationId),
-    fallback: fallback === "off" || fallback === "global" ? fallback : parseModelChoice(fallback),
-  };
-}
-
 export function parseSaveProviderKeyRequest(value: unknown): SaveProviderKeyRequest {
   const request = asRecord(value);
   const { apiKey } = request;
@@ -385,14 +384,6 @@ export function parseFinishProviderSignInRequest(value: unknown): FinishProvider
     throw new WispBackendError("invalid_request", "Paste the address of the page the sign-in sent you to.");
   }
   return { providerId: parseId(request.providerId), redirectUrl };
-}
-
-export function parseApplyModelRequest(value: unknown): ApplyModelRequest {
-  const request = asRecord(value);
-  return {
-    conversationId: parseId(request.conversationId),
-    model: request.model === null ? null : parseModelSelection(request.model),
-  };
 }
 
 /** The chats arrive in the app's old local-storage format; the repository reads them. */

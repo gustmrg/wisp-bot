@@ -5,7 +5,7 @@ environment-scoped settings into two groups, the same way on the desktop and on
 a phone:
 
 - **App**: **General**, **Notifications**, **Shortcuts**, **Connections**, **Remote access**
-- **Environment**: **AI Model**, **Providers**, **Voice input**, **Profile & memory**, **Plugins**, **MCP servers**, **Jobs**, **Templates**, **Token usage**, **Storage**
+- **Environment**: **AI Model**, **Providers**, **Voice input**, **Profile & memory**, **Permissions**, **Plugins**, **MCP servers**, **Jobs**, **Automations**, **Token usage**, **Storage**
 
 Within each group, related sections sit next to each other, and the ones used
 most come first. **About** is informational, so it comes last, outside both
@@ -38,10 +38,11 @@ environment, or in the browser app, no selector is shown.
 
 | Panel | Settings | Saved |
 | --- | --- | --- |
-| **General** | **Theme**, **Wisp colors**, **Conversation order**, **Show environments**, **Reply speed**, **Tool steps**, **Time format** | Device |
+| **General** | **Theme**, **Wisp colors**, **Reply speed**, **Tool steps**, **Time format** | Device |
 | **General** | **Timezone** | Device, and reported to the active environment |
 | **General** | **Launch at login** | This computer's system |
-| **Notifications** | Sounds, **Volume**, **System notifications**, **Mute the open conversation**, **Server connection notice** | Device |
+| **Notifications** | Sounds, **Volume**, **System notifications**, **Mute while app is focused**, **Server connection notice** | Device |
+| **Notifications** | **Wisp notifications** | Environment |
 | **Shortcuts** | **Voice input** shortcut | Device |
 | **Connections** | Saved servers and their pairing | Device |
 | **Remote access** | **Remote access**, **Address**, **Paired devices** | This computer |
@@ -49,28 +50,31 @@ environment, or in the browser app, no selector is shown.
 | **Providers** | API keys, subscription sign-in, Claude Code's status | Environment |
 | **Voice input** | **Microphone** (device-local), **Send automatically**, **Provider**, **Model**, **Language**, **Fallback model** | Device |
 | **Voice input** | API key, **Calls** ElevenLabs API key and **Voice** | Environment |
-| **Profile & memory** | **Name**, **About you** | Environment |
-| **Plugins** | Connections and their keys, **Default web providers**, which Wisps can use each one | Environment |
-| **MCP servers** | Servers, their credentials, which Wisps can use each one | Environment |
-| **Jobs** | Every Wisp's jobs | Environment |
-| **Templates** | Saved templates | Environment |
-| **Token usage** | Nothing to set; shows the environment's usage | Environment |
-| **Storage** | Workspace size limits, and removing files and archives | Environment |
+| **Profile & memory** | **Name**, **About you**, your Wisp's memory and skills | Environment |
+| **Permissions** | **Commands & browser**, file permissions, **Allow everything**, and access to plugins and MCP servers | Environment |
+| **Plugins** | Connections and their keys, **Default web providers**, Wisp access, **WhatsApp** | Environment |
+| **MCP servers** | Servers, their credentials, Wisp access | Environment |
+| **Jobs** | Scheduled jobs | Environment |
+| **Automations** | Plugin triggers and webhooks | Environment |
+| **Token usage** | Nothing to set; shows the environment's usage (by model by default) | Environment |
+| **Storage** | Managed workspace inspection, **Authorized project folders**, and removing files and archives | Environment |
 | **About** | Nothing to set; checks for updates | Device |
 
-A few things can be reached from two places on purpose, and both change the
-same value:
+**App settings** holds how your Wisp works. **Wisp settings**, opened from the
+sliders button beside the conversation (or the profile screen on a phone),
+holds only who it is and the current conversation:
 
-- A workspace's size limit, in **Storage** and in **Wisp settings → Workspace**.
-- Which Wisps can use a plugin or an MCP server, in **Plugins** or **MCP
-  servers** and in **Wisp settings → Access**.
-- A Wisp's jobs, in **Jobs** and in **Wisp settings → Jobs**.
+- **Profile**: its appearance, name, role, and soul. The pencil over the
+  Wisp opens **Customize Wisp**.
+- **Conversation**: its [context](context-and-memory.md) and its
+  [usage](token-usage.md).
+
+Two things can be reached from two panels on purpose, and both change the same
+value:
+
+- Whether your Wisp can use a plugin or an MCP server, in **Plugins** or **MCP
+  servers** and in **Permissions**.
 - A provider's API key, in **Providers** and in **Voice input**.
-
-**Wisp settings** holds what applies to one Wisp, and some of it overrides a
-default here: **Wisp settings → Model** overrides **AI Model**, while **Wisp
-settings → Access** controls each Wisp's own file permissions, autonomous mode
-(**Allow everything**), and integration access.
 
 ## First-run setup
 
@@ -81,16 +85,13 @@ and ends with a "You're all set" step. The check runs once per launch, so
 changing settings later in a session does not interrupt it; the next launch
 checks again.
 
-Creating a Wisp also requires a usable model: either the global default with
-a saved provider key, or a model chosen for that Wisp whose provider has a
-saved key.
-
 ## General
 
-- **Application** — theme, Wisp colors, conversation order, show environments, reply speed, and launch at login. With **Wisp colors** off, replies, the send button, and the selected conversation keep the neutral look instead of each Wisp's color.
-- **Sidebar & Team** — on the desktop, the expanded sidebar shows compact **All**, **Working**, and **Unread** filter pills whenever you have two or more conversations. With more than one environment connected, the list shows the conversations of every connected environment, and rows from a server show its icon and name on a line under the preview. Turn off **Show environments** to show the name only on hover. **Team**, pinned at the top of the sidebar, opens a full-panel overview of pending approvals, Wisps, and circles (with a **This computer** / **All environments** toggle when multiple environments are configured).
+- **Application** — theme, Wisp colors, reply speed, and launch at login. With
+  **Wisp colors** off, replies and the send button keep the neutral look
+  instead of your Wisp's color.
 - **Tool steps** — under **Settings → General → Application**, choose when
-  tool steps show in Wisp conversations and circles on this device:
+  tool steps show in the conversation on this device:
   **Never** (the default), **While working**, or **Always**.
   **While working** shows a group of steps until the Wisp writes on or its
   turn ends. Approval requests, reply errors, and the working indicator stay
@@ -100,20 +101,22 @@ saved key.
 
 ## Profile & memory
 
-- **You** — your **Name**, which your Wisps call you by and send to their AI
+- **You** — your **Name**, which your Wisp calls you by and sends to its AI
   provider when you chat. It also supplies the sidebar name and initials. It is
   required, saved in the selected environment's `user-profile.json`, and saved
-  when you leave the field or press Enter. Busy Wisps pick up a new name after
-  their current turn. Below it, **About you** lists what every Wisp in that
+  when you leave the field or press Enter. A busy Wisp picks up a new name after
+  its current turn. Below it, **About you** lists what your Wisp in that
   environment knows about you: add, edit, remove, or export it as `USER.md`.
   See [memory](context-and-memory.md#memory).
+- **Your Wisp's memory** and **Skills** — what your Wisp remembers, whether it uses memory
+  and dreams, and the [skills](context-and-memory.md#skills) it saved.
 
 **Timezone** defaults to auto-detect, which follows this device. Every date
 and time in the app is shown in it: message times, day dividers, the
 conversation list, search results, scheduled messages and reports. Times are
 stored in UTC, so changing it never alters history. The app also reports the
 zone to the server it is connected to, which saves it in
-`user-time-zone.json`. Wisps then see the user's local date and time with
+`user-time-zone.json`. The Wisp then sees the user's local date and time with
 each message, and daily context renewal and new scheduled messages use the
 same zone. Until the app reports a zone, a server uses its own.
 
@@ -172,28 +175,22 @@ closing the app drops it, and **Esc** discards a recording in progress.
 
 ## Voice calls
 
-A Wisp can take a voice call in its own conversation, not in a circle. Add an
+Your Wisp can take a voice call directly in the conversation. Add an
 ElevenLabs API key in **Settings → Voice input → Calls**; the phone button then
-appears at the top of each Wisp's conversation. The key stays on the server:
-ElevenLabs transcribes what you say and speaks the Wisp's replies, and the
+appears at the top of the conversation. The key stays on the server:
+ElevenLabs transcribes what you say and speaks your Wisp's replies, and your
 Wisp answers with its usual model, tools, and memory.
 
 Once the key is saved, **Voice** under **Calls** lists the voices in that
 ElevenLabs account that have a recorded sample: the default voices and any you
-added or made there. The chosen voice speaks for every Wisp without a voice of
-its own, on every device connected to the environment. Press the play button on a voice in the list, or
+added or made there. Your Wisp speaks with the chosen voice on every device
+connected to the environment. Press the play button on a voice in the list, or
 beside the picker, to hear its sample before you choose. The sample is in the
 **Language** set on this device when ElevenLabs has one in it; otherwise it is
 the voice's usual sample, most often in English. Playing samples spends no ElevenLabs credit. **Automatic** picks a
 voice that sounds native in the call's **Language**. If the chosen voice
 leaves the account, the picker marks it unavailable, and a call says so
 instead of speaking.
-
-To give one Wisp a voice of its own, open **Wisp settings → General → Calls**
-(on a phone, the profile's **Calls** row) and choose it under **Voice**. The
-list and its samples are the same as in **Settings → Voice input**. **Default**
-uses the voice chosen there. The Wisp keeps its voice on every device, and its
-template does not include it.
 
 During a call, a collapsible **Live transcript** panel and a call pill take the
 composer's place. The live transcript streams both what you say and the Wisp's
@@ -215,16 +212,16 @@ voice input.
 
 ## Storage
 
-**Storage** measures the space each Wisp's and circle's managed workspace takes,
-largest first, with its largest folders and files, and lets you browse a
-managed workspace folder by folder. Selected files and folders can be removed
-after a preview of what will go; a removal from `inbox/` warns that messages
-may refer to those attachments. External project folders bound to a Wisp or
-circle are excluded from **Storage** so user repositories are never scanned or
-offered for cleanup. Workspaces have no per-Wisp size limit and stop accepting
-new files only when the disk drops to its 1 GiB reserve; see
-[security](security.md#tool-authorization). The same panel lists the archives of
-deleted Wisps and circles, which can be deleted permanently, and shows what
+**Storage** measures the space your Wisp's managed workspace takes, with its
+largest folders and files, and lets you browse the managed workspace folder by
+folder. Selected files and folders can be removed after a preview of what will
+go; a removal from `inbox/` warns that messages may refer to those attachments.
+External authorized project folders are excluded from **Storage** so user
+repositories are never scanned or offered for cleanup. Workspaces have no
+per-Wisp size limit and stop accepting new files only when the disk drops to
+its 1 GiB reserve; see [security](security.md#tool-authorization). The same
+panel lists archived managed workspaces from earlier versions, which can be
+deleted permanently, and shows what
 [recorded runtime events](token-usage.md#runtime-events) take when there are
 any. Sizes are the files' logical lengths, not the space allocated on disk.
 
@@ -232,53 +229,17 @@ Storage keeps each workspace's last measurement, also across restarts in
 `backend/storage-measurements.json`, so opening it measures only what changed:
 a workspace is measured again after a turn or a job runs in its conversation,
 after files are attached or uploaded, and after a removal from Storage. Each
-deleted Wisp's or circle's archive is measured once. **Measured** shows the
-oldest measurement on the page. Files changed outside Wisp, for example from
-a terminal, show after **Refresh**, which measures every workspace and archive
-again.
-
-## Templates
-
-**Templates**, also reached with the **Templates** button in the creation dialog,
-lists ready-made Wisps: eight built in, **Chief** and one per starting soul,
-and the ones saved on the connected server, as cards with a search and an
-**All**, **Built in** and **Yours** filter. A template holds a Wisp's name,
-role, soul, look, model, skills, commands setting, and the access
-it asks for.
-
-- Opening a card previews everything the template sets up.
-- **Use** creates the Wisp at once, with nothing to fill in, and opens its
-  conversation. Using a template again creates **Atlas 2**, and so on. Without
-  a default model, **Use** creates nothing and leads to **AI Model**.
-- A saved template with skills opens its preview first, and **Use template** or
-  **Customize** there continues.
-- Anything the template names that cannot be used here falls back to the
-  default, and a notice says so (for example, a model without a configured key).
-- Access the template asks for is never given by **Use**. The Wisp is created
-  without it, and a notice points to its **Access** tab.
-- **Customize** opens the creation dialog filled in, to choose a model or change
-  the look, soul, or anything else before the Wisp exists. A template with skills
-  or access adds a **Skills and access** step: skills start on, and every kind of
-  access starts off until you turn it on. Plugins and MCP servers not set up here
-  cannot be turned on.
-- Saved templates can be duplicated, renamed, and deleted. Built-in templates
-  come with the app and cannot be changed.
-- **Import** reads a `.wisp-template.json` file, and **Export** in a saved
-  template's preview writes one. When two or more environments are connected in
-  the desktop app, **Copy to…** copies a saved template's credential-free,
-  grant-free definition to another connected environment without copying
-  credentials, access grants, or history.
-
-A Wisp's settings and its profile page have **Save as template**, which keeps
-the Wisp's current setup as a template on its server.
+archive is measured once. **Measured** shows the oldest measurement on the
+page. Files changed outside Wisp, for example from a terminal, show after
+**Refresh**, which measures the workspace and archives again.
 
 ## Shortcuts
 
-**Shortcuts** lists the keyboard shortcuts: search (`Cmd/Ctrl+K`), collapse or
-expand the sidebar (`Cmd/Ctrl+B`), send (`Enter`), new line (`Shift+Enter`),
-schedule a message (`Cmd/Ctrl+Shift+Enter`), and cancel a voice recording
-(`Esc`). The voice input shortcut can be changed or reset; it needs `Ctrl`,
-`Alt`, or `Super` with another key, or a function key.
+**Shortcuts** lists the keyboard shortcuts: search messages (`Cmd/Ctrl+K`),
+send (`Enter`), new line (`Shift+Enter`), schedule a message
+(`Cmd/Ctrl+Shift+Enter`), and cancel a voice recording (`Esc`). The voice input
+shortcut can be changed or reset; it needs `Ctrl`, `Alt`, or `Super` with
+another key, or a function key.
 
 ## Launch at login
 
@@ -318,8 +279,8 @@ error falls lower, so the three stay apart.
 - **Approval needed** — plays when a Wisp awaits tool approval.
 - **Execution error** — plays when a Wisp's turn fails. Errors outside a turn,
   such as a rejected model change, stay silent.
-- **Mute the open conversation** — skips sounds for the selected conversation
-  while the app window is visible and focused; background conversations still notify.
+- **Mute while app is focused** — skips sounds while the app window is visible
+  and focused.
 - **App notices → Server connection notice** — the "Connected to" notice shown
   when you switch to a server; see [Updates (About)](#updates-about).
 

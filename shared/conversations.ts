@@ -312,6 +312,18 @@ export function chatSummary(chat: Chat): ChatSummary {
 
 export type ManagedConversationStatus = "configuration_required" | "idle" | "working" | "disposed";
 
+/** Summary shown once after an older multi-Wisp store migrates to the single-Wisp architecture. */
+export interface SingleWispMigrationNotice {
+  migratedAt: string;
+  previousWispCount: number;
+  previousCircleCount: number;
+  migratedSkillCount: number;
+  pausedJobCount: number;
+  pausedTriggerCount: number;
+  importedProjectCount: number;
+  exportDirectory: string;
+}
+
 export interface ConversationStateView {
   initialized: boolean;
   wisps: WispCollection;
@@ -325,6 +337,8 @@ export interface ConversationStateView {
   agentEventSequence: number;
   pendingToolApprovals: ReadonlyArray<ToolApprovalRequest>;
   recoveredCorruptState: boolean;
+  /** Present until dismissed after a multi-Wisp environment migrates to a single Wisp. */
+  migrationNotice?: SingleWispMigrationNotice;
 }
 
 /**

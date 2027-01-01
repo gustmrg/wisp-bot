@@ -282,7 +282,7 @@ function OnboardingModelSettings({ onViewChange }: OnboardingModelSettingsProps)
                 <SettingsRowCopy>
                   <SettingsRowTitle htmlFor="ai-provider">Provider</SettingsRowTitle>
                   <SettingsRowDescription>
-                    Runs every Wisp that follows the global model. Wisps with their own model keep it.
+                    Answers for your Wisp. You can change it later in Settings → AI Model.
                   </SettingsRowDescription>
                 </SettingsRowCopy>
                 <Select items={providerItems} value={providerId} onValueChange={handleProviderChange}>
@@ -416,7 +416,7 @@ function OnboardingModelSettings({ onViewChange }: OnboardingModelSettingsProps)
                         variant="ghost"
                         className="shrink-0"
                         disabled={saving}
-                        description={`${voiceProvider(provider.id) ? "Voice input and Wisps" : "Wisps"} using ${provider.name} stop working until you enter a new key.`}
+                        description={`${voiceProvider(provider.id) ? "Voice input and your Wisp" : "Your Wisp"} cannot use ${provider.name} until you enter a new key.`}
                         onConfirm={() => void handleRemoveCredential()}
                       />
                     ) : null}

@@ -458,12 +458,12 @@ describe("McpSettingsSection Wisp access", () => {
     await user.keyboard("{Enter}");
   }
 
-  it("counts Wisps with access and grants a Wisp access from the server, keeping its other servers", async () => {
+  it("shows whether the Wisp has access and grants it from the server, keeping its other servers", async () => {
     const { saveWispMcpAccess } = setupAccess([server()]);
     const user = userEvent.setup();
     render(<McpSettingsSection wisps={WISPS} />);
 
-    expect(await screen.findByRole("button", { name: "Manage BitFinance" })).toHaveTextContent("1 Wisp with access");
+    expect(await screen.findByRole("button", { name: "Manage BitFinance" })).toHaveTextContent("Wisp has access");
     await user.click(screen.getByRole("button", { name: "Manage BitFinance" }));
     const writer = await screen.findByRole("combobox", { name: "Writer access" });
     expect(writer).toHaveTextContent("No access");
@@ -485,7 +485,7 @@ describe("McpSettingsSection Wisp access", () => {
     });
     expect(await screen.findByText("Wisp access saved.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to MCP servers" }));
-    expect(await screen.findByRole("button", { name: "Manage BitFinance" })).toHaveTextContent("2 Wisps with access");
+    expect(await screen.findByRole("button", { name: "Manage BitFinance" })).toHaveTextContent("Wisp has access");
   });
 
   it("only offers revoking access while the connection cannot be granted", async () => {
@@ -494,7 +494,7 @@ describe("McpSettingsSection Wisp access", () => {
     render(<McpSettingsSection wisps={WISPS} />);
 
     await user.click(await screen.findByRole("button", { name: "Manage BitFinance" }));
-    expect(await screen.findByText(/Enable this connection before giving Wisps access/)).toBeVisible();
+    expect(await screen.findByText(/Enable this connection before giving your Wisp access/)).toBeVisible();
     await openSelect(user, screen.getByRole("combobox", { name: "Writer access" }));
     expect(screen.getByRole("option", { name: "Use with approval" })).toHaveAttribute("aria-disabled", "true");
   });

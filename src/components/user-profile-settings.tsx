@@ -42,7 +42,7 @@ export function UserProfileSettings({
           <SettingsRowCopy>
             <SettingsRowTitle htmlFor="profile-name">Name</SettingsRowTitle>
             <SettingsRowDescription>
-              What your Wisps call you. They also send it to their AI provider when you chat.
+              What your Wisp calls you. It also sends it to its AI provider when you chat.
             </SettingsRowDescription>
           </SettingsRowCopy>
           <Input

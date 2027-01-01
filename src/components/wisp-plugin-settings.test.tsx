@@ -1,7 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { wispChatView } from "@/test/chat-fixtures";
 import type { BackendResult } from "../../shared/contracts";
 import type { McpGrant, McpServerSummary } from "../../shared/mcp";
 import {
@@ -14,7 +13,6 @@ import {
   type WispWebProviders,
 } from "../../shared/plugins";
 import type { SaveWispToolPolicyRequest, WispToolPolicy, WispToolPolicyView } from "../../shared/tool-policy";
-import { WispDetails } from "./wisp-details";
 import { WispPluginSettings } from "./wisp-plugin-settings";
 
 const NO_PROVIDERS: WebProviders = { search: null, read: null };
@@ -470,25 +468,5 @@ describe("WispPluginSettings", () => {
       grants: grantsFor({ "web-search": "read" }),
       webProviders: { search: "web-search", read: null },
     });
-  });
-
-  it("reloads global connections every time the Access tab opens", async () => {
-    const api = setup();
-    const user = userEvent.setup();
-    render(
-      <WispDetails
-        chat={wispChatView("researcher", { wisp: { name: "Researcher", role: "Research", soul: "" } })}
-        voiceLanguage="auto"
-        onChangeWisp={vi.fn()}
-        onChangeNotifications={vi.fn()}
-      />,
-    );
-    expect(api.getPluginSettings).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("tab", { name: "Access" }));
-    expect(await screen.findByRole("combobox", { name: "Linear access" })).toBeVisible();
-    await user.click(screen.getByRole("tab", { name: "General" }));
-    await user.click(screen.getByRole("tab", { name: "Access" }));
-    await waitFor(() => expect(api.getPluginSettings).toHaveBeenCalledTimes(2));
-    expect(api.getWispPluginAccess).toHaveBeenCalledTimes(2);
   });
 });

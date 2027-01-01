@@ -11,7 +11,7 @@ export const GITHUB_MCP_PRESET: McpPreset = {
     header: { name: "Authorization", valuePrefix: "Bearer " },
     label: "Personal access token",
     helpUrl: "https://github.com/settings/personal-access-tokens/new",
-    help: "A fine-grained token limited to the repositories and permissions your Wisps need. Organizations can restrict which tokens work.",
+    help: "A fine-grained token limited to the repositories and permissions your Wisp needs. Organizations can restrict which tokens work.",
   },
   toolsets: {
     header: "X-MCP-Toolsets",

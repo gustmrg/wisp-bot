@@ -16,7 +16,6 @@ import { WispBackendError } from "./backend-error.js";
 import type { AgentScope, IntegrationToolSource } from "./integration-tool-source.js";
 import type { JobToolHost } from "./job-tools.js";
 import type { TriggerToolHost } from "./trigger-tools.js";
-import type { WispToolHost } from "./wisp-tools.js";
 import type { ConversationAgentContext } from "./conversation-agent.js";
 import type { HistorySearch } from "./conversation-transcript.js";
 import type { ModelRuntimeLike } from "./model-service.js";
@@ -32,7 +31,6 @@ import {
   BlockMutationAuthorizer,
   defaultToolRevision,
   WispSessionBuilder,
-  type ConsultationSessionSpec,
   type JobSessionSpec,
 } from "./wisp-session-plan.js";
 
@@ -62,7 +60,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
   private readonly modelRuntime: ModelRuntimeLike;
   private readonly toolSource?: IntegrationToolSource;
   private readonly getImageModel?: () => Promise<ModelSelection | null>;
-  private readonly getFallbackModel?: (wispId: string) => Promise<ModelSelection | null>;
+  private readonly getFallbackModel?: () => Promise<ModelSelection | null>;
   private readonly searchHistory?: HistorySearch;
   private readonly builder: WispSessionBuilder;
 
@@ -75,9 +73,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     /** Where the Wisp's jobs live; without it, Wisps have no job tools. */
     jobs?: JobToolHost,
     /** The model a Wisp answers with when its own fails for good, or null when it has none. */
-    getFallbackModel?: (wispId: string) => Promise<ModelSelection | null>,
-    /** Where the person's Wisps live; without it, Wisps have no Wisp tools. */
-    wisps?: WispToolHost,
+    getFallbackModel?: () => Promise<ModelSelection | null>,
     /** Where the Wisp's plugin polling triggers live; without it, Wisps have no trigger tools. */
     triggers?: TriggerToolHost,
     /** `search_history`: the Wisp's transcript, searched; without it, history is unavailable. */
@@ -88,7 +84,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     this.getImageModel = getImageModel;
     this.getFallbackModel = getFallbackModel;
     this.searchHistory = searchHistory;
-    this.builder = new WispSessionBuilder({ authorizationBroker, toolSource, jobs, wisps, triggers });
+    this.builder = new WispSessionBuilder({ authorizationBroker, toolSource, jobs, triggers });
   }
 
   async getToolRevision(scope: AgentScope): Promise<string | null> {
@@ -162,27 +158,12 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     return adaptJobSession(session);
   }
 
-  /**
-   * A session for one `ask_wisp` consultation: the Wisp's own model,
-   * identity, memory, skills, workspace, and integrations, without its
-   * conversation history and without `ask_wisp`, `manage_wisp`, or job tools.
-   */
-  async createConsultationSession(
-    context: ConversationAgentContext,
-    selection: ModelSelection,
-    consultation: ConsultationSessionSpec,
-  ): Promise<RuntimeJobSession> {
-    const { session, sessionManager, snapshot, version } = await this.build(context, selection, { consultation });
-    recordSessionIdentity(sessionManager, version, snapshot?.metadata ?? []);
-    return adaptJobSession(session);
-  }
-
   private async build(
     context: ConversationAgentContext,
     selection: ModelSelection,
-    mode: { job?: JobSessionSpec; consultation?: ConsultationSessionSpec } = {},
+    mode: { job?: JobSessionSpec } = {},
   ): Promise<BuiltSession> {
-    const { job, consultation } = mode;
+    const { job } = mode;
     const model = this.resolveModel(selection);
     const {
       createAgentSession,
@@ -197,7 +178,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     const fallback = new ModelFallback({
       pi: await import("@earendil-works/pi-ai"),
       resolve: async () => {
-        const choice = await this.getFallbackModel?.(context.wispId);
+        const choice = await this.getFallbackModel?.();
         return choice ? this.resolveModel(choice) : null;
       },
       onFallback: (model) => {
@@ -208,10 +189,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
       retries: MODEL_RETRIES,
     });
     let continuity: ContextSession | undefined;
-    const plan = await this.builder.plan(context, job, {
-      deferTools: true,
-      ...(consultation ? { consultation } : {}),
-    });
+    const plan = await this.builder.plan(context, job, { deferTools: true });
     const resourceLoader = new DefaultResourceLoader({
       cwd: context.workspaceDirectory,
       agentDir: context.configDirectory,
@@ -249,10 +227,6 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
     let sessionManager;
     if (job) {
       sessionManager = SessionManager.create(context.workspaceDirectory, job.runDirectory, { id: job.runId });
-    } else if (consultation) {
-      sessionManager = SessionManager.create(context.workspaceDirectory, consultation.runDirectory, {
-        id: consultation.runId,
-      });
     } else if (context.piSessionFile && (await fileExists(context.piSessionFile))) {
       sessionManager = SessionManager.open(context.piSessionFile, context.sessionDirectory, context.workspaceDirectory);
     } else {
@@ -274,7 +248,6 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
       : undefined;
     const tools = await this.builder.tools(context, plan, {
       ...(job ? { job } : {}),
-      ...(consultation ? { consultation } : {}),
       ...(transcriber ? { transcriber } : {}),
       searchHistory: (request) => this.searchHistory?.(context, request),
     });
@@ -316,7 +289,7 @@ export class SdkPiSessionFactory implements RuntimeSessionFactory {
       session,
       path.join(context.configDirectory, "context-settings.json"),
       (kind, createdAt) => {
-        if (!job && !consultation) context.onContextRenewed?.(kind, createdAt);
+        if (!job) context.onContextRenewed?.(kind, createdAt);
       },
       undefined,
       () => context.userTimeZone?.() ?? systemTimeZone(),

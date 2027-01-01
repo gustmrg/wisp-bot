@@ -15,7 +15,6 @@ import {
   type JobApprovalDetails,
   type TriggerApprovalDetails,
   type ToolApprovalRequest,
-  type WispApprovalDetails,
   type ToolPolicyBehavior,
   type ToolPolicySettings,
   type SaveWispToolPolicyRequest,
@@ -53,6 +52,7 @@ export interface ToolAuthorizationRequest {
   scope: {
     kind:
       | "workspace_path"
+      | "directory"
       | "integration"
       | "skill"
       | "memory"
@@ -60,11 +60,10 @@ export interface ToolAuthorizationRequest {
       | "container"
       | "browser"
       | "job"
-      | "trigger"
-      | "wisp";
+      | "trigger";
     value: string;
   };
-  /** Content the user must see to decide; sent for skill, memory, and consultation approvals. */
+  /** Content the user must see to decide; sent for skill and memory approvals. */
   preview?: string;
   /** The fields a sign-in card asks for; only sent for browser_credential, through requestCredential. */
   credential?: { fields: ReadonlyArray<CredentialFieldKind> };
@@ -82,8 +81,6 @@ export interface ToolAuthorizationRequest {
   job?: JobApprovalDetails;
   /** The polling trigger the user must see to decide; only sent for trigger approvals. */
   trigger?: TriggerApprovalDetails;
-  /** The Wisp the user must see to decide; only sent for Wisp approvals. */
-  wisp?: WispApprovalDetails;
   /**
    * The user already always allowed this integration tool, or the whole
    * integration, for this Wisp. Honored for integration calls and external
@@ -94,6 +91,8 @@ export interface ToolAuthorizationRequest {
   rememberApproval?: () => Promise<void>;
   /** Lets this Wisp use the whole integration without asking; offering it adds that choice to the card. */
   rememberIntegration?: () => Promise<void>;
+  /** Persists an external project directory when the user chooses "Always allow folder". */
+  rememberDirectory?: () => Promise<void>;
 }
 
 /** Each Wisp's own permissions. */
@@ -137,6 +136,7 @@ interface PendingApproval {
   reject: (error: unknown) => void;
   rememberApproval?: () => Promise<void>;
   rememberIntegration?: () => Promise<void>;
+  rememberDirectory?: () => Promise<void>;
   /** The host the card offers to always allow browser forms on. */
   site?: string;
   signal?: AbortSignal;
@@ -328,9 +328,8 @@ export class ToolAuthorizationBroker {
         effectiveAction.category !== "save_memory" &&
         effectiveAction.category !== "schedule_job" &&
         effectiveAction.category !== "manage_trigger" &&
-        effectiveAction.category !== "manage_wisp" &&
+        effectiveAction.category !== "directory_access" &&
         effectiveAction.category !== "browser_credential" &&
-        effectiveAction.category !== "consult_wisp" &&
         unattended.approvedTools.has(effectiveAction.toolName) &&
         fingerprintMatches;
       if (approved) {
@@ -365,6 +364,10 @@ export class ToolAuthorizationBroker {
       integrationTool && !effectiveAction.sendsWorkspaceFiles ? effectiveAction.rememberApproval : undefined;
     const rememberIntegration =
       integrationTool && !effectiveAction.sendsWorkspaceFiles ? effectiveAction.rememberIntegration : undefined;
+    const rememberDirectory =
+      effectiveAction.category === "directory_access" && effectiveAction.scope.kind === "directory"
+        ? effectiveAction.rememberDirectory
+        : undefined;
     const windowId = this.selectWindowId();
     if (windowId === null) {
       this.auditDecision(actionId, effectiveAction, behavior, "block", "system", "blocked");
@@ -394,15 +397,13 @@ export class ToolAuthorizationBroker {
       ...(effectiveAction.trigger && effectiveAction.category === "manage_trigger"
         ? { trigger: sanitizeTrigger(effectiveAction.trigger) }
         : {}),
-      ...(effectiveAction.wisp && effectiveAction.category === "manage_wisp"
-        ? { wisp: sanitizeWisp(effectiveAction.wisp) }
-        : {}),
       ...(effectiveAction.credential && effectiveAction.category === "browser_credential"
         ? { credential: { fields: [...effectiveAction.credential.fields] } }
         : {}),
       ...(rememberApproval ? { alwaysAllowTool: true } : {}),
       ...(rememberIntegration ? { alwaysAllowIntegration: true } : {}),
       ...(offerSite ? { alwaysAllowSite: true } : {}),
+      ...(rememberDirectory ? { alwaysAllowDirectory: true } : {}),
       expiresAt,
     };
     this.auditDecision(actionId, effectiveAction, behavior, "ask", "policy", "pending");
@@ -421,6 +422,7 @@ export class ToolAuthorizationBroker {
         abortListener,
         ...(rememberApproval ? { rememberApproval } : {}),
         ...(rememberIntegration ? { rememberIntegration } : {}),
+        ...(rememberDirectory ? { rememberDirectory } : {}),
         ...(offerSite ? { site: offerSite } : {}),
       });
       this.publish({ type: "tool_approval_requested", conversationId: effectiveAction.conversationId, request });
@@ -440,10 +442,16 @@ export class ToolAuthorizationBroker {
     const { category } = pending.request;
     const fileCategory =
       isWorkspaceFileCategory(category) && pending.request.scope.kind === "workspace_path" ? category : null;
-    if (request.decision === "allow_always" && !fileCategory && !pending.rememberApproval && !pending.site) {
+    if (
+      request.decision === "allow_always" &&
+      !fileCategory &&
+      !pending.rememberApproval &&
+      !pending.rememberDirectory &&
+      !pending.site
+    ) {
       throw new WispBackendError(
         "invalid_request",
-        "Always allow is available only for workspace file changes, an integration tool, or a site that offers it.",
+        "Always allow is available only for workspace file changes, an integration tool, a directory, or a site that offers it.",
       );
     }
     if (request.decision === "allow_integration" && !pending.rememberIntegration) {
@@ -480,6 +488,8 @@ export class ToolAuthorizationBroker {
       await remember(() => this.wispPolicies.setFileBehavior(wispOf(pending.request), fileCategory, "allow"));
     } else if (request.decision === "allow_always" && pending.rememberApproval) {
       await remember(pending.rememberApproval);
+    } else if (request.decision === "allow_always" && pending.rememberDirectory) {
+      await remember(pending.rememberDirectory);
     } else if (request.decision === "allow_always" && pending.site) {
       const site = pending.site;
       await remember(() => this.wispPolicies.addBrowserSubmitSite(wispOf(pending.request), site));
@@ -666,8 +676,8 @@ export function evaluateToolPolicy(
   if (category === "save_memory") {
     return scopeKind === "memory" ? "ask" : "block";
   }
-  if (category === "manage_wisp" || category === "consult_wisp") {
-    return scopeKind === "wisp" ? "ask" : "block";
+  if (category === "directory_access") {
+    return scopeKind === "directory" ? "ask" : "block";
   }
   return "block";
 }
@@ -749,36 +759,6 @@ function sanitizeTrigger(trigger: TriggerApprovalDetails): TriggerApprovalDetail
     instructions: sanitizePreview(trigger.instructions),
     skills: trigger.skills.slice(0, 50).map(sanitizeSummary),
     tools: trigger.tools.slice(0, 100).map(sanitizeSummary),
-  };
-}
-
-function sanitizeWisp(wisp: WispApprovalDetails): WispApprovalDetails {
-  const changes = wisp.changes;
-  return {
-    ...(wisp.target ? { target: wisp.target } : {}),
-    action: wisp.action,
-    name: sanitizeSummary(wisp.name),
-    ...(changes
-      ? {
-          changes: {
-            ...(changes.name !== undefined ? { name: sanitizeSummary(changes.name) } : {}),
-            // A role or description may be cleared, which the summary's fallback text would hide.
-            ...(changes.role !== undefined ? { role: changes.role.trim() ? sanitizeSummary(changes.role) : "" } : {}),
-            ...(changes.soul !== undefined ? { soul: sanitizePreview(changes.soul) } : {}),
-            ...(changes.color !== undefined ? { color: sanitizeSummary(changes.color) } : {}),
-            ...(changes.body !== undefined ? { body: sanitizeSummary(changes.body) } : {}),
-            ...(changes.memory !== undefined ? { memory: changes.memory } : {}),
-            ...(changes.model !== undefined ? { model: sanitizeSummary(changes.model) } : {}),
-            ...(changes.fallback !== undefined ? { fallback: sanitizeSummary(changes.fallback) } : {}),
-            ...(changes.description !== undefined
-              ? { description: changes.description.trim() ? sanitizePreview(changes.description) : "" }
-              : {}),
-            ...(changes.members !== undefined ? { members: changes.members.slice(0, 100).map(sanitizeSummary) } : {}),
-            ...(changes.lead !== undefined ? { lead: sanitizeSummary(changes.lead) } : {}),
-            ...(changes.responder !== undefined ? { responder: changes.responder } : {}),
-          },
-        }
-      : {}),
   };
 }
 

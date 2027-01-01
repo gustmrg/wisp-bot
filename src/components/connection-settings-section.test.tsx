@@ -23,7 +23,7 @@ describe("ConnectionSettingsSection in the browser app", () => {
     };
     Object.defineProperty(window, "wisp", { configurable: true, value: api });
     render(<ConnectionSettingsSection />);
-    expect(await screen.findByText(/This browser uses the Wisps on wisp.example.ts.net/)).toBeVisible();
+    expect(await screen.findByText(/This browser uses the Wisp on wisp.example.ts.net/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /Add a server/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Sign out of this browser" }));
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));

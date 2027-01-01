@@ -1,4 +1,5 @@
 import { lstat, realpath } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import { CONTAINER_WORKSPACE } from "../shared/execution.js";
@@ -8,6 +9,82 @@ export interface ResolvedWorkspacePath {
   canonicalPath: string;
   relativePath: string;
   exists: boolean;
+}
+
+export interface ResolvedAuthorizedPath extends ResolvedWorkspacePath {
+  /** The authorized root directory that contains this path (workspace or external project). */
+  rootDirectory: string;
+  /** True when the resolved path lies in an authorized external project folder rather than the managed workspace. */
+  external: boolean;
+  /** Human-readable path for approval cards and audit logs. */
+  displayPath: string;
+}
+
+/** Expands a leading `~` or `~/` to the server user's home directory. */
+export function expandHomePath(requestedPath: string): string {
+  if (requestedPath === "~" || requestedPath.startsWith("~/") || requestedPath.startsWith("~\\")) {
+    return path.join(os.homedir(), requestedPath.slice(1));
+  }
+  return requestedPath;
+}
+
+/**
+ * Resolves a path inside either the Wisp's managed workspace or any explicitly
+ * authorized external project directory. Refuses anything outside all of them.
+ */
+export async function resolveAuthorizedPath(
+  workspaceDirectory: string,
+  authorizedDirectories: ReadonlyArray<string>,
+  requestedPath: string,
+  allowMissing: boolean,
+): Promise<ResolvedAuthorizedPath> {
+  const expanded = expandHomePath(requestedPath);
+  const translated = fromContainerPath(workspaceDirectory, expanded);
+  if (!path.isAbsolute(translated)) {
+    const resolved = await resolveWorkspacePath(workspaceDirectory, requestedPath, allowMissing);
+    return {
+      ...resolved,
+      rootDirectory: workspaceDirectory,
+      external: false,
+      displayPath: resolved.relativePath,
+    };
+  }
+  // Try the managed workspace first.
+  try {
+    const resolved = await resolveWorkspacePath(workspaceDirectory, translated, allowMissing);
+    return {
+      ...resolved,
+      rootDirectory: workspaceDirectory,
+      external: false,
+      displayPath: resolved.relativePath,
+    };
+  } catch (error) {
+    if (!(error instanceof WispBackendError) || !error.message.includes("outside this Wisp's workspace")) {
+      throw error;
+    }
+  }
+  // Then try each authorized external project directory.
+  for (const directory of authorizedDirectories) {
+    try {
+      const resolved = await resolveWorkspacePath(directory, translated, allowMissing);
+      const label = path.basename(directory) || directory;
+      return {
+        ...resolved,
+        rootDirectory: directory,
+        external: true,
+        displayPath: resolved.relativePath === "." ? label : `${label}/${resolved.relativePath}`,
+      };
+    } catch (error) {
+      if (error instanceof WispBackendError && error.message.includes("outside this Wisp's workspace")) {
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new WispBackendError(
+    "invalid_request",
+    "The requested path is outside this Wisp's workspace and authorized project folders. Call request_directory_access to ask the user for access to that folder first.",
+  );
 }
 
 /**

@@ -5,18 +5,15 @@ import type {
   ModelSelection,
   SequencedConversationAgentEvent,
   TurnItem,
-  WispFallback,
 } from "../shared/contracts.js";
 import { randomUUID } from "node:crypto";
 
 import {
   assistantMessageId,
-  type CircleChangeActor,
   messageFailure,
   type ChatChanges,
   type ChatSummary,
   type ChatSummaryCollection,
-  type CircleChat,
   type ConversationDelta,
   type ConversationStateView,
   type JobOrigin,
@@ -33,7 +30,7 @@ import {
   type WispCollection,
   type WispsView,
 } from "../shared/conversations.js";
-import { circleChangeBetween, circleChangeText, type CircleChange } from "../shared/circle-changes.js";
+import { DEFAULT_WISP } from "../shared/default-wisp.js";
 import type { ApplyMemoryRequest, ExportMemoryRequest } from "../shared/memory.js";
 import type { QueuedMessage } from "../shared/message-queue.js";
 import type { ToolApprovalRequest } from "../shared/tool-policy.js";
@@ -103,10 +100,8 @@ export class ConversationService {
   private readonly onConversationChanged: (delta: ConversationDelta) => void;
   private readonly logger: Pick<StructuredLogger, "warn"> | undefined;
   private readonly onConversationsRemoved: () => void;
-  private readonly onCircleMembersLeft: () => void;
   private readonly onFollowUpTaken: (conversationId: string, queuedMessageId: string) => void;
   private readonly onWispsChanged: (view: WispsView) => void;
-  private readonly onSessionsEnding: ConversationServiceOptions["onSessionsEnding"];
   private readonly isVoiceMessage: (queuedMessageId: string) => boolean;
   private readonly hasTasks: (conversationId: string) => boolean;
 
@@ -122,22 +117,18 @@ export class ConversationService {
     this.onConversationChanged = options.onConversationChanged ?? (() => undefined);
     this.logger = options.logger;
     this.onConversationsRemoved = options.onConversationsRemoved ?? (() => undefined);
-    this.onCircleMembersLeft = options.onCircleMembersLeft ?? (() => undefined);
     this.onFollowUpTaken = options.onFollowUpTaken ?? (() => undefined);
     this.onWispsChanged = options.onWispsChanged ?? (() => undefined);
-    this.onSessionsEnding = options.onSessionsEnding;
     this.isVoiceMessage = options.isVoiceMessage ?? (() => false);
     this.hasTasks = options.hasTasks ?? (() => false);
   }
 
-  /** The members the decision model chose, for the turns each circle has running. */
-  private readonly chosenMembers = new Map<string, Set<string>>();
-  /** How many turns each member has running, by circle, so a member leaving mid-reply can be told apart. */
-  private readonly runningTurns = new Map<string, Map<string, number>>();
-
   async start(model: ModelSelection | null): Promise<void> {
     this.model = model;
     await this.repository.load();
+    if (this.repository.isInitialized() && Object.keys(this.repository.readWisps()).length === 0) {
+      await this.createDefaultWispRecord();
+    }
     await this.failUnansweredRequests();
     await this.registry.restore(this.agentContexts(), model);
   }
@@ -164,20 +155,9 @@ export class ConversationService {
     return this.repository.exportMemory(request.conversationId, request.scope);
   }
 
-  /** Every conversation's agent context: each Wisp's own, then each circle's. */
+  /** The single Wisp's agent context (or empty before initialization). */
   private agentContexts(): AgentContext[] {
-    return [...this.repository.listAgentContexts(), ...this.repository.listCircleAgentContexts()];
-  }
-
-  /** Tells the agents of the circles a Wisp is in what changed about it, or about its model. */
-  private async updateCirclesOf(wispId: string): Promise<void> {
-    await Promise.all(
-      this.repository
-        .listCirclesOf(wispId)
-        .map((circleId) =>
-          this.registry.updateContext(this.repository.getCircleAgentContext(circleId)).catch(() => undefined),
-        ),
-    );
+    return [...this.repository.listAgentContexts()];
   }
 
   /** Wisps read the time zone on every message, so a change needs no context refresh. */
@@ -187,6 +167,7 @@ export class ConversationService {
   }
 
   getState(): ConversationStateView {
+    const migrationNotice = this.repository.getMigrationNotice();
     return {
       initialized: this.repository.isInitialized(),
       wisps: this.repository.readWisps(),
@@ -199,7 +180,12 @@ export class ConversationService {
       agentEventSequence: this.registry.getEventSequence(),
       pendingToolApprovals: this.pendingApprovals(),
       recoveredCorruptState: this.repository.didRecoverCorruptState(),
+      ...(migrationNotice ? { migrationNotice } : {}),
     };
+  }
+
+  dismissMigrationNotice(): Promise<void> {
+    return this.repository.dismissMigrationNotice();
   }
 
   handleAgentEvent(event: SequencedConversationAgentEvent): void {
@@ -242,25 +228,6 @@ export class ConversationService {
       });
       return;
     }
-    if (event.type === "circle_turn_started" || event.type === "circle_turn_ended") {
-      this.countTurn(event.conversationId, event.wispId, event.type === "circle_turn_started" ? 1 : -1);
-    }
-    if (event.type === "conversation_status" && event.status !== "working") {
-      this.runningTurns.delete(event.conversationId);
-      this.chosenMembers.delete(event.conversationId);
-    }
-    if (event.type === "circle_turn_started") {
-      if (event.chosenAutomatically) {
-        const chosen = this.chosenMembers.get(event.conversationId) ?? new Set<string>();
-        chosen.add(event.wispId);
-        this.chosenMembers.set(event.conversationId, chosen);
-      } else {
-        this.clearChosenMember(event.conversationId, event.wispId);
-      }
-    }
-    if (event.type === "circle_turn_ended" && !this.runningTurns.get(event.conversationId)?.has(event.wispId)) {
-      this.clearChosenMember(event.conversationId, event.wispId);
-    }
     if (event.type === "assistant_message_started") {
       this.persistOutgoingStatus(event.conversationId, event.requestId, "complete");
       this.setLiveMessage(event.conversationId, {
@@ -270,7 +237,6 @@ export class ConversationService {
         status: "streaming",
         createdAt: event.createdAt,
         ...this.authorOf(event.conversationId, event.wispId),
-        ...this.chosenMark(event.conversationId, event.wispId),
       });
       return;
     }
@@ -283,7 +249,6 @@ export class ConversationService {
         status: "streaming",
         ...(current?.createdAt ? { createdAt: current.createdAt } : {}),
         ...this.authorOf(event.conversationId, event.wispId),
-        ...this.chosenMark(event.conversationId, event.wispId),
       });
       return;
     }
@@ -296,7 +261,6 @@ export class ConversationService {
         status: event.type === "assistant_message_completed" ? "complete" : "cancelled",
         ...(current?.createdAt ? { createdAt: current.createdAt } : {}),
         ...this.authorOf(event.conversationId, event.wispId),
-        ...this.chosenMark(event.conversationId, event.wispId),
         ...(event.type === "assistant_message_completed" && event.fallbackModel
           ? { fallbackModel: event.fallbackModel }
           : {}),
@@ -309,73 +273,8 @@ export class ConversationService {
       return;
     }
     if (event.type === "conversation_error" && event.requestId) {
-      if (event.wispId && this.repository.readChat(event.conversationId)?.kind === "circle") {
-        this.persistMemberFailure(event.conversationId, event.requestId, event.wispId, event.error, event.messageId);
-        return;
-      }
       this.persistRequestFailure(event.conversationId, event.requestId, event.error, event.messageId, event.createdAt);
     }
-  }
-
-  private countTurn(conversationId: string, wispId: string, step: 1 | -1): void {
-    const turns = this.runningTurns.get(conversationId) ?? new Map<string, number>();
-    const count = (turns.get(wispId) ?? 0) + step;
-    if (count > 0) turns.set(wispId, count);
-    else turns.delete(wispId);
-    if (turns.size) this.runningTurns.set(conversationId, turns);
-    else this.runningTurns.delete(conversationId);
-  }
-
-  /** The members of a circle with a turn running now. */
-  private membersReplying(conversationId: string): Set<string> {
-    return new Set(this.runningTurns.get(conversationId)?.keys() ?? []);
-  }
-
-  /**
-   * Records a change to a circle's members in its transcript, where the person
-   * sees it on every device (SWE-378). Members never read it: they are told the
-   * circle's current members instead. The change itself is already saved, so a
-   * notice that cannot be saved is logged rather than failing it.
-   */
-  private async recordCircleChange(conversationId: string, change: CircleChange): Promise<void> {
-    try {
-      const stored = await this.repository.appendMessage(conversationId, {
-        id: `circle-change:${randomUUID()}`,
-        type: "circle_change",
-        ...change,
-        text: circleChangeText(change),
-        createdAt: new Date().toISOString(),
-      });
-      this.publish(conversationId, changesOf(stored));
-    } catch (error) {
-      this.logger?.warn("circle_change_notice_failed", { conversationId, code: sanitizeBackendError(error).code });
-    }
-  }
-
-  /**
-   * In a circle, one member failing fails only its reply: the person's
-   * message was sent, and the other members answer it. The person
-   * mentions the Wisp again to ask once more.
-   */
-  private persistMemberFailure(
-    conversationId: string,
-    requestId: string,
-    wispId: string,
-    error: BackendError,
-    replyId = assistantMessageId(requestId),
-  ): void {
-    this.persistOutgoingStatus(conversationId, requestId, "complete");
-    const current = this.getLiveMessage(conversationId, replyId);
-    this.persistLiveMessage(conversationId, {
-      id: replyId,
-      type: "incoming",
-      text: current?.type === "incoming" ? current.text : "",
-      status: "failed",
-      error: messageFailure(error),
-      retryable: false,
-      createdAt: current?.createdAt ?? new Date().toISOString(),
-      ...this.author(wispId),
-    });
   }
 
   /**
@@ -480,19 +379,7 @@ export class ConversationService {
     }
   }
 
-  /** Marks the reply of the member the decision model chose; a member it hands the task to was not chosen. */
-  private chosenMark(conversationId: string, wispId?: string): { chosenAutomatically?: true } {
-    return wispId && this.chosenMembers.get(conversationId)?.has(wispId) ? { chosenAutomatically: true } : {};
-  }
-
-  private clearChosenMember(conversationId: string, wispId: string): void {
-    const chosen = this.chosenMembers.get(conversationId);
-    if (!chosen) return;
-    chosen.delete(wispId);
-    if (chosen.size === 0) this.chosenMembers.delete(conversationId);
-  }
-
-  /** Replies in a Wisp's own conversation are the Wisp's; in a circle, the member's the event names. */
+  /** Replies in the Wisp's conversation are authored by the Wisp. */
   private authorOf(conversationId: string, wispId?: string): { authorId?: string; authorName?: string } {
     const chat = this.repository.readChat(conversationId);
     if (chat?.kind === "wisp") return this.author(chat.wispId);
@@ -505,28 +392,27 @@ export class ConversationService {
     return name === undefined ? { authorId: wispId } : { authorId: wispId, authorName: name };
   }
 
-  async initialize(): Promise<ConversationStateView> {
-    await this.repository.initialize();
-    this.onConversationsRemoved();
-    await this.registry.restore(this.agentContexts(), this.model);
-    return this.getState();
+  /** Creates the single default generalist Wisp record when an environment has none. */
+  private async createDefaultWispRecord(): Promise<Wisp> {
+    const wisp: Wisp = {
+      id: randomUUID(),
+      name: DEFAULT_WISP.name,
+      role: DEFAULT_WISP.role,
+      soul: DEFAULT_WISP.soul,
+      appearance: { ...DEFAULT_WISP.appearance },
+      ...(DEFAULT_WISP.color ? { color: DEFAULT_WISP.color } : {}),
+    };
+    await this.repository.createWisp(wisp, { notifyOnUpdatesEnabled: true });
+    return wisp;
   }
 
-  /** Creates a Wisp with its own conversation and starts its agent there. */
-  async createWisp(
-    wisp: Wisp,
-    options: { notifyOnUpdatesEnabled: boolean; model?: ModelSelection | null },
-  ): Promise<ConversationStateView> {
-    await this.repository.createWisp(wisp, {
-      notifyOnUpdatesEnabled: options.notifyOnUpdatesEnabled,
-      modelOverride: options.model ?? null,
-    });
-    try {
-      await this.registry.create(this.repository.getAgentContext(wisp.id));
-    } catch (error) {
-      await this.repository.deleteWisp(wisp.id).catch(() => undefined);
-      throw error;
+  async initialize(): Promise<ConversationStateView> {
+    await this.repository.initialize();
+    if (Object.keys(this.repository.readWisps()).length === 0) {
+      await this.createDefaultWispRecord();
     }
+    this.onConversationsRemoved();
+    await this.registry.restore(this.agentContexts(), this.model);
     this.publishWisps();
     return this.getState();
   }
@@ -540,67 +426,7 @@ export class ConversationService {
       changes.memoryOff !== undefined
     ) {
       await this.registry.updateContext(this.repository.getAgentContext(wispId));
-      // Every member's prompt names the members, so each circle the Wisp is in changes.
-      await this.updateCirclesOf(wispId);
     }
-    this.publishWisps();
-    return this.getState();
-  }
-
-  /**
-   * Deletes a Wisp, its own conversation, and its place in circles; each
-   * circle it was in notes that it left. `actor` is the Wisp that asked, with
-   * the person's approval; absent, the person did it.
-   */
-  async deleteWisp(wispId: string, actor: CircleChangeActor = { kind: "user" }): Promise<ConversationStateView> {
-    const context = this.repository.readConversationWisp(wispId) ? this.repository.getAgentContext(wispId) : null;
-    if (!context) throw new WispBackendError("not_found", "The Wisp was not found.");
-    const circles = this.repository.listCirclesOf(wispId);
-    const name = this.repository.readWisp(wispId)?.name ?? "Wisp";
-    const departures = circles.flatMap((circleId) => {
-      const chat = this.repository.readChat(circleId);
-      if (chat?.kind !== "circle") return [];
-      const after = chat.memberIds.filter((id) => id !== wispId);
-      const nameOf = (id: string) => (id === wispId ? name : (this.repository.readWisp(id)?.name ?? "Wisp"));
-      const change = circleChangeBetween(chat.memberIds, after, nameOf, actor, this.membersReplying(circleId));
-      return change ? [{ circleId, change: { ...change, deleted: true as const } }] : [];
-    });
-    const inCircles = circles.flatMap(
-      (circleId) =>
-        this.repository.getCircleAgentContext(circleId).members.find((member) => member.wispId === wispId) ?? [],
-    );
-    // An external project directory may hold Claude Code sessions outside Wisp, so delete only this Wisp's sessions there.
-    const ownSession = { workspaceDirectory: context.workspaceDirectory, sessionDirectory: context.sessionDirectory };
-    const afterDeleted = await this.onSessionsEnding?.({
-      workspaces: context.projectDirectory
-        ? []
-        : [{ workspaceDirectory: context.workspaceDirectory, sessionDirectories: [context.sessionDirectory] }],
-      sessions: [
-        ...(context.projectDirectory ? [ownSession] : []),
-        ...inCircles.map(({ workspaceDirectory, sessionDirectory }) => ({ workspaceDirectory, sessionDirectory })),
-      ],
-    }).catch(() => undefined);
-    await this.registry.delete(wispId);
-    try {
-      await this.repository.deleteWisp(wispId);
-      this.liveMessages.delete(wispId);
-      this.work.delete(wispId);
-      this.runningTurns.delete(wispId);
-      this.chosenMembers.delete(wispId);
-      for (const circleId of circles) this.clearChosenMember(circleId, wispId);
-    } catch (error) {
-      await this.registry.create(context).catch(() => undefined);
-      throw error;
-    }
-    // The circles it was in go on without it.
-    await Promise.all(
-      circles.map((circleId) =>
-        this.registry.updateContext(this.repository.getCircleAgentContext(circleId)).catch(() => undefined),
-      ),
-    );
-    for (const { circleId, change } of departures) await this.recordCircleChange(circleId, change);
-    afterDeleted?.();
-    this.onConversationsRemoved();
     this.publishWisps();
     return this.getState();
   }
@@ -630,75 +456,9 @@ export class ConversationService {
     });
   }
 
-  /** Creates a circle; a Wisp's own conversation is created with the Wisp. */
-  async create(conversation: CircleChat): Promise<ConversationStateView> {
-    await this.repository.create(conversation);
-    try {
-      await this.registry.create(this.repository.getCircleAgentContext(conversation.id));
-    } catch (error) {
-      await this.repository.delete(conversation.id).catch(() => undefined);
-      throw error;
-    }
-    this.publishWisps();
-    return this.getState();
-  }
-
-  /**
-   * Changes a conversation. A circle's agent follows its name, purpose, and
-   * members; the sessions of members who left end first. A change
-   * to who is in the circle or who leads it is noted in its transcript, by
-   * `actor`: the Wisp that asked, with the person's approval, or else the person.
-   */
-  async update(
-    conversationId: string,
-    changes: ChatChanges,
-    actor: CircleChangeActor = { kind: "user" },
-  ): Promise<ConversationStateView> {
-    const chatBefore = this.repository.readChat(conversationId);
-    const membersBefore = chatBefore?.kind === "circle" ? chatBefore.memberIds : undefined;
-    // Read before the members' agents stop, which ends the turns they had running.
-    const replying = this.membersReplying(conversationId);
-    const before =
-      changes.kind === "circle" && this.repository.readChat(conversationId)?.kind === "circle"
-        ? this.repository.getCircleAgentContext(conversationId)
-        : null;
-    const leaving =
-      before && changes.kind === "circle" && changes.memberIds
-        ? before.members.filter(({ wispId }) => !changes.memberIds!.includes(wispId))
-        : [];
-    let afterLeft: (() => void) | undefined;
-    if (before && leaving.length) {
-      afterLeft = await this.onSessionsEnding?.({
-        workspaces: [],
-        sessions: leaving.map(({ workspaceDirectory, sessionDirectory }) => ({ workspaceDirectory, sessionDirectory })),
-      }).catch(() => undefined);
-      // Their agents stop before their sessions are archived.
-      await this.registry
-        .updateContext({ ...before, members: before.members.filter((member) => !leaving.includes(member)) })
-        .catch(() => undefined);
-    }
+  /** Updates conversation-level settings (notifications, read state). */
+  async update(conversationId: string, changes: ChatChanges): Promise<ConversationStateView> {
     await this.repository.update(conversationId, changes);
-    if (before) {
-      const changesAgents =
-        changes.kind === "circle" &&
-        (changes.name !== undefined ||
-          changes.description !== undefined ||
-          changes.memberIds !== undefined ||
-          changes.responder !== undefined);
-      if (changesAgents) {
-        await this.registry.updateContext(this.repository.getCircleAgentContext(conversationId)).catch(() => undefined);
-      }
-      this.publishWisps();
-    }
-    afterLeft?.();
-    if (leaving.length) this.onCircleMembersLeft();
-    const chatAfter = this.repository.readChat(conversationId);
-    if (membersBefore && chatAfter?.kind === "circle" && changes.kind === "circle" && changes.memberIds) {
-      const names = new Map(before?.members.map(({ wispId, name }) => [wispId, name]));
-      const nameOf = (id: string) => this.repository.readWisp(id)?.name ?? names.get(id) ?? "Wisp";
-      const change = circleChangeBetween(membersBefore, chatAfter.memberIds, nameOf, actor, replying);
-      if (change) await this.recordCircleChange(conversationId, change);
-    }
     return this.getState();
   }
 
@@ -931,78 +691,16 @@ export class ConversationService {
     return delta;
   }
 
-  /** Deletes a circle; a Wisp's own conversation goes only with the Wisp. */
-  async delete(conversationId: string): Promise<ConversationStateView> {
-    const circle =
-      this.repository.readChat(conversationId)?.kind === "circle"
-        ? this.repository.getCircleAgentContext(conversationId)
-        : null;
-    const firstMember = circle?.members[0];
-    const workspaceDirectory = firstMember?.workspaceDirectory;
-    const isExternalProject = Boolean(firstMember?.projectDirectory);
-    const afterDeleted =
-      circle && workspaceDirectory
-        ? await this.onSessionsEnding?.({
-            workspaces: isExternalProject
-              ? []
-              : [
-                  {
-                    workspaceDirectory,
-                    sessionDirectories: circle.members.map(({ sessionDirectory }) => sessionDirectory),
-                  },
-                ],
-            sessions: isExternalProject
-              ? circle.members.map(({ workspaceDirectory: dir, sessionDirectory }) => ({
-                  workspaceDirectory: dir,
-                  sessionDirectory,
-                }))
-              : [],
-          }).catch(() => undefined)
-        : undefined;
-    // Its members' agents stop before its folders are archived.
-    await this.registry.delete(conversationId);
-    try {
-      await this.repository.delete(conversationId);
-    } catch (error) {
-      if (circle) await this.registry.create(circle).catch(() => undefined);
-      throw error;
-    }
-    this.liveMessages.delete(conversationId);
-    this.work.delete(conversationId);
-    this.runningTurns.delete(conversationId);
-    this.chosenMembers.delete(conversationId);
-    afterDeleted?.();
-    this.onConversationsRemoved();
-    if (circle) this.publishWisps();
-    return this.getState();
-  }
-
-  /** Reloads a conversation's agent(s) after its workspace or project directory changed. */
+  /** Reloads the Wisp's agent after its workspace or project directories changed. */
   async refreshWorkspace(conversationId: string): Promise<void> {
     const chat = this.repository.readChat(conversationId);
     if (!chat) return;
-    const context =
-      chat.kind === "circle"
-        ? this.repository.getCircleAgentContext(conversationId)
-        : this.repository.getAgentContext(conversationId);
-    await this.registry.updateContext(context).catch(() => undefined);
+    await this.registry.updateContext(this.repository.getAgentContext(conversationId)).catch(() => undefined);
   }
 
   getConversationModel(conversationId: string): ConversationModelView {
     this.repository.getAgentContext(conversationId);
     return this.registry.getModelView(conversationId);
-  }
-
-  async applyConversationModel(conversationId: string, model: ModelSelection | null): Promise<void> {
-    await this.repository.setModelOverride(conversationId, model);
-    await this.registry.applyConversationModel(conversationId, model);
-    // The Wisp answers with the same model in the circles it is in.
-    await this.updateCirclesOf(conversationId);
-  }
-
-  async applyConversationFallback(conversationId: string, fallback: WispFallback): Promise<void> {
-    await this.repository.setFallback(conversationId, fallback);
-    this.registry.applyConversationFallback(conversationId, fallback);
   }
 
   async applyModel(model: ModelSelection | null): Promise<void> {
